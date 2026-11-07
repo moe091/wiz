@@ -1,0 +1,16 @@
+{
+  "name": "@wiz/maps",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Map data shared by client and server.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@wiz/sim": "*"
+  }
+}

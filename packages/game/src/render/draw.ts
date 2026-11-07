@@ -1,0 +1,32 @@
+import Phaser from 'phaser';
+import { SUBPX, type CompiledMap } from '@wiz/sim';
+
+/** Sim units -> pixels. */
+export const toPx = (u: number): number => u / SUBPX;
+
+export function polygonPoints(verts: readonly number[], ox = 0, oy = 0): Phaser.Math.Vector2[] {
+  const pts: Phaser.Math.Vector2[] = [];
+  for (let i = 0; i < verts.length; i += 2) pts.push(new Phaser.Math.Vector2(toPx(verts[i]!) + ox, toPx(verts[i + 1]!) + oy));
+  return pts;
+}
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** Bounding box of all solids in pixels (kinematic ones at their rest position). */
+export function mapBounds(map: CompiledMap): Rect {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of map.solids) {
+    x0 = Math.min(x0, toPx(s.shape.minX));
+    y0 = Math.min(y0, toPx(s.shape.minY));
+    x1 = Math.max(x1, toPx(s.shape.maxX));
+    y1 = Math.max(y1, toPx(s.shape.maxY));
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+export const PLAYER_COLORS = [0x5e81ac, 0xd08770, 0xa3be8c, 0xb48ead, 0xebcb8b, 0x88c0d0, 0xbf616a, 0x8fbcbb];

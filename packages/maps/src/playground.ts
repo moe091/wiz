@@ -1,0 +1,85 @@
+import { px, rect, type PathDef, type SolidDef } from '@wiz/sim';
+import type { MapEntry, MapLabel } from './types.js';
+
+/** Authoring helpers in pixels. */
+const r = (x: number, y: number, w: number, h: number, opts: { oneWay?: boolean; path?: PathDef } = {}): SolidDef =>
+  rect(px(x), px(y), px(w), px(h), opts);
+const poly = (...pts: number[]): SolidDef => ({ verts: pts.map(px) });
+const path = (points: [number, number][], segmentTicks: number[], phase = 0): PathDef => ({
+  points: points.map(([x, y]) => [px(x), px(y)] as const),
+  segmentTicks,
+  phase,
+});
+
+const FLOOR = 1400;
+const PLAYER_H = 36;
+
+/** Movement test course. Coordinates in pixels, floor top at y = 1400. */
+const def: MapEntry['def'] = {
+  solids: [
+    // Bounds
+    r(-40, -440, 40, 2280),
+    r(4000, -440, 40, 2280),
+    r(-40, -440, 4080, 40),
+
+    // Floors with a pit between 1500 and 1700
+    r(0, FLOOR, 1500, 400),
+    r(1700, FLOOR, 2300, 400),
+    r(1500, 1700, 200, 100),
+
+    // 30° up, plateau, 45° down
+    poly(400, FLOOR, 573, 1300, 573, FLOOR),
+    r(573, 1300, 127, 100),
+    poly(700, 1300, 800, FLOOR, 700, FLOOR),
+
+    // 50° up (the walkable limit), plateau, 60° down
+    poly(900, FLOOR, 984, 1300, 984, FLOOR),
+    r(984, 1300, 66, 100),
+    poly(1050, 1300, 1108, FLOOR, 1050, FLOOR),
+
+    // 60° peak: too steep to walk over
+    poly(1220, FLOOR, 1278, 1300, 1336, FLOOR),
+
+    // Floating convex shapes
+    poly(250, 1100, 300, 1150, 250, 1200, 200, 1150),
+    poly(600, 1080, 700, 1120, 690, 1145, 590, 1105),
+
+    // One-way tower
+    r(1750, 1300, 150, 10, { oneWay: true }),
+    r(1880, 1200, 150, 10, { oneWay: true }),
+    r(1750, 1100, 150, 10, { oneWay: true }),
+    r(1880, 1000, 150, 10, { oneWay: true }),
+    r(1750, 900, 150, 10, { oneWay: true }),
+
+    // Dash tunnel: 40px gap under a low ceiling
+    r(2900, 1250, 300, 110),
+
+    // Levitation zone
+    r(3560, 1050, 120, 10, { oneWay: true }),
+    r(3700, 700, 300, 30),
+
+    // Moving platforms
+    r(2100, 1390, 120, 16, { path: path([[0, 0], [0, -560]], [180, 180]) }), // elevator
+    r(2300, 1150, 140, 16, { path: path([[0, 0], [360, 0]], [150, 150]) }),
+    r(2450, 800, 100, 16, { path: path([[0, 0], [200, 0], [200, 200], [0, 200]], [90, 90, 90, 90]) }),
+    r(3300, 1000, 120, 120, { path: path([[0, 0], [0, 280]], [50, 110]) }), // crusher
+    r(1750, 800, 100, 10, { oneWay: true, path: path([[0, 0], [300, -200]], [120, 120]) }),
+  ],
+  spawns: [{ x: px(150), y: px(FLOOR - PLAYER_H) }, { x: px(250), y: px(FLOOR - PLAYER_H) }],
+};
+
+const labels: readonly MapLabel[] = [
+  { x: 150, y: 1440, text: 'spawn' },
+  { x: 600, y: 1440, text: '30° up / 45° down' },
+  { x: 1000, y: 1440, text: '50° (max) / 60° down' },
+  { x: 1278, y: 1440, text: '60° peak' },
+  { x: 1600, y: 1440, text: 'pit' },
+  { x: 1890, y: 1440, text: 'one-way tower (↓+jump drops)' },
+  { x: 2160, y: 1440, text: 'elevator' },
+  { x: 2550, y: 1440, text: 'movers' },
+  { x: 3050, y: 1440, text: 'dash tunnel' },
+  { x: 3360, y: 1440, text: 'crusher' },
+  { x: 3800, y: 1440, text: 'levitate up' },
+];
+
+export const playground: MapEntry = { id: 'playground', name: 'Movement playground', def, labels };

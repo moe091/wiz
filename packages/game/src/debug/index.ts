@@ -1,0 +1,78 @@
+import type { MapEntry } from '@wiz/maps';
+import type { LocalSession } from '../core/LocalSession.js';
+import type { FrameResult } from '../core/GameLoop.js';
+import type { GameScene, SceneLayer } from '../render/GameScene.js';
+import { DebugKeys } from './DebugKeys.js';
+import { DebugOverlay } from './DebugOverlay.js';
+import { Hud } from './Hud.js';
+
+export { createTuningPanel } from './tuning.js';
+
+export const HELP_HTML = `
+<b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
+<b>Jump</b> Space (hold for height; keep holding after the jump peaks to levitate upward) · <b>Dash</b> Shift / J · <b>Levitate</b> E / L<br>
+<b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
+G grid · B labels · I interpolation · F camera follow · wheel zoom · <b>?players=2</b> in the URL for local 2P
+`;
+
+export const HELP_HTML_2P = `
+<b>P1</b> WASD move · Space jump · Left Shift dash · E levitate &nbsp;&nbsp;
+<b>P2</b> arrows move · Enter / Num0 jump · Right Shift / Num1 dash · / / Num2 levitate<br>
+<b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
+G grid · B labels · I interpolation · F camera follow · wheel zoom
+`;
+
+/**
+ * All debug tooling as one scene layer: overlay, HUD and hotkeys. Works on a
+ * LocalSession because it resets the game; nothing in core, input or render
+ * depends on this module.
+ */
+export class DebugTools implements SceneLayer {
+  readonly overlay: DebugOverlay;
+  private readonly hud: Hud;
+  private keys: DebugKeys | null = null;
+
+  constructor(private readonly session: LocalSession, map: MapEntry, hudRoot: HTMLElement) {
+    this.overlay = new DebugOverlay(map.labels);
+    this.hud = new Hud(hudRoot);
+  }
+
+  create(scene: GameScene): void {
+    this.overlay.create(scene);
+    this.hud.create(scene);
+    const { loop, camera } = scene;
+    const stepper = loop.stepper;
+    const o = this.overlay.opts;
+    const scales = [1, 0.5, 0.25, 0.1];
+    this.keys = new DebugKeys({
+      KeyP: () => (stepper.paused = !stepper.paused),
+      KeyN: () => {
+        stepper.paused = true;
+        stepper.requestStep();
+      },
+      KeyM: () => (stepper.timeScale = scales[(scales.indexOf(stepper.timeScale) + 1) % scales.length]!),
+      KeyR: () => {
+        this.session.reset();
+        stepper.reset();
+        this.overlay.clearTrails();
+      },
+      KeyT: () => (o.trail = !o.trail),
+      KeyX: () => this.overlay.clearTrails(),
+      KeyV: () => (o.velocity = !o.velocity),
+      KeyC: () => (o.contacts = !o.contacts),
+      KeyG: () => (o.grid = !o.grid),
+      KeyB: () => (o.labels = !o.labels),
+      KeyI: () => (loop.interpolate = !loop.interpolate),
+      KeyF: () => (camera.follow = !camera.follow),
+    });
+  }
+
+  update(frame: FrameResult): void {
+    this.overlay.update(frame);
+    this.hud.update(frame);
+  }
+
+  destroy(): void {
+    this.keys?.dispose();
+  }
+}

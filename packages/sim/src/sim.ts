@@ -1,0 +1,157 @@
+import { makeConfig, type PlayerConfig, type SimConfig } from './config.js';
+import type { SimEvent } from './events.js';
+import { assertInt } from './fixed.js';
+import { hashInt32 } from './hash.js';
+import { sanitizeInput, type InputFrame } from './input.js';
+import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js';
+import { emit, moveAxis, respawn, updatePlayer, type StepContext } from './player.js';
+import { createPlayer, readState, writeState, type PlayerState, type SimState } from './state.js';
+import { NO_ONE_WAY, Collider } from './world.js';
+
+export interface SimulationOptions {
+  readonly seed?: number;
+  readonly config?: { player?: Partial<PlayerConfig> };
+}
+
+export const MAX_PLAYER_ID = 255;
+
+/**
+ * Deterministic simulation. Given the same map, config, starting snapshot
+ * and per-tick inputs, every peer produces bit-identical states.
+ *
+ * Rollback lives outside: callers keep snapshots and call restore() then
+ * step() again. The core never rewinds by itself, because server and client
+ * need different policies for late inputs.
+ */
+export class Simulation {
+  readonly config: SimConfig;
+  readonly map: CompiledMap;
+  readonly collider: Collider;
+  private st: SimState;
+  private readonly events: SimEvent[] = [];
+  private readonly ctx: StepContext;
+
+  constructor(map: MapDef | CompiledMap, options: SimulationOptions = {}) {
+    this.config = makeConfig(options.config);
+    this.map = 'staticCount' in map ? map : compileMap(map);
+    this.collider = new Collider(this.map);
+    const seed = options.seed ?? 1;
+    assertInt('seed', seed);
+    this.st = { tick: 0, rng: seed | 0, players: [] };
+    this.collider.setTick(0);
+    this.ctx = { map: this.map, collider: this.collider, cfg: this.config.player, events: this.events, tick: 0 };
+  }
+
+  get tick(): number {
+    return this.st.tick;
+  }
+
+  /** Live state. Treat as read-only; mutate only through the methods here. */
+  get state(): Readonly<SimState> {
+    return this.st;
+  }
+
+  getPlayer(id: number): Readonly<PlayerState> | undefined {
+    return this.st.players.find((p) => p.id === id);
+  }
+
+  addPlayer(id: number): Readonly<PlayerState> {
+    assertInt('player id', id);
+    if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
+    if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
+    const spawn = this.map.spawns[id % this.map.spawns.length]!;
+    const p = createPlayer(id, spawn.x, spawn.y, this.config.player.maxMana);
+    this.st.players.push(p);
+    this.st.players.sort((a, b) => a.id - b.id);
+    return p;
+  }
+
+  removePlayer(id: number): void {
+    this.st.players = this.st.players.filter((p) => p.id !== id);
+  }
+
+  /** Input used from the next step on, until changed. Values are sanitized. */
+  setInput(id: number, input: InputFrame): void {
+    const p = this.st.players.find((q) => q.id === id);
+    if (!p) throw new Error(`no player ${id}`);
+    const f = sanitizeInput(input);
+    p.buttons = f.buttons;
+    p.aim = f.aim;
+  }
+
+  /** Advances one tick. The returned array is reused by the next step. */
+  step(): readonly SimEvent[] {
+    this.events.length = 0;
+    this.collider.setTick(this.st.tick);
+    this.ctx.tick = this.st.tick + 1;
+    movePlatforms(this.ctx, this.st);
+    for (const p of this.st.players) updatePlayer(this.ctx, p);
+    this.st.tick++;
+    return this.events;
+  }
+
+  snapshot(): Int32Array {
+    return writeState(this.st);
+  }
+
+  restore(snapshot: Int32Array): void {
+    this.st = readState(snapshot);
+    this.collider.setTick(this.st.tick);
+  }
+
+  hash(): number {
+    return hashInt32(writeState(this.st));
+  }
+}
+
+const tmp = { x: 0, y: 0 };
+
+/**
+ * Moves kinematic solids to their positions for the next tick, one axis at a
+ * time: overlapped players are pushed (and crushed if they can't move),
+ * players standing on the solid are carried.
+ */
+function movePlatforms(ctx: StepContext, st: SimState): void {
+  const col = ctx.collider;
+  for (let i = ctx.map.staticCount; i < col.solids.length; i++) {
+    pathOffset(col.solids[i]!.path!, st.tick + 1, tmp);
+    const ox = col.offsetX(i), oy = col.offsetY(i);
+    const dx = tmp.x - ox, dy = tmp.y - oy;
+    if (dx !== 0) {
+      const oldTop = col.top(i);
+      col.setOffset(i, ox + dx, oy);
+      for (const p of st.players) pushOrCarry(ctx, p, i, 0, dx, oldTop);
+    }
+    if (dy !== 0) {
+      const oldTop = col.top(i);
+      col.setOffset(i, ox + dx, oy + dy);
+      for (const p of st.players) pushOrCarry(ctx, p, i, 1, dy, oldTop);
+    }
+  }
+}
+
+function pushOrCarry(ctx: StepContext, p: PlayerState, i: number, axis: 0 | 1, d: number, oldTop: number): void {
+  const col = ctx.collider;
+  const { width, height } = ctx.cfg;
+  if (col.overlapsSolid(i, p.x, p.y, p.x + width, p.y + height)) {
+    // One-way solids only push what is standing on top of them, upward.
+    if (col.solids[i]!.oneWay && !(axis === 1 && d < 0 && p.y + height <= oldTop)) return;
+    // Smallest push that clears the solid. Shifting by d always clears it,
+    // since the player was not overlapping before the solid moved.
+    const s = d < 0 ? -1 : 1;
+    let lo = 0, hi = d * s;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1;
+      const x = p.x + (axis === 0 ? mid * s : 0), y = p.y + (axis === 1 ? mid * s : 0);
+      if (col.overlapsSolid(i, x, y, x + width, y + height)) lo = mid;
+      else hi = mid;
+    }
+    const need = hi * s;
+    if (moveAxis(ctx, p, axis, need, NO_ONE_WAY, i) !== need) {
+      respawn(ctx, p);
+      emit(ctx, 'crushed', p.id);
+    }
+  } else if (p.groundId === i) {
+    moveAxis(ctx, p, axis, d, NO_ONE_WAY, i);
+  }
+}

@@ -1,0 +1,59 @@
+:root {
+  --bg: #1d212b;
+  --panel: rgba(20, 23, 31, 0.88);
+  --text: #d8dee9;
+  --muted: #8a93a6;
+  --accent: #88c0d0;
+  --changed: #ebcb8b;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+#game, #game canvas { position: absolute; inset: 0; }
+
+#hud {
+  position: absolute; top: 8px; left: 8px; margin: 0; padding: 8px 10px;
+  background: var(--panel); border-radius: 6px; pointer-events: none; white-space: pre;
+}
+
+#help {
+  position: absolute; bottom: 8px; left: 8px; right: 340px; padding: 6px 10px;
+  background: var(--panel); border-radius: 6px; color: var(--muted); pointer-events: none;
+}
+#help b { color: var(--text); font-weight: 600; }
+
+#panel {
+  position: absolute; top: 8px; right: 8px; width: 320px; max-height: calc(100% - 16px);
+  overflow-y: auto; background: var(--panel); border-radius: 6px; box-sizing: border-box;
+}
+#panel.collapsed { width: auto; }
+#panel.collapsed .panel-body { display: none; }
+
+.panel-header { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; }
+.panel-body { padding: 0 10px 10px; }
+.group-title { margin: 10px 0 4px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
+.row { display: grid; grid-template-columns: 105px 1fr 82px; align-items: center; gap: 6px; }
+.row .value { text-align: right; color: var(--muted); }
+.row.changed .name, .row.changed .value { color: var(--changed); }
+.row input[type='range'] { width: 100%; accent-color: var(--accent); }
+.check { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.derived { margin-top: 12px; white-space: pre-line; color: var(--muted); }
+.actions { display: flex; gap: 6px; margin-top: 10px; }
+
+button {
+  font: inherit; color: var(--text); background: #2e3440; border: 1px solid #434c5e;
+  border-radius: 4px; padding: 3px 8px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+
+@media (max-width: 720px) {
+  #panel { width: calc(100% - 16px); max-height: 45%; top: auto; bottom: 8px; }
+  #help { display: none; }
+}

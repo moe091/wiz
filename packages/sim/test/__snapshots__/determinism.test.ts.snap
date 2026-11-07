@@ -1,0 +1,18 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`determinism > matches the golden replay (fails when sim behaviour changes) 1`] = `
+[
+  "a2ebe485",
+  "41287c3b",
+  "4b1ca023",
+  "e40b775b",
+  "24eee0d9",
+  "f3d89726",
+  "d1a0f267",
+  "77ec17be",
+  "2d3dd02e",
+  "42a896d4",
+  "35438c",
+  "3a390148",
+]
+`;

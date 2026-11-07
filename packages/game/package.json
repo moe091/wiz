@@ -1,0 +1,20 @@
+{
+  "name": "@wiz/game",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Game client: input, sessions (local now, online later), Phaser rendering, debug tools.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json"
+  },
+  "dependencies": {
+    "@wiz/maps": "*",
+    "@wiz/sim": "*",
+    "phaser": "^4.2.1"
+  },
+  "devDependencies": {
+    "vite": "^6.4.5"
+  }
+}

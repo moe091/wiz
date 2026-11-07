@@ -1,0 +1,55 @@
+import { Button } from '@wiz/sim';
+
+/** Game actions, independent of device. Each maps to one sim button. */
+export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'levitate', 'dash'] as const;
+export type Action = (typeof ACTIONS)[number];
+
+export const ACTION_BUTTON: Readonly<Record<Action, number>> = {
+  left: Button.Left,
+  right: Button.Right,
+  up: Button.Up,
+  down: Button.Down,
+  jump: Button.Jump,
+  levitate: Button.Levitate,
+  dash: Button.Dash,
+};
+
+/** Action -> KeyboardEvent.code values. Plain data, so it can be edited, saved and loaded. */
+export type KeyBindings = Readonly<Record<Action, readonly string[]>>;
+
+/** One player with the whole keyboard. */
+export const KEYS_SOLO: KeyBindings = {
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  up: ['KeyW', 'ArrowUp'],
+  down: ['KeyS', 'ArrowDown'],
+  jump: ['Space'],
+  levitate: ['KeyE', 'KeyL'],
+  dash: ['ShiftLeft', 'ShiftRight', 'KeyJ'],
+};
+
+/** Two players sharing a keyboard: left hand... */
+export const KEYS_SHARED_LEFT: KeyBindings = {
+  left: ['KeyA'],
+  right: ['KeyD'],
+  up: ['KeyW'],
+  down: ['KeyS'],
+  jump: ['Space'],
+  levitate: ['KeyE'],
+  dash: ['ShiftLeft'],
+};
+
+/** ...and right hand. */
+export const KEYS_SHARED_RIGHT: KeyBindings = {
+  left: ['ArrowLeft'],
+  right: ['ArrowRight'],
+  up: ['ArrowUp'],
+  down: ['ArrowDown'],
+  jump: ['Enter', 'Numpad0'],
+  levitate: ['Slash', 'Numpad2'],
+  dash: ['ShiftRight', 'Numpad1'],
+};
+
+export function boundCodes(b: KeyBindings): string[] {
+  return ACTIONS.flatMap((a) => b[a]);
+}

@@ -1,0 +1,7 @@
+{
+  // core/ must run anywhere (browser, Electron, Node server, tests):
+  // compiled without DOM types, so any DOM or browser API use fails to typecheck.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2022"], "types": [] },
+  "include": ["src/core"]
+}
