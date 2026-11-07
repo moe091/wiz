@@ -1,5 +1,6 @@
 import { Button, SUBPX, TICK_RATE } from '@wiz/sim';
 import type { FrameResult } from '../core/GameLoop.js';
+import { OnlineSession } from '../core/OnlineSession.js';
 import type { GameScene, SceneLayer } from '../render/GameScene.js';
 
 const BUTTONS: [number, string][] = [
@@ -38,6 +39,15 @@ export class Hud implements SceneLayer {
       `speed ×${stepper.timeScale}${stepper.paused ? '   PAUSED (N = step)' : ''}   zoom ${camera.currentZoom.toFixed(2)}` +
         `${loop.interpolate ? '' : '   no interp'}${camera.follow ? '' : '   no follow'}`,
     ];
+    if (loop.session instanceof OnlineSession) {
+      const n = loop.session.stats;
+      lines.push(
+        `net  rtt ${n.rttMs.toFixed(0)} ms   lead ${n.lead} t   slack ${n.slack.toFixed(1)}/${n.targetSlack} t (jitter ${n.slackJitter.toFixed(1)})`,
+        `     clock ×${n.clockScale.toFixed(3)}   remote −${n.remoteDelay.toFixed(1)} t   mispredict ${n.mispredictions}/${n.snapshots}` +
+          `   last fix ${n.lastCorrectionPx.toFixed(1)} px   resyncs ${n.resyncs}`,
+        `     ↓ ${(n.bytesIn / 1024).toFixed(0)} KB  ↑ ${(n.bytesOut / 1024).toFixed(0)} KB`,
+      );
+    }
     view.localPlayerIds.forEach((id, slot) => {
       const f = loop.stats.lastInputs[slot];
       const held = BUTTONS.map(([bit, s]) => (f && f.buttons & bit ? s : '·')).join(' ');

@@ -1,6 +1,6 @@
 import type { InputFrame, SimEvent } from '@wiz/sim';
 import { FixedStepper } from './FixedStepper.js';
-import { buildRenderView, type RenderView } from './RenderView.js';
+import type { RenderView } from './RenderView.js';
 import type { Session } from './Session.js';
 
 /**
@@ -42,7 +42,8 @@ export class GameLoop {
   ) {}
 
   frame(frameMs: number): FrameResult {
-    const ticks = this.stepper.advance(frameMs);
+    this.session.pump(this.now());
+    const ticks = this.stepper.advance(frameMs * this.session.clockScale);
     for (let i = 0; i < ticks; i++) {
       const t0 = this.now();
       const frames = this.inputs.sample();
@@ -51,11 +52,7 @@ export class GameLoop {
       this.stats.tickMs = this.stats.tickMs * 0.95 + (this.now() - t0) * 0.05;
     }
     this.stats.ticks = ticks;
-    const s = this.session;
     const alpha = this.interpolate ? this.stepper.alpha : 1;
-    return {
-      view: buildRenderView(s.map, s.playerConfig, s.localPlayerIds, s.previous, s.current, alpha),
-      events: s.drainEvents(),
-    };
+    return { view: this.session.view(alpha), events: this.session.drainEvents() };
   }
 }

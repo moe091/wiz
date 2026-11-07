@@ -54,3 +54,17 @@ describe('copyState', () => {
     }
   });
 });
+
+describe('config serialization', () => {
+  it('round-trips and hashes stably', async () => {
+    const { makeConfig, writeConfig, readConfig, hashConfig, pxPerSec } = await import('../src/index.js');
+    const cfg = makeConfig({ player: { maxRunSpeed: pxPerSec(420) } });
+    const back = readConfig(writeConfig(cfg));
+    expect(back).toEqual(cfg);
+    expect(hashConfig(back)).toBe(hashConfig(cfg));
+    expect(hashConfig(makeConfig())).not.toBe(hashConfig(cfg));
+    const bad = writeConfig(cfg);
+    bad[0] = 99;
+    expect(() => readConfig(bad)).toThrow(RangeError);
+  });
+});

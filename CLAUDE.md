@@ -5,16 +5,20 @@ Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-
 ## Layout
 - `packages/sim` — deterministic simulation. No Phaser, DOM or Node APIs. Shared by client and server.
 - `packages/maps` — map data (`MapEntry`: sim `def` + presentation-only `labels`). Shared by client and server.
+- `packages/protocol` — binary wire messages (`encodeClient`/`decodeServer`…, `ProtocolError` on anything malformed), `Connection` transport interface, `LoopbackNetwork` (seeded in-memory network with latency/jitter/loss). Designed for unreliable delivery: inputs sent redundantly by tick, snapshots carry their tick, only the handshake is reliable.
+- `packages/server` — `Match` (authoritative, runtime-agnostic: no sockets/timers; per-player `InputBuffer`, rate limits, bots) typechecked without Node types; `src/main.ts` + `src/node/` are the Node WebSocket host (`tsconfig.node.json`).
 - `packages/game` — the client (Phaser 4 + Vite). Owns no gameplay logic. Layers, enforced by eslint `no-restricted-imports`:
-  - `core/` — framework-free (typechecked without DOM via `tsconfig.core.json`): `Session` interface, `LocalSession`, `GameLoop`, `FixedStepper`, `RenderView` (interpolated, in px), `EventQueue` (dedupes re-simulated events).
+  - `core/` — framework-free (typechecked without DOM via `tsconfig.core.json`): `Session` interface (`pump`, `tick`, `view`, `clockScale`), `LocalSession`, `OnlineSession` (prediction + reconciliation, clock nudging to keep input slack ≥ measured jitter, remote players interpolated from snapshots), `GameLoop`, `FixedStepper`, `RenderView` (interpolated, in px), `EventQueue` (dedupes re-simulated events).
   - `input/` — devices → `InputFrame` per local slot (`KeyboardDevice` latches taps, `KeyboardSource` + `bindings`, `LocalInputs`). No Phaser, never reads game state.
   - `render/` — Phaser only here: `GameScene` (thin), `WorldRenderer`, `CameraController` (frames all local players). Reads `RenderView`, never a `Simulation`.
-  - `debug/` — optional `SceneLayer`s: overlay, HUD, hotkeys, tuning panel. Nothing imports it except `main.ts`.
-  - `main.ts` — composition root; the only place that picks session and input sources. `?players=2` = local 2P on one keyboard.
-- Planned: `packages/protocol`, `packages/server`, `apps/desktop`. Online play = an `OnlineSession` implementing `Session` (predict locally, send inputs, reconcile); input and render code don't change.
+  - `net/` — transports and hosts: `WebSocketConnection`, `SimulatedServer` (real `Match` in-page over `LoopbackNetwork`).
+  - `debug/` — optional `SceneLayer`s: overlay, HUD (incl. net stats), hotkeys, tuning panel (offline only). Nothing imports it except `main.ts`.
+  - `main.ts` — composition root; the only place that picks session and input sources.
+- Planned: WebTransport transport (start with `@fails-components/webtransport`, Go/Rust gateway as plan B), delta snapshots, `apps/desktop`.
 
 ## Commands
-- `npm run dev` — game client at http://localhost:5173 (`?players=2` for local 2P)
+- `npm run dev` — game client at http://localhost:5173. URL modes: `?players=2` local 2P · `?net=sim&rtt=120&jitter=20&loss=5&bots=2` in-page server over a simulated network · `?server=ws://localhost:8787` real server
+- `npm run dev:server` — Node match server (env: `PORT`, `MAP`, `BOTS`, `SNAPSHOT_INTERVAL`)
 - `npm run check` — typecheck + lint + tests
 - `npx vitest run` — tests only
 
@@ -29,3 +33,8 @@ Local Node is 22.11, below Vite 8's minimum (22.12), so `packages/game` pins Vit
 - Moving hazards/platforms are pure functions of the tick (`PathDef`), not state.
 - The core never rolls back on its own; rollback = `restore(snapshot)` + `step()` in the netcode layer.
 - `test/__snapshots__` holds golden replay hashes. If a change intentionally alters sim behaviour, regenerate with `npx vitest run -u` and say so in the commit.
+
+## Netcode rules
+- Tick T means "apply inputs labelled T, produce state T+1" on both client and server.
+- Never trust the client: everything decoded goes through `decode*` + `sanitizeInput`; servers must survive any bytes (see fuzz test in `packages/protocol/test`).
+- Netcode behaviour is tested in-process over `LoopbackNetwork` with a fake clock (`packages/game/test/online.test.ts`); add a test there for any netcode change.

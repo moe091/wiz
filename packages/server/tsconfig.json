@@ -1,0 +1,7 @@
+{
+  // Match and friends must run anywhere (Node, the browser's simulated server, tests):
+  // no Node or DOM types here. Node-only code lives in main.ts / node/ (tsconfig.node.json).
+  "extends": "../../tsconfig.base.json",
+  "include": ["src", "test"],
+  "exclude": ["src/main.ts", "src/node"]
+}

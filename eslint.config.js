@@ -55,9 +55,10 @@ export default tseslint.config(
     },
   },
   // Client layering (packages/game): core <- input <- render <- debug, wired only in main.ts.
-  layer('core', 'Core runs anywhere (server, tests): no engine, devices or UI.', ['phaser', '**/input/**', '**/render/**', '**/debug/**']),
-  layer('input', 'Input reads devices only: no rendering or debug UI.', ['phaser', '**/render/**', '**/debug/**']),
-  layer('render', 'Rendering draws views: it must not read devices or depend on debug tools.', ['**/input/**', '**/debug/**']),
+  layer('core', 'Core runs anywhere (server, tests): no engine, devices or UI.', ['phaser', '**/input/**', '**/net/**', '**/render/**', '**/debug/**']),
+  layer('input', 'Input reads devices only: no rendering, network or debug UI.', ['phaser', '**/render/**', '**/net/**', '**/debug/**']),
+  layer('render', 'Rendering draws views: it must not read devices, the network or debug tools.', ['**/input/**', '**/net/**', '**/debug/**']),
+  layer('net', 'Transports and hosts only: no engine, devices or UI.', ['phaser', '**/input/**', '**/render/**', '**/debug/**']),
   {
     // The only place allowed to touch floats: unit conversion for authoring, and isqrt.
     files: ['packages/sim/src/fixed.ts'],

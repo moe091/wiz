@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@wiz/maps": "*",
+    "@wiz/protocol": "*",
+    "@wiz/server": "*",
     "@wiz/sim": "*",
     "phaser": "^4.2.1"
   },

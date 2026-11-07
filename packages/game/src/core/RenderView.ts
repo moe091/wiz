@@ -2,17 +2,16 @@ import { SUBPX, pathOffset, type CompiledMap, type PlayerConfig, type PlayerStat
 
 /**
  * Everything a frame needs to draw, already interpolated and in pixels.
- * Built once per frame by the loop; renderers, cameras and overlays only read it.
+ * Built by the session each frame; renderers, cameras and overlays only read
+ * it. Where each pose came from (local sim, prediction, snapshot buffer) is
+ * the session's business.
  */
 export interface RenderView {
   readonly map: CompiledMap;
   readonly playerConfig: PlayerConfig;
   readonly localPlayerIds: readonly number[];
+  /** Tick of the newest state shown (the predicted tick online). */
   readonly tick: number;
-  /** Interpolation factor between previous and current, in [0, 1]. */
-  readonly alpha: number;
-  readonly previous: Readonly<SimState>;
-  readonly current: Readonly<SimState>;
   /** Interpolated top-left of each player in pixels, by id. */
   readonly players: ReadonlyMap<number, PlayerPose>;
   /** Interpolated offset of each kinematic solid in pixels, by solid index. */
@@ -25,15 +24,53 @@ export interface Vec {
 }
 
 export interface PlayerPose extends Vec {
+  /** The newer of the two states the pose was interpolated from. */
   readonly state: Readonly<PlayerState>;
 }
 
-/** Larger jumps than this in one tick are teleports (respawn): snap instead of sliding across the map. */
+/** Larger jumps than this in one step are teleports (respawn): snap instead of sliding across the map. */
 const TELEPORT_WIDTHS = 4;
+
+/**
+ * Adds interpolated poses for players in `curr` (optionally only `ids`) to `out`.
+ * Players missing from `prev` or that teleported are drawn at `curr`.
+ */
+export function interpolatePlayers(
+  prev: Readonly<SimState>,
+  curr: Readonly<SimState>,
+  alpha: number,
+  cfg: PlayerConfig,
+  out: Map<number, PlayerPose>,
+  filter?: (id: number) => boolean,
+): void {
+  const teleport = cfg.width * TELEPORT_WIDTHS;
+  for (const p of curr.players) {
+    if (filter && !filter(p.id)) continue;
+    const q = prev.players.find((x) => x.id === p.id);
+    if (!q || Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > teleport) {
+      out.set(p.id, { x: p.x / SUBPX, y: p.y / SUBPX, state: p });
+    } else {
+      out.set(p.id, { x: (q.x + (p.x - q.x) * alpha) / SUBPX, y: (q.y + (p.y - q.y) * alpha) / SUBPX, state: p });
+    }
+  }
+}
 
 const tmpA = { x: 0, y: 0 };
 const tmpB = { x: 0, y: 0 };
 
+/** Platforms are a pure function of the tick, so they interpolate exactly between tick-1 and tick. */
+export function platformOffsets(map: CompiledMap, tick: number, alpha: number): Map<number, Vec> {
+  const out = new Map<number, Vec>();
+  for (let i = map.staticCount; i < map.solids.length; i++) {
+    const path = map.solids[i]!.path!;
+    pathOffset(path, tick - 1, tmpA);
+    pathOffset(path, tick, tmpB);
+    out.set(i, { x: (tmpA.x + (tmpB.x - tmpA.x) * alpha) / SUBPX, y: (tmpA.y + (tmpB.y - tmpA.y) * alpha) / SUBPX });
+  }
+  return out;
+}
+
+/** View of a single simulation stepping from `previous` to `current`. */
 export function buildRenderView(
   map: CompiledMap,
   playerConfig: PlayerConfig,
@@ -42,26 +79,7 @@ export function buildRenderView(
   current: Readonly<SimState>,
   alpha: number,
 ): RenderView {
-  const lerp = (a: number, b: number): number => (a + (b - a) * alpha) / SUBPX;
-  const teleport = playerConfig.width * TELEPORT_WIDTHS;
-
   const players = new Map<number, PlayerPose>();
-  const before = new Map<number, Readonly<PlayerState>>();
-  for (const p of previous.players) before.set(p.id, p);
-  for (const p of current.players) {
-    const q = before.get(p.id);
-    const snap = !q || Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > teleport;
-    players.set(p.id, snap ? { x: p.x / SUBPX, y: p.y / SUBPX, state: p } : { x: lerp(q.x, p.x), y: lerp(q.y, p.y), state: p });
-  }
-
-  // Platforms are a pure function of the tick, so they interpolate exactly.
-  const solidOffsets = new Map<number, Vec>();
-  for (let i = map.staticCount; i < map.solids.length; i++) {
-    const path = map.solids[i]!.path!;
-    pathOffset(path, current.tick - 1, tmpA);
-    pathOffset(path, current.tick, tmpB);
-    solidOffsets.set(i, { x: lerp(tmpA.x, tmpB.x), y: lerp(tmpA.y, tmpB.y) });
-  }
-
-  return { map, playerConfig, localPlayerIds, tick: current.tick, alpha, previous, current, players, solidOffsets };
+  interpolatePlayers(previous, current, alpha, playerConfig, players);
+  return { map, playerConfig, localPlayerIds, tick: current.tick, players, solidOffsets: platformOffsets(map, current.tick, alpha) };
 }

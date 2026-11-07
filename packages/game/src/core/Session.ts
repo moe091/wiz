@@ -1,4 +1,5 @@
-import type { CompiledMap, InputFrame, PlayerConfig, SimEvent, SimState } from '@wiz/sim';
+import type { CompiledMap, InputFrame, PlayerConfig, SimEvent } from '@wiz/sim';
+import type { RenderView } from './RenderView.js';
 
 /**
  * Where the game state comes from. Everything above (input) and below
@@ -6,9 +7,8 @@ import type { CompiledMap, InputFrame, PlayerConfig, SimEvent, SimState } from '
  * code serves every mode:
  *
  * - LocalSession: steps a Simulation directly (solo, local multiplayer).
- * - OnlineSession (later): steps a local Simulation as a prediction, sends the
- *   inputs to the server, and on each authoritative state restores it and
- *   re-applies the inputs the server hasn't seen yet.
+ * - OnlineSession: predicts with a local Simulation, sends inputs to the
+ *   server, reconciles with its snapshots, interpolates remote players.
  * - ReplaySession (later): feeds recorded inputs.
  */
 export interface Session {
@@ -16,15 +16,18 @@ export interface Session {
   readonly playerConfig: PlayerConfig;
   /** Player ids controlled on this machine, indexed by local slot. */
   readonly localPlayerIds: readonly number[];
+  /**
+   * Rate multiplier the session wants for its ticks. 1 offline; online it
+   * drifts slightly above or below 1 to keep inputs arriving just in time.
+   */
+  readonly clockScale: number;
 
+  /** Called once per frame before any ticks: network I/O, timers. */
+  pump(nowMs: number): void;
   /** Runs one tick. `inputs[slot]` is the frame for localPlayerIds[slot]. */
   tick(inputs: readonly InputFrame[]): void;
-
-  /** State to draw. Read-only, and only valid until the next tick(). */
-  readonly current: Readonly<SimState>;
-  /** State one tick before `current`, for interpolation. */
-  readonly previous: Readonly<SimState>;
-
+  /** What to draw, `alpha` of the way from the previous tick to the latest. */
+  view(alpha: number): RenderView;
   /** Events since the last call, each delivered once even if a tick is re-simulated. */
   drainEvents(): SimEvent[];
 

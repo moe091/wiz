@@ -105,13 +105,13 @@ export class DebugOverlay implements SceneLayer {
   }
 
   private record(view: RenderView): void {
-    for (const p of view.current.players) {
-      let trail = this.trails.get(p.id);
+    for (const [id, pose] of view.players) {
+      let trail = this.trails.get(id);
       if (!trail) {
         trail = [];
-        this.trails.set(p.id, trail);
+        this.trails.set(id, trail);
       }
-      trail.push({ x: toPx(p.x), y: toPx(p.y), kind: kindOf(p) });
+      trail.push({ x: pose.x, y: pose.y, kind: kindOf(pose.state) });
       if (trail.length > TRAIL_LEN) trail.shift();
     }
   }

@@ -3,6 +3,7 @@ import {
   type CompiledMap, type InputFrame, type MapDef, type PlayerConfig, type SimEvent, type SimState,
 } from '@wiz/sim';
 import { EventQueue } from './EventQueue.js';
+import { buildRenderView, type RenderView } from './RenderView.js';
 import type { Session } from './Session.js';
 
 export interface LocalSessionOptions {
@@ -16,6 +17,7 @@ export interface LocalSessionOptions {
 /** Offline play: this machine is the authority and steps the sim directly. */
 export class LocalSession implements Session {
   readonly localPlayerIds: readonly number[];
+  readonly clockScale = 1;
   /** Compiled once and shared by every Simulation this session builds. */
   private readonly compiled: CompiledMap;
   private sim: Simulation;
@@ -48,6 +50,14 @@ export class LocalSession implements Session {
 
   get previous(): Readonly<SimState> {
     return this.prev;
+  }
+
+  pump(): void {
+    // Nothing external to process offline.
+  }
+
+  view(alpha: number): RenderView {
+    return buildRenderView(this.compiled, this.playerConfig, this.localPlayerIds, this.prev, this.sim.state, alpha);
   }
 
   tick(inputs: readonly InputFrame[]): void {

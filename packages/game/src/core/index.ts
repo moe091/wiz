@@ -3,4 +3,5 @@ export * from './FixedStepper.js';
 export * from './GameLoop.js';
 export * from './LocalSession.js';
 export * from './RenderView.js';
+export * from './OnlineSession.js';
 export * from './Session.js';

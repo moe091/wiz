@@ -1,5 +1,6 @@
-import type { MapEntry } from '@wiz/maps';
-import type { LocalSession } from '../core/LocalSession.js';
+import type { MapLabel } from '@wiz/maps';
+import { LocalSession } from '../core/LocalSession.js';
+import type { Session } from '../core/Session.js';
 import type { FrameResult } from '../core/GameLoop.js';
 import type { GameScene, SceneLayer } from '../render/GameScene.js';
 import { DebugKeys } from './DebugKeys.js';
@@ -12,7 +13,8 @@ export const HELP_HTML = `
 <b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
 <b>Jump</b> Space (hold for height; keep holding after the jump peaks to levitate upward) · <b>Dash</b> Shift / J · <b>Levitate</b> E / L<br>
 <b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
-G grid · B labels · I interpolation · F camera follow · wheel zoom · <b>?players=2</b> in the URL for local 2P
+G grid · B labels · I interpolation · F camera follow · wheel zoom<br>
+<b>URL</b> ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server · ?server=ws://localhost:8787
 `;
 
 export const HELP_HTML_2P = `
@@ -23,17 +25,17 @@ G grid · B labels · I interpolation · F camera follow · wheel zoom
 `;
 
 /**
- * All debug tooling as one scene layer: overlay, HUD and hotkeys. Works on a
- * LocalSession because it resets the game; nothing in core, input or render
- * depends on this module.
+ * All debug tooling as one scene layer: overlay, HUD and hotkeys. Works with
+ * any session; reset is only offered offline. Nothing in core, input or
+ * render depends on this module.
  */
 export class DebugTools implements SceneLayer {
   readonly overlay: DebugOverlay;
   private readonly hud: Hud;
   private keys: DebugKeys | null = null;
 
-  constructor(private readonly session: LocalSession, map: MapEntry, hudRoot: HTMLElement) {
-    this.overlay = new DebugOverlay(map.labels);
+  constructor(private readonly session: Session, labels: readonly MapLabel[], hudRoot: HTMLElement) {
+    this.overlay = new DebugOverlay(labels);
     this.hud = new Hud(hudRoot);
   }
 
@@ -52,6 +54,7 @@ export class DebugTools implements SceneLayer {
       },
       KeyM: () => (stepper.timeScale = scales[(scales.indexOf(stepper.timeScale) + 1) % scales.length]!),
       KeyR: () => {
+        if (!(this.session instanceof LocalSession)) return; // online, the server owns the game
         this.session.reset();
         stepper.reset();
         this.overlay.clearTrails();
