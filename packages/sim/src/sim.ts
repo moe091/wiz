@@ -1,16 +1,17 @@
-import { makeConfig, type PlayerConfig, type SimConfig } from './config.js';
+import { isAlive, kill, recordHistory, updateCasting, updateLife, updateProjectiles } from './combat.js';
+import { makeConfig, type ConfigOverrides, type SimConfig } from './config.js';
 import type { SimEvent } from './events.js';
 import { assertInt } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { sanitizeInput, type InputFrame } from './input.js';
 import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js';
-import { emit, moveAxis, respawn, updatePlayer, type StepContext } from './player.js';
+import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
 import { createPlayer, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
 export interface SimulationOptions {
   readonly seed?: number;
-  readonly config?: { player?: Partial<PlayerConfig> };
+  readonly config?: ConfigOverrides;
 }
 
 export const MAX_PLAYER_ID = 255;
@@ -37,9 +38,12 @@ export class Simulation {
     this.collider = new Collider(this.map);
     const seed = options.seed ?? 1;
     assertInt('seed', seed);
-    this.st = { tick: 0, rng: seed | 0, players: [] };
+    this.st = { tick: 0, rng: seed | 0, players: [], projectiles: [] };
     this.collider.setTick(0);
-    this.ctx = { map: this.map, collider: this.collider, cfg: this.config.player, events: this.events, tick: 0 };
+    this.ctx = {
+      map: this.map, collider: this.collider, cfg: this.config.player, spells: this.config.spells,
+      events: this.events, tick: 0, state: this.st,
+    };
   }
 
   get tick(): number {
@@ -60,7 +64,7 @@ export class Simulation {
     if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.map.spawns[id % this.map.spawns.length]!;
-    const p = createPlayer(id, spawn.x, spawn.y, this.config.player.maxMana);
+    const p = createPlayer(id, spawn.x, spawn.y, this.config.player.maxMana, this.config.player.maxHp);
     this.st.players.push(p);
     this.st.players.sort((a, b) => a.id - b.id);
     return p;
@@ -77,15 +81,24 @@ export class Simulation {
     const f = sanitizeInput(input);
     p.buttons = f.buttons;
     p.aim = f.aim;
+    p.viewDelay = f.viewDelay;
   }
 
   /** Advances one tick. The returned array is reused by the next step. */
   step(): readonly SimEvent[] {
+    const ctx = this.ctx;
     this.events.length = 0;
     this.collider.setTick(this.st.tick);
-    this.ctx.tick = this.st.tick + 1;
-    movePlatforms(this.ctx, this.st);
-    for (const p of this.st.players) updatePlayer(this.ctx, p);
+    ctx.tick = this.st.tick + 1;
+    ctx.state = this.st;
+    movePlatforms(ctx, this.st);
+    for (const p of this.st.players) {
+      if (updateLife(ctx, p)) updatePlayer(ctx, p);
+      else p.prevButtons = p.buttons;
+    }
+    for (const p of this.st.players) updateCasting(ctx, p);
+    updateProjectiles(ctx);
+    recordHistory(ctx);
     this.st.tick++;
     return this.events;
   }
@@ -96,6 +109,7 @@ export class Simulation {
 
   restore(snapshot: Int32Array): void {
     this.st = readState(snapshot);
+    this.ctx.state = this.st;
     this.collider.setTick(this.st.tick);
   }
 
@@ -120,12 +134,12 @@ function movePlatforms(ctx: StepContext, st: SimState): void {
     if (dx !== 0) {
       const oldTop = col.top(i);
       col.setOffset(i, ox + dx, oy);
-      for (const p of st.players) pushOrCarry(ctx, p, i, 0, dx, oldTop);
+      for (const p of st.players) if (isAlive(p)) pushOrCarry(ctx, p, i, 0, dx, oldTop);
     }
     if (dy !== 0) {
       const oldTop = col.top(i);
       col.setOffset(i, ox + dx, oy + dy);
-      for (const p of st.players) pushOrCarry(ctx, p, i, 1, dy, oldTop);
+      for (const p of st.players) if (isAlive(p)) pushOrCarry(ctx, p, i, 1, dy, oldTop);
     }
   }
 }
@@ -148,8 +162,8 @@ function pushOrCarry(ctx: StepContext, p: PlayerState, i: number, axis: 0 | 1, d
     }
     const need = hi * s;
     if (moveAxis(ctx, p, axis, need, NO_ONE_WAY, i) !== need) {
-      respawn(ctx, p);
       emit(ctx, 'crushed', p.id);
+      kill(ctx, p, -1);
     }
   } else if (p.groundId === i) {
     moveAxis(ctx, p, axis, d, NO_ONE_WAY, i);

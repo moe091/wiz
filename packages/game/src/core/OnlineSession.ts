@@ -1,5 +1,5 @@
 import {
-  NEUTRAL_INPUT, PLAYER_FIELDS, SUBPX, Simulation, TICK_RATE, compileMap, copyState, hashConfig, pathOffset, readConfig,
+  MAX_VIEW_DELAY, NEUTRAL_INPUT, PLAYER_FIELDS, SUBPX, Simulation, TICK_RATE, compileMap, copyState, hashConfig, pathOffset, readConfig,
   readState, type CompiledMap, type InputFrame, type MapDef, type PlayerConfig, type PlayerState, type SimConfig,
   type SimEvent, type SimState,
 } from '@wiz/sim';
@@ -8,7 +8,9 @@ import {
   type Connection, type ServerMessage,
 } from '@wiz/protocol';
 import { EventQueue } from './EventQueue.js';
-import { interpolatePlayers, platformOffsets, type PlayerPose, type RenderView } from './RenderView.js';
+import {
+  interpolatePlayers, interpolateProjectiles, platformOffsets, type PlayerPose, type ProjectilePose, type RenderView,
+} from './RenderView.js';
 import type { Session } from './Session.js';
 
 export interface OnlineSessionOptions {
@@ -84,7 +86,7 @@ export class OnlineSession implements Session {
   private config: SimConfig | null = null;
   private compiled: CompiledMap | null = null;
   private sim: Simulation | null = null;
-  private readonly prev: SimState = { tick: 0, rng: 0, players: [] };
+  private readonly prev: SimState = { tick: 0, rng: 0, players: [], projectiles: [] };
   private readonly events = new EventQueue();
 
   /** Our inputs by tick (what we predicted with and what we resend). */
@@ -97,6 +99,12 @@ export class OnlineSession implements Session {
   private remoteClock = 0;
   /** Visual offset (px) being smoothed out after a correction. */
   private readonly correction = { x: 0, y: 0 };
+  /**
+   * Remote casts reach us late, so their projectiles first appear already
+   * some way out. Each starts drawn at the caster and blends into its true
+   * path: the offset (px) still being blended out, by projectile key.
+   */
+  private readonly castBlend = new Map<string, { x: number; y: number }>();
 
   private helloAt = 0;
   private lastNow = -1;
@@ -159,6 +167,10 @@ export class OnlineSession implements Session {
     const decay = Math.pow(0.8, dt / (1000 / 60));
     this.correction.x *= decay;
     this.correction.y *= decay;
+    for (const b of this.castBlend.values()) {
+      b.x *= decay;
+      b.y *= decay;
+    }
 
     if (now - this.lastPingAt > 1000) {
       this.lastPingAt = now;
@@ -170,7 +182,10 @@ export class OnlineSession implements Session {
     const sim = this.sim;
     if (this.phase !== 'playing' || !sim) return;
     const t = sim.tick;
-    const f = frames[0] ?? NEUTRAL_INPUT;
+    const src = frames[0] ?? NEUTRAL_INPUT;
+    // How far in the past we see remote players right now: the server rewinds part of this for our hits.
+    const viewDelay = Math.max(0, Math.min(MAX_VIEW_DELAY, Math.round(t - this.remoteClock)));
+    const f: InputFrame = { buttons: src.buttons, aim: src.aim, viewDelay };
     this.inputs.set(t, f);
     this.stepPredicted(f);
 
@@ -203,9 +218,27 @@ export class OnlineSession implements Session {
       this.stats.remoteDelay = this.lastAuthTick - (a.tick + (b.tick - a.tick) * frac);
     }
 
+    // Projectiles are deterministic once launched, so all of them are drawn at the present, from prediction.
+    const spells = this.config!.spells;
+    const projectiles: ProjectilePose[] = interpolateProjectiles(this.prev, sim.state, alpha, spells).map((q) => {
+      let b = this.castBlend.get(q.key);
+      if (!b && q.state.owner !== this.playerId) {
+        const caster = players.get(q.state.owner);
+        b = caster
+          ? { x: caster.x + cfg.width / SUBPX / 2 - q.x, y: caster.y + cfg.height / SUBPX / 3 - q.y }
+          : { x: 0, y: 0 };
+        this.castBlend.set(q.key, b);
+      }
+      return b ? { ...q, x: q.x + b.x, y: q.y + b.y } : q;
+    });
+    if (this.castBlend.size > projectiles.length * 2 + 16) {
+      const live = new Set(projectiles.map((q) => q.key));
+      for (const k of this.castBlend.keys()) if (!live.has(k)) this.castBlend.delete(k);
+    }
+
     return {
-      map, playerConfig: cfg, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
-      solidOffsets: platformOffsets(map, sim.tick, alpha),
+      map, playerConfig: cfg, spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
+      solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
     };
   }
 
@@ -266,6 +299,8 @@ export class OnlineSession implements Session {
       return;
     }
     this.stats.snapshots++;
+    const before = this.snaps.at(-1);
+    if (before) this.events.push(lifeEvents(before, state, this.config.player));
     this.snaps.push(state);
     if (this.snaps.length > MAX_SNAPSHOTS) this.snaps.shift();
 
@@ -353,8 +388,10 @@ export class OnlineSession implements Session {
     if (this.playerId >= 0 && sim.getPlayer(this.playerId)) sim.setInput(this.playerId, f);
     copyState(sim.state, this.prev);
     const events = sim.step();
-    // Only our own events are trustworthy; remote players' are guesses.
-    this.events.push(events.filter((e) => e.player === this.playerId));
+    // Trust prediction only where it is exact: our own movement and casts, and explosions on terrain
+    // (projectiles are deterministic once launched). Damage, deaths and respawns come from snapshots.
+    this.events.push(events.filter((e) =>
+      e.type === 'explode' || (e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn')));
     this.events.prune(sim.tick);
     const me = sim.getPlayer(this.playerId);
     if (me) {
@@ -439,4 +476,24 @@ function offsetAt(path: NonNullable<CompiledMap['solids'][number]['path']>, t: n
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** Damage, deaths and respawns between two authoritative states, as events stamped with the newer tick. */
+function lifeEvents(a: SimState, b: SimState, cfg: PlayerConfig): SimEvent[] {
+  const out: SimEvent[] = [];
+  for (const p of b.players) {
+    const q = a.players.find((x) => x.id === p.id);
+    if (!q) continue;
+    const cx = p.x + (cfg.width >> 1), cy = p.y + (cfg.height >> 1);
+    if (p.deaths > q.deaths) {
+      if (q.hp > 0) out.push({ tick: b.tick, type: 'hit', player: p.id, other: p.lastHitBy, value: q.hp, x: cx, y: cy });
+      out.push({ tick: b.tick, type: 'death', player: p.id, other: p.lastHitBy, value: 0, x: cx, y: cy });
+    } else if (p.hp < q.hp) {
+      out.push({ tick: b.tick, type: 'hit', player: p.id, other: p.lastHitBy, value: q.hp - p.hp, x: cx, y: cy });
+    }
+    if (q.respawnTicks > 0 && p.respawnTicks === 0) {
+      out.push({ tick: b.tick, type: 'respawn', player: p.id, other: -1, value: 0, x: cx, y: cy });
+    }
+  }
+  return out;
 }

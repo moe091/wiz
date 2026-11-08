@@ -12,16 +12,17 @@ export { createTuningPanel } from './tuning.js';
 export const HELP_HTML = `
 <b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
 <b>Jump</b> Space (hold for height; keep holding after the jump peaks to levitate upward) · <b>Dash</b> Shift / J · <b>Levitate</b> E / L<br>
+<b>Fireball</b> left click (aims at the mouse) or F (aims with the direction keys) · aim at your feet to fireball-jump<br>
 <b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
-G grid · B labels · I interpolation · F camera follow · wheel zoom<br>
-<b>URL</b> ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server · ?server=ws://localhost:8787
+G grid · B labels · I interpolation · O camera follow · wheel zoom<br>
+<b>URL</b> ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server · ?server=ws://localhost:8787 (+ &amp;rtt=120&amp;jitter=20&amp;loss=5 to add lag) · &amp;auto=1 autopilot (auto=move: no shooting)
 `;
 
 export const HELP_HTML_2P = `
-<b>P1</b> WASD move · Space jump · Left Shift dash · E levitate &nbsp;&nbsp;
-<b>P2</b> arrows move · Enter / Num0 jump · Right Shift / Num1 dash · / / Num2 levitate<br>
+<b>P1</b> WASD move · Space jump · Left Shift dash · E levitate · F fireball &nbsp;&nbsp;
+<b>P2</b> arrows move · Enter / Num0 jump · Right Shift / Num1 dash · / / Num2 levitate · . / Num3 fireball<br>
 <b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
-G grid · B labels · I interpolation · F camera follow · wheel zoom
+G grid · B labels · I interpolation · O camera follow · wheel zoom
 `;
 
 /**
@@ -66,7 +67,7 @@ export class DebugTools implements SceneLayer {
       KeyG: () => (o.grid = !o.grid),
       KeyB: () => (o.labels = !o.labels),
       KeyI: () => (loop.interpolate = !loop.interpolate),
-      KeyF: () => (camera.follow = !camera.follow),
+      KeyO: () => (camera.follow = !camera.follow),
     });
   }
 

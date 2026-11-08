@@ -1,7 +1,7 @@
 import { Button } from '@wiz/sim';
 
 /** Game actions, independent of device. Each maps to one sim button. */
-export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'levitate', 'dash'] as const;
+export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'levitate', 'dash', 'cast1', 'cast2'] as const;
 export type Action = (typeof ACTIONS)[number];
 
 export const ACTION_BUTTON: Readonly<Record<Action, number>> = {
@@ -12,6 +12,8 @@ export const ACTION_BUTTON: Readonly<Record<Action, number>> = {
   jump: Button.Jump,
   levitate: Button.Levitate,
   dash: Button.Dash,
+  cast1: Button.Cast1,
+  cast2: Button.Cast2,
 };
 
 /** Action -> KeyboardEvent.code values. Plain data, so it can be edited, saved and loaded. */
@@ -26,6 +28,8 @@ export const KEYS_SOLO: KeyBindings = {
   jump: ['Space'],
   levitate: ['KeyE', 'KeyL'],
   dash: ['ShiftLeft', 'ShiftRight', 'KeyJ'],
+  cast1: ['KeyF'],
+  cast2: [],
 };
 
 /** Two players sharing a keyboard: left hand... */
@@ -37,6 +41,8 @@ export const KEYS_SHARED_LEFT: KeyBindings = {
   jump: ['Space'],
   levitate: ['KeyE'],
   dash: ['ShiftLeft'],
+  cast1: ['KeyF'],
+  cast2: [],
 };
 
 /** ...and right hand. */
@@ -48,8 +54,16 @@ export const KEYS_SHARED_RIGHT: KeyBindings = {
   jump: ['Enter', 'Numpad0'],
   levitate: ['Slash', 'Numpad2'],
   dash: ['ShiftRight', 'Numpad1'],
+  cast1: ['Period', 'Numpad3'],
+  cast2: [],
 };
 
 export function boundCodes(b: KeyBindings): string[] {
   return ACTIONS.flatMap((a) => b[a]);
 }
+
+/** Mouse buttons (PointerEvent.button) -> actions, for the player using the mouse. */
+export const MOUSE_SOLO: Readonly<Partial<Record<Action, readonly number[]>>> = {
+  cast1: [0],
+  cast2: [2],
+};

@@ -1,23 +1,28 @@
-import type { PlayerConfig } from './config.js';
+import { HISTORY_TICKS, type PlayerConfig, type SpellDef } from './config.js';
 import type { SimEvent } from './events.js';
 import { ONE, approach, clamp, idiv, sign } from './fixed.js';
 import type { Contact } from './geometry.js';
 import { Button } from './input.js';
 import type { CompiledMap } from './map.js';
-import type { PlayerState } from './state.js';
+import type { PlayerState, SimState } from './state.js';
 import { NO_ONE_WAY, type Collider } from './world.js';
 
 export interface StepContext {
   readonly map: CompiledMap;
   readonly collider: Collider;
   readonly cfg: PlayerConfig;
+  readonly spells: readonly SpellDef[];
   readonly events: SimEvent[];
   /** Tick being produced by the current step. */
   tick: number;
+  /** The state being stepped (replaced on restore). */
+  state: SimState;
 }
 
-export function emit(ctx: StepContext, type: SimEvent['type'], player: number): void {
-  ctx.events.push({ tick: ctx.tick, type, player });
+export function emit(
+  ctx: StepContext, type: SimEvent['type'], player: number, other = -1, value = 0, x = 0, y = 0,
+): void {
+  ctx.events.push({ tick: ctx.tick, type, player, other, value, x, y });
 }
 
 /** Horizontal increment used when stepping up slopes and ledges. */
@@ -178,19 +183,24 @@ function unstick(ctx: StepContext, p: PlayerState): void {
   }
 }
 
-export function respawn(ctx: StepContext, p: PlayerState): void {
-  const spawn = ctx.map.spawns[p.id % ctx.map.spawns.length]!;
-  p.x = spawn.x;
-  p.y = spawn.y;
+/** Teleports a player (spawning), clearing motion and the lag-compensation history. */
+export function placePlayer(_ctx: StepContext, p: PlayerState, x: number, y: number): void {
+  p.x = x;
+  p.y = y;
   p.vx = 0;
   p.vy = 0;
   p.dashTicks = 0;
   p.levitating = 0;
+  p.jumped = 0;
   p.grounded = 0;
   p.groundId = -1;
+  for (let i = 0; i < HISTORY_TICKS; i++) {
+    p.hx[i] = x;
+    p.hy[i] = y;
+  }
 }
 
-function spendMana(cfg: PlayerConfig, p: PlayerState, amount: number): void {
+export function spendMana(cfg: PlayerConfig, p: PlayerState, amount: number): void {
   p.mana -= amount;
   p.manaDelay = cfg.manaRegenDelayTicks;
 }
@@ -255,6 +265,7 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
         emit(ctx, 'dropThrough', p.id);
       } else if (p.coyote > 0) {
         p.vy = -cfg.jumpSpeed;
+        p.jumped = 1;
         p.jumpBuffer = 0;
         p.coyote = 0;
         grounded = false;
@@ -275,7 +286,8 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
       p.vy = approach(p.vy, cfg.levitateTargetVy, cfg.levitateAccel);
       spendMana(cfg, p, cfg.levitateDrainPerTick);
     } else {
-      const g = p.vy < 0 && !(b & Button.Jump) ? cfg.gravity * cfg.jumpReleaseGravityMul : cfg.gravity;
+      // Variable jump height: releasing Jump cuts a jump's rise short, but not a launch from knockback.
+      const g = p.jumped && p.vy < 0 && !(b & Button.Jump) ? cfg.gravity * cfg.jumpReleaseGravityMul : cfg.gravity;
       p.vy = Math.min(p.vy + g, cfg.maxFallSpeed);
     }
   }
@@ -302,5 +314,6 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
 
   p.groundId = probeGround(ctx, p);
   p.grounded = p.groundId >= 0 ? 1 : 0;
+  if (p.grounded || p.vy >= 0 || p.dashTicks > 0 || p.levitating) p.jumped = 0;
   if (p.grounded && !wasGrounded) emit(ctx, 'land', p.id);
 }

@@ -15,14 +15,14 @@ export function wanderBot(seed: number): Bot {
     return ((t ^ (t >>> 14)) >>> 0) % n;
   };
   let dir = Button.Right;
-  let frame: InputFrame = { buttons: 0, aim: 0 };
+  let frame: InputFrame = { buttons: 0, aim: 0, viewDelay: 0 };
   return (tick) => {
     if (tick % 15 !== 0) return frame;
     if (rnd(6) === 0) dir = dir === Button.Right ? Button.Left : Button.Right;
     let buttons = dir;
     if (rnd(3) === 0) buttons |= Button.Jump;
     if (rnd(12) === 0) buttons |= Button.Dash;
-    frame = { buttons, aim: dir === Button.Right ? 0 : AIM_STEPS / 2 };
+    frame = { buttons, aim: dir === Button.Right ? 0 : AIM_STEPS / 2, viewDelay: 0 };
     return frame;
   };
 }

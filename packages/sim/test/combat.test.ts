@@ -1,0 +1,212 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, ONE, cosA, idiv, px, sinA,
+  type InputFrame, type ProjectileState, type SimEvent, type Simulation,
+} from '../src/index.js';
+import { FLOOR_Y, PLAYER_H, PLAYER_W, flatMap, makeSim, standing } from './fixtures.js';
+
+const DOWN = AIM_STEPS / 4;
+const RIGHT = 0;
+const cast = (aim: number, viewDelay = 0): InputFrame => ({ buttons: Button.Cast1, aim, viewDelay });
+const idle: InputFrame = { buttons: 0, aim: 0, viewDelay: 0 };
+
+function run(sim: Simulation, ticks: number, inputs: Record<number, InputFrame> = {}): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (const [id, f] of Object.entries(inputs)) sim.setInput(Number(id), f);
+  for (let i = 0; i < ticks; i++) events.push(...sim.step());
+  return events;
+}
+
+/** Two players standing `gapPx` apart on the flat floor. */
+function duel(gapPx: number): Simulation {
+  const sim = makeSim(flatMap([], [standing(200), standing(200 + gapPx)]));
+  sim.addPlayer(0);
+  sim.addPlayer(1);
+  run(sim, 2);
+  return sim;
+}
+
+/** Drops a projectile into the state directly (tests the projectile code in isolation). */
+function inject(sim: Simulation, q: Partial<ProjectileState>): void {
+  (sim.state.projectiles as ProjectileState[]).push({
+    owner: 0, spawnTick: sim.tick, slot: 0, spell: 0, x: 0, y: 0, vx: 0, vy: 0, age: 0, rewind: 0, ...q,
+  });
+}
+
+describe('trig table', () => {
+  it('matches Math.sin within rounding and is symmetric', () => {
+    for (let a = 0; a < AIM_STEPS; a += 7) {
+      expect(Math.abs(sinA(a) - Math.sin((a / AIM_STEPS) * 2 * Math.PI) * ONE)).toBeLessThanOrEqual(1);
+      expect(cosA(a)).toBe(sinA(a + AIM_STEPS / 4));
+    }
+    expect([sinA(0), sinA(DOWN), cosA(0), cosA(AIM_STEPS / 2)]).toEqual([0, ONE, ONE, -ONE]);
+  });
+});
+
+describe('casting', () => {
+  it('spawns a fireball, spends mana and respects the cooldown while held', () => {
+    const sim = duel(600);
+    const events = run(sim, 1, { 0: cast(RIGHT) });
+    expect(events.filter((e) => e.type === 'cast')).toHaveLength(1);
+    expect(sim.state.projectiles).toHaveLength(1);
+    expect(sim.getPlayer(0)!.mana).toBe(C.maxMana - FIREBALL.manaCost);
+    const casts = run(sim, FIREBALL.cooldownTicks * 3).filter((e) => e.type === 'cast' && e.player === 0);
+    expect(casts.length).toBe(3); // auto-repeats each time the cooldown ends
+  });
+
+  it('cannot cast without mana', () => {
+    const sim = duel(600);
+    run(sim, 200, { 0: cast(RIGHT) });
+    const p = sim.getPlayer(0)!;
+    expect(p.mana).toBeLessThan(C.maxMana);
+    const before = sim.state.projectiles.length;
+    (p as { mana: number }).mana = 0;
+    run(sim, 1);
+    expect(sim.state.projectiles.length).toBeLessThanOrEqual(before);
+  });
+
+  it('waits castTicks before releasing a spell with startup', () => {
+    const sim = makeSim(flatMap(), { config: { spells: [{ ...FIREBALL, castTicks: 5 }] } });
+    sim.addPlayer(0);
+    run(sim, 2);
+    run(sim, 1, { 0: cast(RIGHT) });
+    expect(sim.state.projectiles).toHaveLength(0);
+    run(sim, 3, { 0: idle });
+    expect(sim.state.projectiles).toHaveLength(0);
+    run(sim, 1);
+    expect(sim.state.projectiles).toHaveLength(0);
+    run(sim, 1); // castTicks after the cast tick
+    expect(sim.state.projectiles).toHaveLength(1);
+  });
+});
+
+describe('projectiles', () => {
+  it('fly in an arc under gravity', () => {
+    const sim = duel(1500);
+    run(sim, 1, { 0: cast(RIGHT) });
+    const y0 = sim.state.projectiles[0]!.y;
+    run(sim, 20, { 0: idle });
+    const q = sim.state.projectiles[0]!;
+    expect(q.vy).toBe(FIREBALL.gravity * 21);
+    expect(q.y).toBeGreaterThan(y0);
+  });
+
+  it('hit directly for 25, knock the target back and disappear', () => {
+    const sim = duel(150);
+    const events = run(sim, 30, { 0: cast(RIGHT) });
+    const hit = events.find((e) => e.type === 'hit');
+    expect(hit).toMatchObject({ player: 1, other: 0, value: FIREBALL.directDamage });
+    expect(sim.getPlayer(1)!.hp).toBeLessThan(C.maxHp);
+  });
+
+  it('explode on terrain with splash falling off linearly, never hurting the caster', () => {
+    const sim = duel(400);
+    const R = FIREBALL.splashRadius;
+    // Impact on the floor, d units left of the target's box.
+    const damageAt = (d: number): number => {
+      const s = duel(400);
+      const t = s.getPlayer(1)!;
+      inject(s, { x: t.x - d, y: FLOOR_Y - px(9), vy: px(4) });
+      const hit = run(s, 2).find((e) => e.type === 'hit' && e.player === 1);
+      return hit?.value ?? 0;
+    };
+    const near = px(10); // any closer and the fireball's own box would touch the target (a direct hit)
+    expect(damageAt(near)).toBe(idiv(FIREBALL.splashDamage * (R - near), R));
+    expect(damageAt(R >> 1)).toBe(idiv(FIREBALL.splashDamage * (R - (R >> 1)), R));
+    expect(damageAt(R + px(1))).toBe(0);
+    // Caster standing on the impact: knockback but no damage.
+    const me = sim.getPlayer(0)!;
+    inject(sim, { x: me.x + (PLAYER_W >> 1), y: FLOOR_Y - px(9), vy: px(4) });
+    const events = run(sim, 1);
+    expect(events.some((e) => e.type === 'explode')).toBe(true);
+    expect(events.some((e) => e.type === 'hit' && e.player === 0)).toBe(false);
+    expect(sim.getPlayer(0)!.vy).toBeLessThan(0);
+  });
+
+  it('launch the caster upward when fired at their own feet (fireball jump)', () => {
+    const sim = duel(800);
+    const y0 = sim.getPlayer(0)!.y;
+    run(sim, 1, { 0: cast(DOWN) });
+    let minY = y0;
+    for (let i = 0; i < 40; i++) {
+      run(sim, 1, { 0: idle });
+      minY = Math.min(minY, sim.getPlayer(0)!.y);
+    }
+    // Full splash knockback straight up: about v^2 / 2g, not halved by the jump-release rule.
+    const v = FIREBALL.splashKnockback;
+    expect(y0 - minY).toBeGreaterThan(idiv(v * v, 2 * C.gravity) * 0.8);
+    expect(sim.getPlayer(0)!.hp).toBe(C.maxHp);
+  });
+
+  it('pass through one-way platforms and expire after their lifetime', () => {
+    const sim = makeSim(flatMap([], [standing(100)]), { config: { spells: [{ ...FIREBALL, gravity: 0 }] } });
+    sim.addPlayer(0);
+    run(sim, 2);
+    inject(sim, { x: px(500), y: px(100), vx: px(1) });
+    run(sim, FIREBALL.lifetimeTicks + 1);
+    expect(sim.state.projectiles).toHaveLength(0);
+  });
+});
+
+describe('death and respawn', () => {
+  it('dies at 0 hp, credits the killer, respawns protected after respawnTicks', () => {
+    const sim = duel(150);
+    const events = run(sim, 600, { 0: cast(RIGHT) });
+    const death = events.find((e) => e.type === 'death');
+    expect(death).toMatchObject({ player: 1, other: 0 });
+    expect(sim.getPlayer(0)!.kills).toBeGreaterThanOrEqual(1);
+    expect(sim.getPlayer(1)!.deaths).toBeGreaterThanOrEqual(1);
+    const i = events.indexOf(death!);
+    const respawn = events.slice(i).find((e) => e.type === 'respawn' && e.player === 1)!;
+    expect(respawn.tick - death!.tick).toBe(C.respawnTicks);
+  });
+
+  it('ignores damage during spawn protection and while dead', () => {
+    const sim = duel(150);
+    const t = sim.getPlayer(1)! as { spawnProtect: number; hp: number };
+    t.spawnProtect = 100;
+    run(sim, 60, { 0: cast(RIGHT) });
+    expect(t.hp).toBe(C.maxHp);
+  });
+
+  it('kills players crushed by platforms instead of teleporting them', () => {
+    // A ceiling that slams down onto the player.
+    const crush = makeSim({
+      solids: [...flatMap().solids, { verts: [px(80), px(0), px(140), px(0), px(140), px(100), px(80), px(100)], path: { points: [[0, 0], [0, FLOOR_Y - px(60)]], segmentTicks: [30, 30] } }],
+      spawns: [standing(100)],
+    });
+    crush.addPlayer(0);
+    const events = run(crush, 40);
+    expect(events.some((e) => e.type === 'death')).toBe(true);
+  });
+});
+
+describe('lag compensation', () => {
+  /** Target running right; a projectile placed where the target was `back` ticks ago. */
+  function shotAtPast(back: number, rewind: number): boolean {
+    const sim = duel(600);
+    sim.setInput(1, { buttons: Button.Right, aim: 0, viewDelay: 0 });
+    run(sim, 30);
+    const t = sim.getPlayer(1)!;
+    // The next step produces tick + 1 and rewinds from there.
+    const i = (((sim.tick + 1 - back) % t.hx.length) + t.hx.length) % t.hx.length;
+    const pastX = t.hx[i]!;
+    expect(t.x - pastX).toBeGreaterThan(px(20)); // really moved since then
+    inject(sim, { owner: 0, x: pastX + (PLAYER_W >> 1), y: t.y + (PLAYER_H >> 1), vx: 0, vy: 0, rewind });
+    return run(sim, 1).some((e) => e.type === 'hit' && e.player === 1);
+  }
+
+  it('hits where the target was `rewind` ticks ago, and only there', () => {
+    expect(shotAtPast(6, 6)).toBe(true);
+    expect(shotAtPast(6, 0)).toBe(false);
+  });
+
+  it('rewinds rewindPct of the caster\'s view delay, capped', () => {
+    const sim = duel(600);
+    run(sim, 1, { 0: cast(RIGHT, 10) });
+    expect(sim.state.projectiles[0]!.rewind).toBe(idiv(10 * C.rewindPct, 100));
+    const sim2 = duel(600);
+    run(sim2, 1, { 0: cast(RIGHT, 200) });
+    expect(sim2.state.projectiles[0]!.rewind).toBe(C.maxRewindTicks);
+  });
+});

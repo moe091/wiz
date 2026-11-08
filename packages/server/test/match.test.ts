@@ -23,7 +23,7 @@ function setup() {
 describe('InputBuffer', () => {
   it('takes one input per tick, repeats the last when missing, ignores late and duplicate frames', () => {
     const b = new InputBuffer(60);
-    const r: InputFrame = { buttons: Button.Right, aim: 0 };
+    const r: InputFrame = { buttons: Button.Right, aim: 0, viewDelay: 0 };
     b.add(10, [r, r, r], 10);
     b.add(10, [r, r, r], 10); // redundant resend
     expect(b.received).toBe(3);
@@ -53,7 +53,7 @@ describe('Match', () => {
     const { net, match, join } = setup();
     const { link, got } = join();
     const t = match.currentTick;
-    const frames = Array<InputFrame>(10).fill({ buttons: Button.Right, aim: 0 });
+    const frames = Array<InputFrame>(10).fill({ buttons: Button.Right, aim: 0, viewDelay: 0 });
     link.client.send(encodeClient({ type: 'input', firstTick: t, frames }), 'unreliable');
     net.update(0);
     for (let i = 0; i < 10; i++) match.tick();

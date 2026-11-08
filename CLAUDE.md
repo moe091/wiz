@@ -8,9 +8,9 @@ Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-
 - `packages/protocol` — binary wire messages (`encodeClient`/`decodeServer`…, `ProtocolError` on anything malformed), `Connection` transport interface, `LoopbackNetwork` (seeded in-memory network with latency/jitter/loss). Designed for unreliable delivery: inputs sent redundantly by tick, snapshots carry their tick, only the handshake is reliable.
 - `packages/server` — `Match` (authoritative, runtime-agnostic: no sockets/timers; per-player `InputBuffer`, rate limits, bots) typechecked without Node types; `src/main.ts` + `src/node/` are the Node WebSocket host (`tsconfig.node.json`).
 - `packages/game` — the client (Phaser 4 + Vite). Owns no gameplay logic. Layers, enforced by eslint `no-restricted-imports`:
-  - `core/` — framework-free (typechecked without DOM via `tsconfig.core.json`): `Session` interface (`pump`, `tick`, `view`, `clockScale`), `LocalSession`, `OnlineSession` (prediction + reconciliation, clock nudging to keep input slack ≥ measured jitter, remote players interpolated from snapshots), `GameLoop`, `FixedStepper`, `RenderView` (interpolated, in px), `EventQueue` (dedupes re-simulated events).
-  - `input/` — devices → `InputFrame` per local slot (`KeyboardDevice` latches taps, `KeyboardSource` + `bindings`, `LocalInputs`). No Phaser, never reads game state.
-  - `render/` — Phaser only here: `GameScene` (thin), `WorldRenderer`, `CameraController` (frames all local players). Reads `RenderView`, never a `Simulation`.
+  - `core/` — framework-free (typechecked without DOM via `tsconfig.core.json`): `Session` interface (`pump`, `tick`, `view`, `clockScale`), `LocalSession`, `OnlineSession` (prediction + reconciliation, clock nudging to keep input slack ≥ measured jitter, remote players interpolated from snapshots, all projectiles drawn at the predicted present with remote casts blended in from the caster, fills `viewDelay`; hit/death/respawn events come from snapshot diffs), `GameLoop`, `FixedStepper`, `RenderView` (interpolated, in px), `EventQueue` (dedupes re-simulated events by `eventKey`).
+  - `input/` — devices → `InputFrame` per local slot (`KeyboardDevice`/`PointerDevice` latch taps, `KeyboardSource` + `bindings` with optional mouse aim via an injected `AimOrigin`, `LocalInputs`). No Phaser, never reads game state.
+  - `render/` — Phaser only here: `GameScene` (thin; `aimOrigin()` for mouse aim), `WorldRenderer`, `EffectsRenderer` (explosions, damage numbers, KOs from events), `CameraController` (frames all local players). Reads `RenderView`, never a `Simulation`.
   - `net/` — transports and hosts: `WebSocketConnection`, `SimulatedServer` (real `Match` in-page over `LoopbackNetwork`).
   - `debug/` — optional `SceneLayer`s: overlay, HUD (incl. net stats), hotkeys, tuning panel (offline only). Nothing imports it except `main.ts`.
   - `main.ts` — composition root; the only place that picks session and input sources.
@@ -18,6 +18,7 @@ Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-
 
 ## Commands
 - `npm run dev` — game client at http://localhost:5173. URL modes: `?players=2` local 2P · `?net=sim&rtt=120&jitter=20&loss=5&bots=2` in-page server over a simulated network · `?server=ws://localhost:8787` real server
+- `npm run dev:lan` — same, reachable from other devices on the LAN (PowerShell strips a bare `--`, so use this rather than `npm run dev -- --host`)
 - `npm run dev:server` — Node match server (env: `PORT`, `MAP`, `BOTS`, `SNAPSHOT_INTERVAL`)
 - `npm run check` — typecheck + lint + tests
 - `npx vitest run` — tests only
@@ -28,7 +29,11 @@ Local Node is 22.11, below Vite 8's minimum (22.12), so `packages/game` pins Vit
 - All state is int32 in `SimState`; positions in units of 1/256 px (`SUBPX`), velocities in units/tick, timers in ticks (60 Hz).
 - No `/` (use `idiv`), no `Math.sin/sqrt/random/...`, no `Date`/`performance`, no `**`. Floats only in `fixed.ts` authoring helpers.
 - Randomness only via `rng.ts` (state lives in `SimState.rng`).
-- Player input is `InputFrame { buttons, aim }` (wire format `encodeInput`/`decodeInput`, 4 bytes); untrusted input goes through `sanitizeInput`.
+- Player input is `InputFrame { buttons, aim, viewDelay }` (wire format `encodeInput`/`decodeInput`, 5 bytes); untrusted input goes through `sanitizeInput`.
+- Trig only via `sinA`/`cosA` (committed table in `trig-table.ts`, regenerate with `node packages/sim/scripts/gen-trig.mjs`).
+- Spells are data: `SpellDef` (flat ints, part of `SimConfig`, serialized + hashed). Combat lives in `combat.ts`; step order is platforms → movement → casting → projectiles → history.
+- Lag compensation: projectiles store `rewind = min(viewDelay × rewindPct / 100, maxRewindTicks)` at spawn and test hits against targets' `hx/hy` position history (`HISTORY_TICKS`).
+- State has entity tables (`players`, `projectiles`). Projectile identity is (owner, spawnTick, slot) — identical on client and server.
 - New state fields: add to the interface AND `PLAYER_FIELDS` (compile error otherwise), bump `STATE_VERSION`.
 - Moving hazards/platforms are pure functions of the tick (`PathDef`), not state.
 - The core never rolls back on its own; rollback = `restore(snapshot)` + `step()` in the netcode layer.

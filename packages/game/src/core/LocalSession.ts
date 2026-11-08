@@ -1,6 +1,6 @@
 import {
   Simulation, compileMap, copyState,
-  type CompiledMap, type InputFrame, type MapDef, type PlayerConfig, type SimEvent, type SimState,
+  type CompiledMap, type ConfigOverrides, type InputFrame, type MapDef, type PlayerConfig, type SimEvent, type SimState,
 } from '@wiz/sim';
 import { EventQueue } from './EventQueue.js';
 import { buildRenderView, type RenderView } from './RenderView.js';
@@ -11,7 +11,7 @@ export interface LocalSessionOptions {
   /** Number of players on this machine. They get ids 0..n-1. */
   readonly localPlayers: number;
   readonly seed?: number;
-  readonly config?: Partial<PlayerConfig>;
+  readonly config?: ConfigOverrides;
 }
 
 /** Offline play: this machine is the authority and steps the sim directly. */
@@ -21,9 +21,9 @@ export class LocalSession implements Session {
   /** Compiled once and shared by every Simulation this session builds. */
   private readonly compiled: CompiledMap;
   private sim: Simulation;
-  private readonly prev: SimState = { tick: 0, rng: 0, players: [] };
+  private readonly prev: SimState = { tick: 0, rng: 0, players: [], projectiles: [] };
   private readonly events = new EventQueue();
-  private overrides: Partial<PlayerConfig>;
+  private overrides: ConfigOverrides;
 
   constructor(private readonly options: LocalSessionOptions) {
     if (!Number.isInteger(options.localPlayers) || options.localPlayers < 1) {
@@ -57,7 +57,7 @@ export class LocalSession implements Session {
   }
 
   view(alpha: number): RenderView {
-    return buildRenderView(this.compiled, this.playerConfig, this.localPlayerIds, this.prev, this.sim.state, alpha);
+    return buildRenderView(this.compiled, this.playerConfig, this.sim.config.spells, this.localPlayerIds, this.prev, this.sim.state, alpha);
   }
 
   tick(inputs: readonly InputFrame[]): void {
@@ -83,10 +83,10 @@ export class LocalSession implements Session {
   }
 
   /**
-   * Swaps the movement config while keeping the exact current state (debug
+   * Swaps the config (movement, spells) while keeping the exact current state (debug
    * tuning). Online, config comes from the server and can't change mid-match.
    */
-  reconfigure(overrides: Partial<PlayerConfig>): void {
+  reconfigure(overrides: ConfigOverrides): void {
     const next = this.build(overrides); // throws on invalid config, leaving the session untouched
     next.restore(this.sim.snapshot());
     this.sim = next;
@@ -101,9 +101,9 @@ export class LocalSession implements Session {
     this.events.clear();
   }
 
-  private build(config: Partial<PlayerConfig>): Simulation {
+  private build(config: ConfigOverrides): Simulation {
     return new Simulation(this.compiled, {
-      config: { player: config },
+      config,
       ...(this.options.seed === undefined ? {} : { seed: this.options.seed }),
     });
   }

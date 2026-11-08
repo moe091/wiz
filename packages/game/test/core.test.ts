@@ -4,6 +4,7 @@ import { playground } from '@wiz/maps';
 import { EventQueue, FixedStepper, GameLoop, LocalSession } from '../src/core/index.js';
 
 const TICK = 1000 / 60;
+const ev = (tick: number, type: SimEvent['type'], player: number): SimEvent => ({ tick, type, player, other: -1, value: 0, x: 0, y: 0 });
 
 describe('FixedStepper', () => {
   it('runs whole ticks and keeps the remainder as alpha', () => {
@@ -36,20 +37,20 @@ describe('FixedStepper', () => {
 describe('EventQueue', () => {
   it('delivers each (tick, type, player) once, even when re-simulated', () => {
     const q = new EventQueue();
-    const e: SimEvent[] = [{ tick: 5, type: 'jump', player: 0 }, { tick: 5, type: 'jump', player: 1 }];
+    const e: SimEvent[] = [ev(5, 'jump', 0), ev(5, 'jump', 1)];
     q.push(e);
     q.push(e); // rollback re-emits
     expect(q.drain()).toHaveLength(2);
-    q.push([{ tick: 6, type: 'jump', player: 0 }]);
+    q.push([ev(6, 'jump', 0)]);
     expect(q.drain()).toHaveLength(1);
   });
 
   it('forgets old ticks', () => {
     const q = new EventQueue(10);
-    q.push([{ tick: 1, type: 'land', player: 0 }]);
+    q.push([ev(1, 'land', 0)]);
     q.drain();
     q.prune(100);
-    q.push([{ tick: 1, type: 'land', player: 0 }]);
+    q.push([ev(1, 'land', 0)]);
     expect(q.drain()).toHaveLength(1);
   });
 });
@@ -60,8 +61,8 @@ describe('LocalSession', () => {
   it('maps local slots to player ids and keeps the previous tick', () => {
     const s = new LocalSession({ map: playground.def, localPlayers: 2 });
     expect(s.localPlayerIds).toEqual([0, 1]);
-    s.tick([{ buttons: Button.Right, aim: 0 }, NEUTRAL_INPUT]);
-    for (let i = 0; i < 30; i++) s.tick([{ buttons: Button.Right, aim: 0 }, NEUTRAL_INPUT]);
+    s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }, NEUTRAL_INPUT]);
+    for (let i = 0; i < 30; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }, NEUTRAL_INPUT]);
     const [p0, p1] = s.current.players;
     expect(p0!.vx).toBeGreaterThan(0);
     expect(p1!.vx).toBe(0);
@@ -73,7 +74,7 @@ describe('LocalSession', () => {
       const s = new LocalSession({ map: playground.def, localPlayers: 2, seed: 7 });
       for (let t = 0; t < 600; t++) {
         const b = (t >> 4) & 0x7f;
-        s.tick([{ buttons: b, aim: t & 4095 }, { buttons: b ^ 0x3, aim: 0 }]);
+        s.tick([{ buttons: b, aim: t & 4095, viewDelay: 0 }, { buttons: b ^ 0x3, aim: 0, viewDelay: 0 }]);
       }
       return s.hash();
     };
@@ -82,11 +83,11 @@ describe('LocalSession', () => {
 
   it('reconfigures without losing state, and rejects bad config untouched', () => {
     const s = new LocalSession({ map: playground.def, localPlayers: 1 });
-    for (let i = 0; i < 20; i++) s.tick([{ buttons: Button.Right, aim: 0 }]);
+    for (let i = 0; i < 20; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }]);
     const before = s.hash();
-    s.reconfigure({ maxRunSpeed: px(1) });
+    s.reconfigure({ player: { maxRunSpeed: px(1) } });
     expect(s.hash()).toBe(before);
-    expect(() => s.reconfigure({ maxRunSpeed: 1.5 })).toThrow();
+    expect(() => s.reconfigure({ player: { maxRunSpeed: 1.5 } })).toThrow();
     expect(s.playerConfig.maxRunSpeed).toBe(px(1));
     s.reset();
     expect(s.current.tick).toBe(0);
@@ -97,7 +98,7 @@ describe('GameLoop', () => {
   it('samples input once per tick and interpolates positions', () => {
     let samples = 0;
     const session = new LocalSession({ map: playground.def, localPlayers: 1 });
-    const loop = new GameLoop(session, { sample: () => (samples++, [{ buttons: Button.Right, aim: 0 }]) });
+    const loop = new GameLoop(session, { sample: () => (samples++, [{ buttons: Button.Right, aim: 0, viewDelay: 0 }]) });
     for (let i = 0; i < 20; i++) loop.frame(TICK);
     expect(samples).toBe(session.current.tick);
     const { view } = loop.frame(TICK * 0.5);

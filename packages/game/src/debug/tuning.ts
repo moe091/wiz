@@ -1,10 +1,17 @@
-import { DEFAULT_PLAYER_CONFIG, SUBPX, TICK_RATE, pxPerSec, pxPerSec2, type PlayerConfig } from '@wiz/sim';
+import {
+  DEFAULT_PLAYER_CONFIG, FIREBALL, SUBPX, TICK_RATE, px, pxPerSec, pxPerSec2,
+  type ConfigOverrides, type PlayerConfig, type SpellDef,
+} from '@wiz/sim';
 
 /** How a slider value (in friendly units) maps to sim units. */
-type Kind = 'speed' | 'accel' | 'raw';
+type Kind = 'speed' | 'accel' | 'px' | 'raw';
+
+/** Which config object a parameter lives in. */
+type Target = 'player' | 'fireball';
 
 interface Param {
-  readonly key: keyof PlayerConfig;
+  readonly target: Target;
+  readonly key: string;
   readonly label: string;
   readonly kind: Kind;
   readonly min: number;
@@ -12,118 +19,166 @@ interface Param {
   readonly step: number;
 }
 
-const UNIT: Record<Kind, string> = { speed: 'px/s', accel: 'px/s²', raw: '' };
+const UNIT: Record<Kind, string> = { speed: 'px/s', accel: 'px/s²', px: 'px', raw: '' };
+
+const P = (key: keyof PlayerConfig, label: string, kind: Kind, min: number, max: number, step: number): Param =>
+  ({ target: 'player', key, label, kind, min, max, step });
+const F = (key: keyof SpellDef, label: string, kind: Kind, min: number, max: number, step: number): Param =>
+  ({ target: 'fireball', key, label, kind, min, max, step });
 
 const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
   {
     title: 'Run',
     params: [
-      { key: 'maxRunSpeed', label: 'max speed', kind: 'speed', min: 50, max: 1000, step: 10 },
-      { key: 'groundAccel', label: 'ground accel', kind: 'accel', min: 200, max: 20000, step: 100 },
-      { key: 'groundDecel', label: 'ground decel', kind: 'accel', min: 200, max: 20000, step: 100 },
-      { key: 'airAccel', label: 'air accel', kind: 'accel', min: 100, max: 10000, step: 50 },
-      { key: 'airDecel', label: 'air decel', kind: 'accel', min: 0, max: 10000, step: 50 },
+      P('maxRunSpeed', 'max speed', 'speed', 50, 1000, 10),
+      P('groundAccel', 'ground accel', 'accel', 200, 20000, 100),
+      P('groundDecel', 'ground decel', 'accel', 200, 20000, 100),
+      P('airAccel', 'air accel', 'accel', 100, 10000, 50),
+      P('airDecel', 'air decel', 'accel', 0, 10000, 50),
     ],
   },
   {
     title: 'Jump & gravity',
     params: [
-      { key: 'gravity', label: 'gravity', kind: 'accel', min: 200, max: 8000, step: 50 },
-      { key: 'maxFallSpeed', label: 'max fall', kind: 'speed', min: 100, max: 3000, step: 10 },
-      { key: 'jumpSpeed', label: 'jump speed', kind: 'speed', min: 100, max: 2000, step: 10 },
-      { key: 'jumpReleaseGravityMul', label: 'release grav ×', kind: 'raw', min: 1, max: 6, step: 1 },
-      { key: 'coyoteTicks', label: 'coyote ticks', kind: 'raw', min: 0, max: 20, step: 1 },
-      { key: 'jumpBufferTicks', label: 'buffer ticks', kind: 'raw', min: 0, max: 20, step: 1 },
+      P('gravity', 'gravity', 'accel', 200, 8000, 50),
+      P('maxFallSpeed', 'max fall', 'speed', 100, 3000, 10),
+      P('jumpSpeed', 'jump speed', 'speed', 100, 2000, 10),
+      P('jumpReleaseGravityMul', 'release grav ×', 'raw', 1, 6, 1),
+      P('coyoteTicks', 'coyote ticks', 'raw', 0, 20, 1),
+      P('jumpBufferTicks', 'buffer ticks', 'raw', 0, 20, 1),
     ],
   },
   {
     title: 'Levitate',
     params: [
-      { key: 'levitateTargetVy', label: 'target vy (−=up)', kind: 'speed', min: -600, max: 300, step: 10 },
-      { key: 'levitateAccel', label: 'accel', kind: 'accel', min: 100, max: 10000, step: 50 },
-      { key: 'levitateDrainPerTick', label: 'mana/tick', kind: 'raw', min: 0, max: 500, step: 5 },
+      P('levitateTargetVy', 'target vy (−=up)', 'speed', -600, 300, 10),
+      P('levitateAccel', 'accel', 'accel', 100, 10000, 50),
+      P('levitateDrainPerTick', 'mana/tick', 'raw', 0, 500, 5),
     ],
   },
   {
     title: 'Dash',
     params: [
-      { key: 'dashSpeed', label: 'speed', kind: 'speed', min: 100, max: 4000, step: 10 },
-      { key: 'dashTicks', label: 'duration ticks', kind: 'raw', min: 1, max: 40, step: 1 },
-      { key: 'dashCooldownTicks', label: 'cooldown ticks', kind: 'raw', min: 0, max: 180, step: 1 },
-      { key: 'dashManaCost', label: 'mana cost', kind: 'raw', min: 0, max: 10000, step: 100 },
-      { key: 'dashEndSpeedPct', label: 'end speed %', kind: 'raw', min: 0, max: 100, step: 5 },
+      P('dashSpeed', 'speed', 'speed', 100, 4000, 10),
+      P('dashTicks', 'duration ticks', 'raw', 1, 40, 1),
+      P('dashCooldownTicks', 'cooldown ticks', 'raw', 0, 180, 1),
+      P('dashManaCost', 'mana cost', 'raw', 0, 10000, 100),
+      P('dashEndSpeedPct', 'end speed %', 'raw', 0, 100, 5),
     ],
   },
   {
     title: 'Mana',
     params: [
-      { key: 'maxMana', label: 'max', kind: 'raw', min: 1000, max: 50000, step: 500 },
-      { key: 'manaRegenPerTick', label: 'regen/tick', kind: 'raw', min: 0, max: 500, step: 5 },
-      { key: 'manaRegenDelayTicks', label: 'regen delay ticks', kind: 'raw', min: 0, max: 180, step: 1 },
+      P('maxMana', 'max', 'raw', 1000, 50000, 500),
+      P('manaRegenPerTick', 'regen/tick', 'raw', 0, 500, 5),
+      P('manaRegenDelayTicks', 'regen delay ticks', 'raw', 0, 180, 1),
+    ],
+  },
+  {
+    title: 'Combat',
+    params: [
+      P('maxHp', 'max hp', 'raw', 10, 500, 5),
+      P('respawnTicks', 'respawn ticks', 'raw', 1, 600, 10),
+      P('spawnProtectTicks', 'spawn protect ticks', 'raw', 0, 300, 10),
+      P('rewindPct', 'lag comp rewind %', 'raw', 0, 100, 5),
+    ],
+  },
+  {
+    title: 'Fireball',
+    params: [
+      F('speed', 'speed', 'speed', 50, 2000, 10),
+      F('gravity', 'gravity', 'accel', 0, 3000, 10),
+      F('size', 'hitbox', 'px', 2, 36, 1),
+      F('manaCost', 'mana cost', 'raw', 0, 10000, 100),
+      F('cooldownTicks', 'cooldown ticks', 'raw', 0, 120, 1),
+      F('castTicks', 'startup ticks', 'raw', 0, 60, 1),
+      F('directDamage', 'direct dmg', 'raw', 0, 200, 1),
+      F('directKnockback', 'direct knockback', 'speed', 0, 2000, 10),
+      F('splashDamage', 'splash dmg', 'raw', 0, 200, 1),
+      F('splashRadius', 'splash radius', 'px', 0, 300, 2),
+      F('splashKnockback', 'splash knockback', 'speed', 0, 3000, 10),
     ],
   },
 ];
 
+/** 0/1 config values shown as checkboxes. */
+const TOGGLES: readonly Param[] = [P('jumpHoldLevitates', 'hold jump (after rising) = levitate', 'raw', 0, 1, 1)];
+
+const ALL: readonly Param[] = [...GROUPS.flatMap((g) => g.params), ...TOGGLES];
+const id = (p: Param): string => `${p.target}.${p.key}`;
+
+function defaultOf(p: Param): number {
+  return p.target === 'player'
+    ? DEFAULT_PLAYER_CONFIG[p.key as keyof PlayerConfig]
+    : FIREBALL[p.key as keyof SpellDef];
+}
+
 function toSim(kind: Kind, v: number): number {
-  return kind === 'speed' ? pxPerSec(v) : kind === 'accel' ? pxPerSec2(v) : Math.round(v);
+  if (kind === 'speed') return pxPerSec(v);
+  if (kind === 'accel') return pxPerSec2(v);
+  if (kind === 'px') return px(v);
+  return Math.round(v);
 }
 
 function fromSim(kind: Kind, u: number): number {
   if (kind === 'speed') return Math.round((u * TICK_RATE) / SUBPX);
   if (kind === 'accel') return Math.round((u * TICK_RATE * TICK_RATE) / SUBPX);
+  if (kind === 'px') return Math.round(u / SUBPX);
   return u;
 }
 
-const STORAGE_KEY = 'wiz.tuning.v2';
+const STORAGE_KEY = 'wiz.tuning.v3';
 
-/** 0/1 config values shown as checkboxes. */
-const TOGGLES: readonly { key: keyof PlayerConfig; label: string }[] = [
-  { key: 'jumpHoldLevitates', label: 'hold jump (after rising) = levitate' },
-];
-
-type Overrides = Map<keyof PlayerConfig, number>;
+/** Changed values in sim units, by "target.key". */
+type Overrides = Map<string, number>;
 
 function loadSaved(): Overrides {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return new Map(Object.entries(raw ? (JSON.parse(raw) as object) : {})) as Overrides;
+    return new Map(Object.entries(raw ? (JSON.parse(raw) as Record<string, number>) : {}));
   } catch {
     return new Map();
   }
 }
 
-function toObject(o: Overrides): Partial<PlayerConfig> {
-  return Object.fromEntries(o) as Partial<PlayerConfig>;
-}
-
 function save(o: Overrides): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(toObject(o)));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(o)));
   } catch {
     // storage unavailable: tuning just won't persist
   }
 }
 
+function toConfig(o: Overrides): ConfigOverrides {
+  const player: Partial<Record<keyof PlayerConfig, number>> = {};
+  const fireball: Record<string, number> = {};
+  let spellChanged = false;
+  for (const p of ALL) {
+    const v = o.get(id(p));
+    if (v === undefined) continue;
+    if (p.target === 'player') player[p.key as keyof PlayerConfig] = v;
+    else {
+      fireball[p.key] = v;
+      spellChanged = true;
+    }
+  }
+  return spellChanged ? { player, spells: [{ ...FIREBALL, ...fireball }] } : { player };
+}
+
 export interface TuningPanel {
   /** Saved overrides at startup, to build the first session with. */
-  readonly overrides: Partial<PlayerConfig>;
+  readonly overrides: ConfigOverrides;
 }
 
 /**
- * Live movement tuning. Changes rebuild the sim with the new config and
- * restore the current snapshot, so tuning never resets your position.
+ * Live tuning of movement, combat and the fireball. Changes rebuild the sim
+ * with the new config and restore the current snapshot, so tuning never
+ * resets the game. Offline only: online, the server owns the config.
  */
-export function createTuningPanel(
-  root: HTMLElement,
-  handlers: {
-    onChange: (overrides: Partial<PlayerConfig>) => void;
-  },
-): TuningPanel {
+export function createTuningPanel(root: HTMLElement, handlers: { onChange: (overrides: ConfigOverrides) => void }): TuningPanel {
   const overrides = loadSaved();
-  const all = GROUPS.flatMap((g) => g.params);
-  // Drop stale or invalid keys from older saves.
   for (const [k, v] of overrides) {
-    if (![...all, ...TOGGLES].some((p) => p.key === k) || !Number.isSafeInteger(v)) overrides.delete(k);
+    if (!ALL.some((p) => id(p) === k) || !Number.isSafeInteger(v)) overrides.delete(k);
   }
 
   root.innerHTML = '';
@@ -140,13 +195,34 @@ export function createTuningPanel(
 
   const derived = el('div', 'derived');
   const refreshers: (() => void)[] = [];
+  const current = (p: Param): number => overrides.get(id(p)) ?? defaultOf(p);
+  const value = (target: Target, key: string): number => current(ALL.find((p) => p.target === target && p.key === key)!);
 
-  const current = (key: keyof PlayerConfig): number => overrides.get(key) ?? DEFAULT_PLAYER_CONFIG[key];
-  const commit = (key: keyof PlayerConfig, units: number): void => {
-    if (units === DEFAULT_PLAYER_CONFIG[key]) overrides.delete(key);
-    else overrides.set(key, units);
+  const commit = (p: Param, units: number): void => {
+    if (units === defaultOf(p)) overrides.delete(id(p));
+    else overrides.set(id(p), units);
     save(overrides);
-    handlers.onChange(toObject(overrides));
+    handlers.onChange(toConfig(overrides));
+  };
+
+  const updateDerived = (): void => {
+    const g = value('player', 'gravity'), js = value('player', 'jumpSpeed');
+    const jumpH = (js * js) / (2 * g) / SUBPX;
+    const air = (2 * js) / g / TICK_RATE;
+    const dash = (value('player', 'dashSpeed') * value('player', 'dashTicks')) / SUBPX;
+    const maxMana = value('player', 'maxMana');
+    const lev = value('player', 'levitateDrainPerTick');
+    const levS = lev > 0 ? maxMana / lev / TICK_RATE : Infinity;
+    const regen = value('player', 'manaRegenPerTick');
+    const regenS = regen > 0 ? maxMana / regen / TICK_RATE + value('player', 'manaRegenDelayTicks') / TICK_RATE : Infinity;
+    const dashes = Math.floor(maxMana / Math.max(1, value('player', 'dashManaCost')));
+    const fireballs = Math.floor(maxMana / Math.max(1, value('fireball', 'manaCost')));
+    const hp = value('player', 'maxHp'), direct = Math.max(1, value('fireball', 'directDamage'));
+    derived.textContent =
+      `jump height ${jumpH.toFixed(0)} px · airtime ${air.toFixed(2)} s\n` +
+      `dash distance ${dash.toFixed(0)} px · ${dashes} dashes per full bar\n` +
+      `full-bar levitate ${levS.toFixed(1)} s · empty→full ${regenS.toFixed(1)} s\n` +
+      `${fireballs} fireballs per full bar · ${Math.ceil(hp / direct)} direct hits to kill`;
   };
 
   for (const t of TOGGLES) {
@@ -154,10 +230,10 @@ export function createTuningPanel(
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     const refresh = (): void => {
-      cb.checked = current(t.key) !== 0;
+      cb.checked = current(t) !== 0;
     };
     cb.addEventListener('change', () => {
-      commit(t.key, cb.checked ? 1 : 0);
+      commit(t, cb.checked ? 1 : 0);
       cb.blur();
     });
     refresh();
@@ -165,22 +241,6 @@ export function createTuningPanel(
     opt.append(cb, ' ' + t.label);
     body.append(opt);
   }
-
-  const updateDerived = (): void => {
-    const g = current('gravity'), js = current('jumpSpeed');
-    const jumpH = (js * js) / (2 * g) / SUBPX;
-    const air = (2 * js) / g / TICK_RATE;
-    const dash = (current('dashSpeed') * current('dashTicks')) / SUBPX;
-    const lev = current('levitateDrainPerTick');
-    const levS = lev > 0 ? current('maxMana') / lev / TICK_RATE : Infinity;
-    const regen = current('manaRegenPerTick');
-    const regenS = regen > 0 ? current('maxMana') / regen / TICK_RATE + current('manaRegenDelayTicks') / TICK_RATE : Infinity;
-    const dashes = Math.floor(current('maxMana') / Math.max(1, current('dashManaCost')));
-    derived.textContent =
-      `jump height ${jumpH.toFixed(0)} px · airtime ${air.toFixed(2)} s\n` +
-      `dash distance ${dash.toFixed(0)} px · ${dashes} dashes per full bar\n` +
-      `full-bar levitate ${levS.toFixed(1)} s · empty→full ${regenS.toFixed(1)} s`;
-  };
 
   for (const group of GROUPS) {
     const h = el('div', 'group-title');
@@ -190,20 +250,20 @@ export function createTuningPanel(
       const row = el('div', 'row');
       const name = el('span', 'name');
       name.textContent = p.label;
-      const value = el('span', 'value');
+      const shown = el('span', 'value');
       const slider = document.createElement('input');
       slider.type = 'range';
       slider.min = String(p.min);
       slider.max = String(p.max);
       slider.step = String(p.step);
       const refresh = (): void => {
-        const v = fromSim(p.kind, current(p.key));
+        const v = fromSim(p.kind, current(p));
         slider.value = String(v);
-        value.textContent = `${v}${UNIT[p.kind] ? ' ' + UNIT[p.kind] : ''}`;
-        row.classList.toggle('changed', overrides.has(p.key));
+        shown.textContent = `${v}${UNIT[p.kind] ? ' ' + UNIT[p.kind] : ''}`;
+        row.classList.toggle('changed', overrides.has(id(p)));
       };
       slider.addEventListener('input', () => {
-        commit(p.key, toSim(p.kind, Number(slider.value)));
+        commit(p, toSim(p.kind, Number(slider.value)));
         refresh();
         updateDerived();
       });
@@ -212,7 +272,7 @@ export function createTuningPanel(
       slider.addEventListener('change', () => slider.blur());
       refresh();
       refreshers.push(refresh);
-      row.append(name, slider, value);
+      row.append(name, slider, shown);
       body.append(row);
     }
   }
@@ -229,13 +289,11 @@ export function createTuningPanel(
       handlers.onChange({});
     }),
     button('copy as code', async (b) => {
-      const lines = [...all, ...TOGGLES.map((x) => ({ ...x, kind: 'raw' as Kind }))]
-        .filter((p) => overrides.has(p.key))
-        .map((p) => {
-          const v = fromSim(p.kind, overrides.get(p.key)!);
-          const expr = p.kind === 'speed' ? `pxPerSec(${v})` : p.kind === 'accel' ? `pxPerSec2(${v})` : String(v);
-          return `  ${p.key}: ${expr},`;
-        });
+      const lines = ALL.filter((p) => overrides.has(id(p))).map((p) => {
+        const v = fromSim(p.kind, overrides.get(id(p))!);
+        const expr = p.kind === 'speed' ? `pxPerSec(${v})` : p.kind === 'accel' ? `pxPerSec2(${v})` : p.kind === 'px' ? `px(${v})` : String(v);
+        return `  ${p.key}: ${expr}, // ${p.target === 'player' ? 'DEFAULT_PLAYER_CONFIG' : 'FIREBALL'}`;
+      });
       const text = lines.length ? lines.join('\n') : '// no changes from defaults';
       try {
         await navigator.clipboard.writeText(text);
@@ -250,7 +308,7 @@ export function createTuningPanel(
   body.append(actions);
   updateDerived();
 
-  return { overrides: toObject(overrides) };
+  return { overrides: toConfig(overrides) };
 }
 
 function el(tag: string, cls?: string): HTMLElement {

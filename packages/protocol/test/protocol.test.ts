@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, BUTTON_MASK, Simulation, makeConfig, writeConfig, hashConfig, px, rect } from '@wiz/sim';
 import {
-  LoopbackNetwork, MAX_INPUT_BATCH, PROTOCOL_VERSION, ProtocolError,
+  ConditionedConnection, LoopbackNetwork, MAX_INPUT_BATCH, channelOf, PROTOCOL_VERSION, ProtocolError,
   decodeClient, decodeServer, encodeClient, encodeServer, type ClientMessage, type ServerMessage,
 } from '../src/index.js';
 
@@ -17,7 +17,7 @@ describe('codec', () => {
   it('round-trips every client message', () => {
     const msgs: ClientMessage[] = [
       { type: 'hello', protocol: PROTOCOL_VERSION, name: 'moe' },
-      { type: 'input', firstTick: 123456, frames: [{ buttons: 1, aim: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1 }] },
+      { type: 'input', firstTick: 123456, frames: [{ buttons: 1, aim: 0, viewDelay: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1, viewDelay: 0 }] },
       { type: 'ping', id: 9, time: 12345.678 },
     ];
     for (const m of msgs) expect(decodeClient(encodeClient(m))).toEqual(m);
@@ -38,11 +38,13 @@ describe('codec', () => {
     const sim = new Simulation({ solids: [rect(0, px(100), px(400), px(20))], spawns: [{ x: px(10), y: px(10) }] });
     for (let i = 0; i < 10; i++) sim.addPlayer(i);
     const bytes = encodeServer({ type: 'snapshot', tick: 1, inputAck: 0, inputSlack: 0, state: sim.snapshot() });
-    expect(bytes.length).toBeLessThan(900);
+    // Combat fields and lag-compensation history made states bigger; varints keep it in check.
+    // Delta compression against acked snapshots is the next step if bandwidth matters.
+    expect(bytes.length).toBeLessThan(1400);
   });
 
   it('rejects malformed messages with ProtocolError, never anything else', () => {
-    const good = encodeClient({ type: 'input', firstTick: 5, frames: [{ buttons: 3, aim: 1 }] });
+    const good = encodeClient({ type: 'input', firstTick: 5, frames: [{ buttons: 3, aim: 1, viewDelay: 0 }] });
     const cases: Uint8Array[] = [
       new Uint8Array(0),
       new Uint8Array([250]),
@@ -68,6 +70,12 @@ describe('codec', () => {
         }
       }
     }
+  });
+
+  it('round-trips extreme int32 values through varints', () => {
+    const state = new Int32Array([0, 1, -1, 63, -64, 64, 2 ** 31 - 1, -(2 ** 31), 123456789, -987654321]);
+    const back = decodeServer(encodeServer({ type: 'snapshot', tick: 1, inputAck: -1, inputSlack: 0, state }));
+    expect(back.type === 'snapshot' && [...back.state]).toEqual([...state]);
   });
 
   it('refuses to encode invalid strings', () => {
@@ -110,5 +118,67 @@ describe('LoopbackNetwork', () => {
     net.update(1);
     expect(reason).toBe('bye');
     expect(server.open).toBe(false);
+  });
+});
+
+describe('ConditionedConnection', () => {
+  const hello = encodeClient({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'a' });
+  const ping = encodeClient({ type: 'ping', id: 1, time: 0 });
+  const pong = encodeServer({ type: 'pong', id: 1, time: 0, serverTick: 0 });
+
+  it('knows which messages are reliable from their bytes', () => {
+    expect(channelOf(hello)).toBe('reliable');
+    expect(channelOf(encodeServer({ type: 'reject', reason: 'x' }))).toBe('reliable');
+    expect(channelOf(ping)).toBe('unreliable');
+    expect(channelOf(pong)).toBe('unreliable');
+  });
+
+  it('delays by the configured latency each way and loses unreliable traffic', () => {
+    const net = new LoopbackNetwork();
+    const real = net.connect();
+    const at: number[] = [];
+    let t = 0;
+    real.server.onMessage = (d) => {
+      at.push(t);
+      if (channelOf(d) === 'unreliable') real.server.send(pong, 'unreliable');
+    };
+    const c = new ConditionedConnection(real.client, { up: { latencyMs: 30, jitterMs: 0, loss: 0 } }, 0);
+    let back = -1;
+    c.onMessage = () => {
+      if (back < 0) back = t;
+    };
+    c.send(ping, 'unreliable');
+    for (t = 0; t <= 100; t++) {
+      c.update(t);
+      net.update(t);
+    }
+    expect(at).toEqual([30]);
+    expect(back - 60).toBeLessThanOrEqual(1); // +1 ms: the stand-in real link delivers on its next update
+
+    // Total loss: pings vanish, the handshake still gets through.
+    c.setConditions({ latencyMs: 0, jitterMs: 0, loss: 1 });
+    at.length = 0;
+    for (let i = 0; i < 20; i++) c.send(ping, 'unreliable');
+    c.send(hello, 'reliable');
+    for (; t <= 200; t++) {
+      c.update(t);
+      net.update(t);
+    }
+    expect(at.length).toBe(1);
+  });
+
+  it('passes closes through in both directions', () => {
+    const net = new LoopbackNetwork();
+    const real = net.connect();
+    const c = new ConditionedConnection(real.client, { up: { latencyMs: 10, jitterMs: 0, loss: 0 } }, 0);
+    let reason = '';
+    c.onClose = (r) => (reason = r);
+    real.server.close('kicked');
+    for (let t = 0; t <= 20; t++) {
+      net.update(t);
+      c.update(t);
+    }
+    expect(reason).toBe('kicked');
+    expect(c.open).toBe(false);
   });
 });

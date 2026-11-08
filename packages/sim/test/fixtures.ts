@@ -71,7 +71,7 @@ export function makeSim(map: MapDef, options: SimulationOptions = {}): Simulatio
 
 /** An input frame with just buttons. */
 export function press(buttons: number): InputFrame {
-  return { buttons, aim: 0 };
+  return { buttons, aim: 0, viewDelay: 0 };
 }
 
 /** Holds `buttons` for `ticks` steps. */
@@ -94,18 +94,18 @@ export function testRng(seed: number): () => number {
 /** Plausible "player-like" input stream: buttons change occasionally, aim drifts. */
 export function randomInputs(seed: number, players: number, ticks: number): InputFrame[][] {
   const rnd = testRng(seed);
-  const cur: InputFrame[] = new Array<InputFrame>(players).fill({ buttons: 0, aim: 0 });
+  const cur: InputFrame[] = new Array<InputFrame>(players).fill({ buttons: 0, aim: 0, viewDelay: 0 });
   const out: InputFrame[][] = [];
   for (let t = 0; t < ticks; t++) {
     for (let p = 0; p < players; p++) {
       const prev = cur[p]!;
       let buttons = prev.buttons;
       if (rnd() % 8 === 0) {
-        buttons = rnd() & 0x7f;
+        buttons = rnd() & 0x1ff;
         if ((buttons & Button.Left) && (buttons & Button.Right) && rnd() % 2) buttons &= ~Button.Left;
       }
       const aim = (prev.aim + (rnd() % 65) - 32 + AIM_STEPS) % AIM_STEPS;
-      cur[p] = { buttons, aim };
+      cur[p] = { buttons, aim, viewDelay: rnd() % 12 };
     }
     out.push([...cur]);
   }

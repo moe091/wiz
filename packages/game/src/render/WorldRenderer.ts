@@ -5,7 +5,8 @@ import { PLAYER_COLORS, polygonPoints, toPx } from './draw.js';
 
 const COLORS = {
   solid: 0x3b4252, solidEdge: 0x5e6a82, oneWay: 0x2a9d8f, kinematic: 0xd08770, kinematicOneWay: 0xebcb8b,
-  mana: 0x81a1c1, dash: 0xffffff, levitate: 0xa3be8c,
+  mana: 0x81a1c1, dash: 0xffffff, levitate: 0xa3be8c, hp: 0xa3be8c, hpLow: 0xbf616a,
+  fireCore: 0xffd166, fireGlow: 0xef6c35,
 };
 
 /**
@@ -16,6 +17,8 @@ const COLORS = {
 export class WorldRenderer {
   private readonly kinematic = new Map<number, Phaser.GameObjects.Graphics>();
   private readonly players: Phaser.GameObjects.Graphics;
+  private readonly projectiles: Phaser.GameObjects.Graphics;
+  private time = 0;
 
   constructor(scene: Phaser.Scene, map: CompiledMap) {
     const statics = scene.add.graphics();
@@ -32,9 +35,11 @@ export class WorldRenderer {
       if (s.path) this.kinematic.set(s.index, g);
     }
     this.players = scene.add.graphics().setDepth(10);
+    this.projectiles = scene.add.graphics().setDepth(12);
   }
 
-  update(view: RenderView): void {
+  update(view: RenderView, frameMs = 16): void {
+    this.time += frameMs;
     for (const [i, g] of this.kinematic) {
       const o = view.solidOffsets.get(i);
       if (o) g.setPosition(o.x, o.y);
@@ -46,8 +51,11 @@ export class WorldRenderer {
     g.clear();
     for (const [id, pose] of view.players) {
       const p = pose.state;
+      if (p.respawnTicks > 0) continue; // dead
       const { x, y } = pose;
-      g.fillStyle(PLAYER_COLORS[id % PLAYER_COLORS.length]!, 1);
+      // Blink while spawn-protected.
+      const alpha = p.spawnProtect > 0 && Math.floor(this.time / 80) % 2 === 0 ? 0.35 : 1;
+      g.fillStyle(PLAYER_COLORS[id % PLAYER_COLORS.length]!, alpha);
       g.fillRect(x, y, w, h);
       if (p.dashTicks > 0 || p.levitating) {
         g.lineStyle(2, p.dashTicks > 0 ? COLORS.dash : COLORS.levitate, 0.9);
@@ -63,11 +71,27 @@ export class WorldRenderer {
       g.lineStyle(2, 0xffffff, 0.5);
       g.lineBetween(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14, cx + Math.cos(a) * 22, cy + Math.sin(a) * 22);
 
-      // Mana bar.
+      // Health over mana.
+      const hpFrac = Math.max(0, p.hp) / cfg.maxHp;
       g.fillStyle(0x000000, 0.5);
-      g.fillRect(x - 6, y - 9, w + 12, 4);
+      g.fillRect(x - 6, y - 15, w + 12, 9);
+      g.fillStyle(hpFrac > 0.35 ? COLORS.hp : COLORS.hpLow, 1);
+      g.fillRect(x - 6, y - 15, (w + 12) * hpFrac, 4);
       g.fillStyle(COLORS.mana, 1);
-      g.fillRect(x - 6, y - 9, (w + 12) * (p.mana / cfg.maxMana), 4);
+      g.fillRect(x - 6, y - 10, (w + 12) * (p.mana / cfg.maxMana), 3);
+    }
+
+    const pg = this.projectiles;
+    pg.clear();
+    for (const q of view.projectiles) {
+      const r = q.size / 2;
+      const flicker = 1 + 0.12 * Math.sin(this.time / 40 + q.state.spawnTick);
+      pg.fillStyle(COLORS.fireGlow, 0.35);
+      pg.fillCircle(q.x, q.y, r * 1.6 * flicker);
+      pg.fillStyle(COLORS.fireGlow, 0.9);
+      pg.fillCircle(q.x, q.y, r);
+      pg.fillStyle(COLORS.fireCore, 1);
+      pg.fillCircle(q.x - q.state.vx / 512, q.y - q.state.vy / 512, r * 0.55);
     }
   }
 }

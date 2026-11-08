@@ -1,4 +1,7 @@
-import { SUBPX, pathOffset, type CompiledMap, type PlayerConfig, type PlayerState, type SimState } from '@wiz/sim';
+import {
+  SUBPX, pathOffset, projectileKey, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
+  type SimState, type SpellDef,
+} from '@wiz/sim';
 
 /**
  * Everything a frame needs to draw, already interpolated and in pixels.
@@ -16,6 +19,17 @@ export interface RenderView {
   readonly players: ReadonlyMap<number, PlayerPose>;
   /** Interpolated offset of each kinematic solid in pixels, by solid index. */
   readonly solidOffsets: ReadonlyMap<number, Vec>;
+  /** Projectiles in flight, centre in pixels. */
+  readonly projectiles: readonly ProjectilePose[];
+  readonly spells: readonly SpellDef[];
+}
+
+export interface ProjectilePose extends Vec {
+  /** Stable across frames and corrections (owner:spawnTick:slot). */
+  readonly key: string;
+  readonly state: Readonly<ProjectileState>;
+  /** Hitbox side in pixels. */
+  readonly size: number;
 }
 
 export interface Vec {
@@ -70,10 +84,30 @@ export function platformOffsets(map: CompiledMap, tick: number, alpha: number): 
   return out;
 }
 
+/** Projectiles of `curr`, interpolated from `prev` where they existed already. */
+export function interpolateProjectiles(
+  prev: Readonly<SimState>,
+  curr: Readonly<SimState>,
+  alpha: number,
+  spells: readonly SpellDef[],
+): ProjectilePose[] {
+  const before = new Map<string, Readonly<ProjectileState>>();
+  for (const q of prev.projectiles) before.set(projectileKey(q), q);
+  const out: ProjectilePose[] = [];
+  for (const q of curr.projectiles) {
+    const key = projectileKey(q);
+    const b = before.get(key);
+    const x = b ? b.x + (q.x - b.x) * alpha : q.x, y = b ? b.y + (q.y - b.y) * alpha : q.y;
+    out.push({ key, state: q, x: x / SUBPX, y: y / SUBPX, size: (spells[q.spell]?.size ?? 0) / SUBPX });
+  }
+  return out;
+}
+
 /** View of a single simulation stepping from `previous` to `current`. */
 export function buildRenderView(
   map: CompiledMap,
   playerConfig: PlayerConfig,
+  spells: readonly SpellDef[],
   localPlayerIds: readonly number[],
   previous: Readonly<SimState>,
   current: Readonly<SimState>,
@@ -81,5 +115,9 @@ export function buildRenderView(
 ): RenderView {
   const players = new Map<number, PlayerPose>();
   interpolatePlayers(previous, current, alpha, playerConfig, players);
-  return { map, playerConfig, localPlayerIds, tick: current.tick, players, solidOffsets: platformOffsets(map, current.tick, alpha) };
+  return {
+    map, playerConfig, spells, localPlayerIds, tick: current.tick, players,
+    solidOffsets: platformOffsets(map, current.tick, alpha),
+    projectiles: interpolateProjectiles(previous, current, alpha, spells),
+  };
 }

@@ -1,9 +1,9 @@
-import type { SimEvent } from '@wiz/sim';
+import { eventKey, type SimEvent } from '@wiz/sim';
 
 /**
  * Collects sim events for presentation, dropping repeats. A rollback re-steps
  * ticks and the sim re-emits their events with the same tick, so anything
- * already delivered for (tick, type, player) is skipped.
+ * already delivered (same eventKey) is skipped.
  *
  * Not handled yet: events from a mispredicted tick that the corrected
  * re-simulation no longer produces. Online play will need to cancel those.
@@ -22,7 +22,7 @@ export class EventQueue {
         keys = new Set();
         this.seen.set(e.tick, keys);
       }
-      const key = `${e.type}:${e.player}`;
+      const key = eventKey(e);
       if (keys.has(key)) continue;
       keys.add(key);
       this.pending.push(e);

@@ -60,6 +60,11 @@ export default tseslint.config(
   layer('render', 'Rendering draws views: it must not read devices, the network or debug tools.', ['**/input/**', '**/net/**', '**/debug/**']),
   layer('net', 'Transports and hosts only: no engine, devices or UI.', ['phaser', '**/input/**', '**/render/**', '**/debug/**']),
   {
+    // Node build scripts (e.g. the trig table generator).
+    files: ['**/scripts/**/*.mjs'],
+    languageOptions: { globals: { console: 'readonly', URL: 'readonly', process: 'readonly' } },
+  },
+  {
     // The only place allowed to touch floats: unit conversion for authoring, and isqrt.
     files: ['packages/sim/src/fixed.ts'],
     rules: { 'no-restricted-syntax': 'off', 'no-restricted-properties': 'off' },

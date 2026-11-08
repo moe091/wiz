@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "check": "npm run typecheck && npm run lint && npm run test",
     "dev": "npm run dev -w @wiz/game",
+    "dev:lan": "npm run dev -w @wiz/game -- --host",
     "dev:server": "npm run dev -w @wiz/server"
   },
   "devDependencies": {

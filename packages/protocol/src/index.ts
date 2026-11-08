@@ -1,4 +1,5 @@
 export * from './bytes.js';
+export * from './conditioned.js';
 export * from './loopback.js';
 export * from './messages.js';
 export * from './transport.js';

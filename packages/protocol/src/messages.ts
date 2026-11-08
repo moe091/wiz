@@ -1,5 +1,6 @@
 import { INPUT_BYTES, decodeInput, encodeInput, type InputFrame } from '@wiz/sim';
 import { ByteReader, ByteWriter, ProtocolError } from './bytes.js';
+import type { Channel } from './transport.js';
 
 /**
  * Wire protocol. Designed for unreliable, unordered delivery from the start
@@ -9,7 +10,7 @@ import { ByteReader, ByteWriter, ProtocolError } from './bytes.js';
  * - nothing depends on a message arriving exactly once, except the handshake,
  *   which uses the reliable channel.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 24;
@@ -27,6 +28,16 @@ const T = {
   Pong: 66,
   Reject: 67,
 } as const;
+
+/**
+ * The channel a message is sent on, from its encoded bytes: the handshake
+ * (hello, welcome, reject) is reliable, everything else unreliable. Lets
+ * relays and network simulators treat messages right without decoding them.
+ */
+export function channelOf(data: Uint8Array): Channel {
+  const t = data[0];
+  return t === T.Hello || t === T.Welcome || t === T.Reject ? 'reliable' : 'unreliable';
+}
 
 export type ClientMessage =
   | { readonly type: 'hello'; readonly protocol: number; readonly name: string }
@@ -125,7 +136,7 @@ export function encodeServer(m: ServerMessage): Uint8Array {
         .i32Array(m.config).u32(m.configHash);
       break;
     case 'snapshot':
-      w.u8(T.Snapshot).u32(m.tick).i32(m.inputAck).i16(Math.max(-32768, Math.min(32767, m.inputSlack))).i32Array(m.state);
+      w.u8(T.Snapshot).u32(m.tick).i32(m.inputAck).i16(Math.max(-32768, Math.min(32767, m.inputSlack))).varIntArray(m.state);
       break;
     case 'pong':
       w.u8(T.Pong).u32(m.id).f64(m.time).u32(m.serverTick);
@@ -149,7 +160,7 @@ export function decodeServer(data: Uint8Array): ServerMessage {
       };
       break;
     case T.Snapshot:
-      m = { type: 'snapshot', tick: r.u32(), inputAck: r.i32(), inputSlack: r.i16(), state: r.i32Array(MAX_INTS) };
+      m = { type: 'snapshot', tick: r.u32(), inputAck: r.i32(), inputSlack: r.i16(), state: r.varIntArray(MAX_INTS) };
       break;
     case T.Pong:
       m = { type: 'pong', id: r.u32(), time: r.f64(), serverTick: r.u32() };

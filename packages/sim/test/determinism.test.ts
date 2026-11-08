@@ -59,10 +59,13 @@ describe('determinism', () => {
     expect(sampled).toMatchSnapshot();
   });
 
-  it('never leaves a player inside solid geometry and keeps mana in range', () => {
+  it('never leaves a living player inside solid geometry; keeps mana and hp in range', () => {
     const sim = newSim();
     run(sim, inputs, 0, TICKS, () => {
       for (const p of sim.state.players) {
+        expect(p.hp).toBeGreaterThanOrEqual(p.respawnTicks > 0 ? -1000 : 1);
+        expect(p.hp).toBeLessThanOrEqual(C.maxHp);
+        if (p.respawnTicks > 0) continue; // the dead don't collide: platforms pass through them
         const inside = sim.collider.firstOverlap(p.x, p.y, p.x + C.width, p.y + C.height, NO_ONE_WAY, -1);
         if (inside >= 0) throw new Error(`tick ${sim.tick}: player ${p.id} inside solid ${inside}`);
         expect(p.mana).toBeGreaterThanOrEqual(0);

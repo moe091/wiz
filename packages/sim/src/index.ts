@@ -9,3 +9,5 @@ export * from './rng.js';
 export * from './sim.js';
 export * from './state.js';
 export { Collider, NO_ONE_WAY } from './world.js';
+export * from './combat.js';
+export * from './trig.js';

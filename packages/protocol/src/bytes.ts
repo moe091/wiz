@@ -81,6 +81,24 @@ export class ByteWriter {
     return this;
   }
 
+  /**
+   * u16 count, then each int32 as a zigzag LEB128 varint: small magnitudes
+   * (flags, timers, velocities) take 1-2 bytes instead of 4.
+   */
+  varIntArray(a: Int32Array): this {
+    if (a.length > 0xffff) throw new ProtocolError('int32 array too long');
+    this.u16(a.length);
+    for (let i = 0; i < a.length; i++) {
+      let z = ((a[i]! << 1) ^ (a[i]! >> 31)) >>> 0;
+      while (z >= 0x80) {
+        this.u8((z & 0x7f) | 0x80);
+        z >>>= 7;
+      }
+      this.u8(z);
+    }
+    return this;
+  }
+
   /** u8 length, then printable ASCII only (ids and names; nothing to escape or normalise). */
   ascii(s: string, maxLen: number): this {
     if (s.length > maxLen) throw new ProtocolError(`string longer than ${maxLen}`);
@@ -165,6 +183,23 @@ export class ByteReader {
     this.need(n * 4);
     const out = new Int32Array(n);
     for (let i = 0; i < n; i++) out[i] = this.i32();
+    return out;
+  }
+
+  varIntArray(maxLen: number): Int32Array {
+    const n = this.u16();
+    if (n > maxLen) throw new ProtocolError(`int32 array longer than ${maxLen}`);
+    const out = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      let z = 0;
+      for (let shift = 0; ; shift += 7) {
+        if (shift > 28) throw new ProtocolError('varint too long');
+        const b = this.u8();
+        z |= (b & 0x7f) << shift;
+        if (!(b & 0x80)) break;
+      }
+      out[i] = (z >>> 1) ^ -(z & 1);
+    }
     return out;
   }
 

@@ -18,6 +18,7 @@ const enum TrailKind { Ground, Air, Dash, Levitate }
 const TRAIL_COLOR = [0x5e81ac, 0x88c0d0, 0xb48ead, 0xa3be8c];
 const TRAIL_LEN = 300;
 const COLORS = { contact: 0xffd166, velocity: 0xff6b6b, grid: 0xffffff };
+const MOVEMENT_EVENTS = new Set(['jump', 'land', 'dash', 'dropThrough', 'crushed']);
 
 function kindOf(p: Readonly<PlayerState>): TrailKind {
   if (p.dashTicks > 0) return TrailKind.Dash;
@@ -95,6 +96,7 @@ export class DebugOverlay implements SceneLayer {
     }
 
     for (const e of events) {
+      if (!MOVEMENT_EVENTS.has(e.type)) continue; // combat events are drawn by the game's effects
       const pose = view.players.get(e.player);
       if (!pose) continue;
       const t = this.scene.add.text(pose.x + w / 2, pose.y - 14, e.type, {

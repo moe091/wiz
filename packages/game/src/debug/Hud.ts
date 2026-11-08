@@ -5,7 +5,7 @@ import type { GameScene, SceneLayer } from '../render/GameScene.js';
 
 const BUTTONS: [number, string][] = [
   [Button.Left, '←'], [Button.Right, '→'], [Button.Up, '↑'], [Button.Down, '↓'],
-  [Button.Jump, 'J'], [Button.Dash, 'D'], [Button.Levitate, 'L'],
+  [Button.Jump, 'J'], [Button.Dash, 'D'], [Button.Levitate, 'L'], [Button.Cast1, '1'], [Button.Cast2, '2'],
 ];
 
 const pxs = (u: number): string => ((u * TICK_RATE) / SUBPX).toFixed(0).padStart(5);
@@ -67,6 +67,8 @@ export class Hud implements SceneLayer {
         `   dash ${p.dashTicks > 0 ? `active ${p.dashTicks}` : p.dashCooldown > 0 ? `cooldown ${p.dashCooldown}` : 'ready'}` +
           `   drop ${p.dropTicks}${p.levitating ? '   LEVITATING' : ''}`,
         `   mana [${'█'.repeat(mana)}${' '.repeat(20 - mana)}] ${p.mana}` + (p.manaDelay > 0 ? `  regen in ${p.manaDelay}` : ''),
+        `   hp ${p.hp}/${cfg.maxHp}${p.respawnTicks > 0 ? `   DEAD (respawn in ${p.respawnTicks})` : ''}${p.spawnProtect > 0 ? '   protected' : ''}` +
+          `   K/D ${p.kills}/${p.deaths}   fireball ${p.cooldown0 > 0 ? `cd ${p.cooldown0}` : 'ready'}${p.castSlot >= 0 ? ` casting ${p.castTicks}` : ''}`,
       );
     }
     if (this.recent.length) lines.push('', ...this.recent.map((e) => `  ${e}`));
