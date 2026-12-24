@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
+import type { MapLamp } from '@wiz/maps';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import { CameraController } from './CameraController.js';
 import { mapBounds, toPx } from './draw.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
 import { PLAYER_CHARACTER } from './anim/characters.js';
 import { loadCharacter } from './players/SpriteBodies.js';
+import { DEFAULT_LOOK, type LevelLook } from './world/scenery/look.js';
 import { WorldRenderer, type GraphicsMode } from './WorldRenderer.js';
 
 /**
@@ -26,11 +28,13 @@ export class GameScene extends Phaser.Scene {
   camera!: CameraController;
   effects!: EffectsRenderer;
   private lastView: FrameResult['view'] | null = null;
+  private look: LevelLook = DEFAULT_LOOK;
 
   constructor(
     readonly loop: GameLoop,
     private readonly layers: readonly SceneLayer[] = [],
     private readonly graphics: GraphicsMode = 'sprites',
+    private readonly lamps: readonly MapLamp[] = [],
   ) {
     super('game');
   }
@@ -41,12 +45,19 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     const map = this.loop.session.map;
-    this.world = new WorldRenderer(this, map, this.graphics, PLAYER_CHARACTER);
+    this.world = new WorldRenderer(this, map, this.graphics, PLAYER_CHARACTER, this.lamps);
+    this.world.setLook(this.look);
     this.camera = new CameraController(this.cameras.main, mapBounds(map));
     this.effects = new EffectsRenderer(this);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.camera.zoomBy(dy > 0 ? 0.9 : 1.1));
     for (const l of this.layers) l.create(this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.layers.forEach((l) => l.destroy?.()));
+  }
+
+  /** Switches level visuals; can be called before the scene has started. */
+  setLook(look: LevelLook): void {
+    this.look = look;
+    (this.world as WorldRenderer | undefined)?.setLook(look); // not there yet: create() applies it
   }
 
   override update(_time: number, delta: number): void {

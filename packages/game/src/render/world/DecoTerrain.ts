@@ -4,7 +4,7 @@ import type { RenderView } from '../../core/RenderView.js';
 import { exposedEdges, type Polygon, type Segment } from '../deco/edges.js';
 import { fillPattern, goldGradient, goldRing, sphere, type Ctx, type Materials } from '../deco/materials.js';
 import type { DecoPalette } from '../deco/palette.js';
-import { toPx } from '../draw.js';
+import { solidPolygon, toPx } from '../draw.js';
 import type { Terrain } from './Terrain.js';
 
 /** Static terrain is painted in cells this big (world px), cropped to what's in them. */
@@ -41,7 +41,7 @@ export class DecoTerrain implements Terrain {
   private readonly moving = new Map<number, { image: Phaser.GameObjects.Image; x: number; y: number }>();
 
   constructor(private readonly scene: Phaser.Scene, map: CompiledMap, private readonly materials: Materials) {
-    const polys = map.solids.map((s) => polygonOf(s));
+    const polys = map.solids.map((s) => solidPolygon(s));
     const blocks = (s: Solid): boolean => !s.path && !s.oneWay;
     const pieces = map.solids.map((solid, i): Piece => {
       const others = blocks(solid) ? polys.filter((_, k) => k !== i && blocks(map.solids[k]!)) : [];
@@ -180,12 +180,6 @@ function trim(ctx: Ctx, p: DecoPalette, edges: readonly Segment[]): void {
 function trace(ctx: Ctx, poly: Polygon): void {
   poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
   ctx.closePath();
-}
-
-function polygonOf(s: Solid): Polygon {
-  const out: [number, number][] = [];
-  for (let i = 0; i < s.shape.verts.length; i += 2) out.push([toPx(s.shape.verts[i]!), toPx(s.shape.verts[i + 1]!)]);
-  return out;
 }
 
 function boxOf(s: Solid): Box {

@@ -1,5 +1,5 @@
 import { px, rect, type PathDef, type SolidDef } from '@wiz/sim';
-import type { MapEntry, MapLabel } from './types.js';
+import type { MapEntry, MapLabel, MapLamp } from './types.js';
 
 /** Authoring helpers in pixels. */
 const r = (x: number, y: number, w: number, h: number, opts: { oneWay?: boolean; path?: PathDef } = {}): SolidDef =>
@@ -82,4 +82,18 @@ const labels: readonly MapLabel[] = [
   { x: 3800, y: 1440, text: 'levitate up' },
 ];
 
-export const playground: MapEntry = { id: 'playground', name: 'Movement playground', def, labels };
+/** Spread out so there is real darkness between them. */
+const lamps: readonly MapLamp[] = [
+  { kind: 'hanging', x: 250, y: 1200, length: 50 }, // under the floating diamond
+  { kind: 'post', x: 850, y: FLOOR },
+  { kind: 'hanging', x: 1825, y: 910, length: 50 }, // one-way tower
+  { kind: 'post', x: 2280, y: FLOOR },
+  { kind: 'post', x: 2840, y: FLOOR }, // dash tunnel entrance
+  { kind: 'post', x: 3500, y: FLOOR },
+  { kind: 'hanging', x: 3850, y: 730, length: 60 }, // under the high ledge
+  // From the ceiling, for fights up in the air
+  { kind: 'hanging', x: 1150, y: -400, length: 1050 },
+  { kind: 'hanging', x: 2850, y: -400, length: 1100 },
+];
+
+export const playground: MapEntry = { id: 'playground', name: 'Movement playground', def, labels, lamps };

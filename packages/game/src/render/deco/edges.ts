@@ -57,3 +57,34 @@ export function exposedEdges(poly: Polygon, others: readonly Polygon[]): Segment
   }
   return out;
 }
+
+/** A gap in the ground: its floor from x0 to x1, and how deep it is below the lower of its two rims. */
+export interface Pit {
+  readonly x0: number;
+  readonly x1: number;
+  readonly floor: number;
+  readonly depth: number;
+}
+
+const PIT = { minWidth: 60, maxWidth: 600, minDepth: 120 };
+
+/** Flat floors with a wall going up at both ends, narrow and deep enough to read as a pit. */
+export function findPits(polys: readonly Polygon[]): Pit[] {
+  const solid = (x: number, y: number): boolean => polys.some((p) => contains(p, x, y));
+  const wall = (x: number, floor: number): number => {
+    let h = 0;
+    while (h < 2000 && solid(x, floor - h - STEP)) h += STEP;
+    return h;
+  };
+  const out: Pit[] = [];
+  polys.forEach((poly, i) => {
+    const top = Math.min(...poly.map((p) => p[1]));
+    for (const e of exposedEdges(poly, polys.filter((_, k) => k !== i))) {
+      const x0 = Math.min(e.x0, e.x1), x1 = Math.max(e.x0, e.x1);
+      if (e.y0 !== top || e.y1 !== top || x1 - x0 < PIT.minWidth || x1 - x0 > PIT.maxWidth) continue;
+      const depth = Math.min(wall(x0 - PROBE, top), wall(x1 + PROBE, top));
+      if (depth >= PIT.minDepth) out.push({ x0, x1, floor: top, depth });
+    }
+  });
+  return out;
+}

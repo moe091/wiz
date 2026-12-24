@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import type { MapLamp } from '@wiz/maps';
 import type { CompiledMap } from '@wiz/sim';
 import type { RenderView } from '../../../core/RenderView.js';
 import { makeCanvas, type Ctx, type Materials } from '../../deco/materials.js';
@@ -15,12 +16,18 @@ export interface SceneryContext {
   readonly scene: Phaser.Scene;
   readonly map: CompiledMap;
   readonly materials: Materials;
+  readonly lamps: readonly MapLamp[];
 }
 
 /** One piece of level decoration. Purely visual. */
 export interface Scenery {
   /** Called after the camera has moved, so nothing trails a frame behind it. */
   update(view: RenderView, visible: Visible, timeMs: number): void;
+}
+
+/** Decoration that can be turned off. */
+export interface Switchable extends Scenery {
+  setVisible(on: boolean): void;
 }
 
 /** Registers a painted canvas as a texture and returns its key. */

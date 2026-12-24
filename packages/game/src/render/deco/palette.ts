@@ -8,9 +8,15 @@ export interface DecoPalette {
   readonly mid: string;
   readonly bright: string;
   readonly glow: string;
+  /** Brightest spot on polished green. */
+  readonly highlight: string;
   readonly goldDark: string;
   readonly gold: string;
   readonly goldLight: string;
+  /** Purple light and glass. */
+  readonly accentDark: string;
+  readonly accent: string;
+  readonly accentLight: string;
 }
 
 export const EMERALD: DecoPalette = {
@@ -20,7 +26,11 @@ export const EMERALD: DecoPalette = {
   mid: '#0f4636',
   bright: '#1a6b52',
   glow: '#2f9273',
+  highlight: '#8fd6bd',
   goldDark: '#5e4216',
   gold: '#b98d3e',
   goldLight: '#f3d995',
+  accentDark: '#35186a',
+  accent: '#8a46dc',
+  accentLight: '#dcbcff',
 };

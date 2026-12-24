@@ -18,8 +18,12 @@ html, body {
 
 #game, #game canvas { position: absolute; inset: 0; }
 
+#left {
+  position: absolute; top: 8px; left: 8px; display: grid; gap: 8px; justify-items: start; pointer-events: none;
+}
+
 #hud {
-  position: absolute; top: 8px; left: 8px; margin: 0; padding: 8px 10px;
+  margin: 0; padding: 8px 10px;
   background: var(--panel); border-radius: 6px; pointer-events: none; white-space: pre;
 }
 
@@ -36,6 +40,15 @@ html, body {
 #panel.collapsed { width: auto; }
 #panel.collapsed .panel-body { display: none; }
 
+#look {
+  padding: 8px 10px; display: grid; gap: 3px; pointer-events: auto;
+  background: var(--panel); border-radius: 6px;
+}
+#look[hidden] { display: none; }
+#look .check { cursor: pointer; }
+#look .row { grid-template-columns: 115px 110px 40px; }
+#look button { justify-self: start; margin-top: 4px; }
+
 .panel-header { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; }
 .panel-body { padding: 0 10px 10px; }
 .group-title { margin: 10px 0 4px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
@@ -47,11 +60,11 @@ html, body {
 .derived { margin-top: 12px; white-space: pre-line; color: var(--muted); }
 .actions { display: flex; gap: 6px; margin-top: 10px; }
 
-button {
+button, select {
   font: inherit; color: var(--text); background: #2e3440; border: 1px solid #434c5e;
   border-radius: 4px; padding: 3px 8px; cursor: pointer;
 }
-button:hover { border-color: var(--accent); }
+button:hover, select:hover { border-color: var(--accent); }
 
 @media (max-width: 720px) {
   #panel { width: calc(100% - 16px); max-height: 45%; top: auto; bottom: 8px; }

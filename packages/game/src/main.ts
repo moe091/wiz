@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, type Connection, type LinkConditions } from '@wiz/protocol';
 import { GameLoop, LocalSession, OnlineSession, type Session } from './core/index.js';
-import { DebugTools, HELP_HTML, HELP_HTML_2P, createTuningPanel } from './debug/index.js';
+import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel } from './debug/index.js';
 import {
   AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_SOLO,
   PointerDevice, type InputSource,
@@ -59,7 +59,9 @@ const start = async (): Promise<void> => {
   const loop = new GameLoop(session, inputs, undefined, now);
   aimPlayer = session.localPlayerIds[0] ?? 0;
   const gfx = params.get('gfx') === 'debug' ? 'debug' : 'sprites';
-  scene = new GameScene(loop, [new DebugTools(session, map.labels, $('hud'))], gfx);
+  scene = new GameScene(loop, [new DebugTools(session, map.labels, $('hud'))], gfx, map.lamps);
+  const activeScene = scene;
+  const lookPanel = gfx === 'sprites' ? createLookPanel($('look'), (look) => activeScene.setLook(look)) : null;
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
@@ -70,6 +72,7 @@ const start = async (): Promise<void> => {
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
       game.destroy(true);
+      lookPanel?.dispose();
       session.dispose();
       inputs.dispose();
     });

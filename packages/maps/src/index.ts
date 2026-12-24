@@ -1,7 +1,8 @@
 import { playground } from './playground.js';
 import type { MapEntry } from './types.js';
 
-export type { MapEntry, MapLabel } from './types.js';
+export { LAMP_POST_HEIGHT, lampBulb } from './types.js';
+export type { MapEntry, MapLabel, MapLamp } from './types.js';
 export { playground };
 
 export const MAPS: readonly MapEntry[] = [playground];

@@ -26,7 +26,7 @@ export function makeCanvas(w: number, h: number, paint: (ctx: Ctx) => void): HTM
 }
 
 /** Small seeded generator, so the level looks the same for everyone, every time. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let s = seed | 0;
   return () => {
     s = (s + 0x6d2b79f5) | 0;
@@ -37,7 +37,7 @@ function random(seed: number): () => number {
 }
 
 /** Runs draw at every offset a tile's content can wrap around to. */
-function wrapped(ctx: Ctx, size: number, draw: () => void): void {
+export function wrapped(ctx: Ctx, size: number, draw: () => void): void {
   for (const dx of [-size, 0, size]) {
     for (const dy of [-size, 0, size]) {
       ctx.save();
@@ -48,17 +48,25 @@ function wrapped(ctx: Ctx, size: number, draw: () => void): void {
   }
 }
 
-function ribTile(p: DecoPalette): HTMLCanvasElement {
-  const period = 12;
-  return makeCanvas(period, 8, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, period, 0);
-    for (const [at, color] of [[0, p.shade], [0.22, p.dark], [0.5, p.bright], [0.62, p.mid], [1, p.shade]] as const) g.addColorStop(at, color);
+interface RibOptions {
+  readonly vertical?: boolean;
+  readonly period?: number;
+  /** Colours across one rib. */
+  readonly stops?: readonly (readonly [number, string])[];
+}
+
+/** Rounded ribs, green unless given other colours. */
+export function ribTile(p: DecoPalette, { vertical = true, period = 12, stops }: RibOptions = {}): HTMLCanvasElement {
+  return makeCanvas(vertical ? period : 8, vertical ? 8 : period, (ctx) => {
+    const g = vertical ? ctx.createLinearGradient(0, 0, period, 0) : ctx.createLinearGradient(0, 0, 0, period);
+    const colors = stops ?? [[0, p.shade], [0.22, p.dark], [0.5, p.bright], [0.62, p.mid], [1, p.shade]] as const;
+    for (const [at, color] of colors) g.addColorStop(at, color);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, period, 8);
+    ctx.fillRect(0, 0, period, period);
   });
 }
 
-function leatherTile(p: DecoPalette): HTMLCanvasElement {
+export function leatherTile(p: DecoPalette): HTMLCanvasElement {
   const size = 256, rnd = random(3);
   return makeCanvas(size, size, (ctx) => {
     ctx.fillStyle = p.dark;
@@ -103,7 +111,7 @@ export function sphere(ctx: Ctx, p: DecoPalette, x: number, y: number, r: number
   ctx.shadowBlur = r * 0.5;
   ctx.shadowOffsetY = r * 0.25;
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.45, r * 0.05, x, y, r);
-  g.addColorStop(0, '#8fd6bd');
+  g.addColorStop(0, p.highlight);
   g.addColorStop(0.25, p.glow);
   g.addColorStop(0.7, p.mid);
   g.addColorStop(1, p.shade);

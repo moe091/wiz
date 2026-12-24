@@ -3,7 +3,7 @@ import type { RenderView } from '../../../core/RenderView.js';
 import type { Ctx } from '../../deco/materials.js';
 import type { DecoPalette } from '../../deco/palette.js';
 import { mapBounds, toPx } from '../../draw.js';
-import { parallax, texture, type Scenery, type SceneryContext, type Visible } from './Scenery.js';
+import { parallax, texture, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
 
 /** One bay of the hall, in world px; painted at half size, which also softens it. */
 const BAY = { w: 1200, h: 2000, spring: 900, pillar: 80 };
@@ -11,9 +11,18 @@ const RES = 0.5;
 const SCROLL = 0.25;
 const MARGIN = 6000;
 
-/** Background: a dim hall of very large arches, each with a sunburst, repeating sideways. */
-export class Hall implements Scenery {
+/** The sunburst in each arch: rays from the hub out to the rim, every second one lit. */
+const FAN = { rays: 18, hub: 80, rim: 385 };
+/** Every how many arches has stained glass. */
+const GLASS_EVERY = 2;
+
+/**
+ * Background: a dim hall of very large arches, each with a sunburst,
+ * repeating sideways. Optionally some sunbursts are purple stained glass.
+ */
+export class Hall implements Switchable {
   private readonly tile: Phaser.GameObjects.TileSprite;
+  private readonly glass: Phaser.GameObjects.TileSprite;
   private readonly x: number;
   private readonly y: number;
 
@@ -23,18 +32,32 @@ export class Hall implements Scenery {
       c.scale(RES, RES);
       paintBay(c, palette);
     });
+    const glass = texture(scene, 'scenery-glass', BAY.w * GLASS_EVERY * RES, BAY.h * RES, (c) => {
+      c.scale(RES, RES);
+      paintGlass(c, palette);
+    });
     const b = mapBounds(map);
     this.x = b.x + b.w / 2;
     // The sunbursts rise from just above the ground where players start.
     this.y = toPx(map.spawns[0]!.y) - 30;
-    this.tile = scene.add.tileSprite(0, 0, b.w + MARGIN * 2, BAY.h, key)
-      .setOrigin(0.5, BAY.spring / BAY.h)
-      .setTileScale(1 / RES)
-      .setDepth(-18);
+    const layer = (tile: string, depth: number): Phaser.GameObjects.TileSprite =>
+      scene.add.tileSprite(0, 0, b.w + MARGIN * 2, BAY.h, tile)
+        .setOrigin(0.5, BAY.spring / BAY.h)
+        .setTileScale(1 / RES)
+        .setDepth(depth);
+    this.tile = layer(key, -18);
+    this.glass = layer(glass, -17);
+  }
+
+  setVisible(on: boolean, stainedGlass = true): void {
+    this.tile.setVisible(on);
+    this.glass.setVisible(on && stainedGlass);
   }
 
   update(_view: RenderView, v: Visible): void {
-    this.tile.setPosition(parallax(this.x, v.x, SCROLL), parallax(this.y, v.y, SCROLL));
+    const x = parallax(this.x, v.x, SCROLL), y = parallax(this.y, v.y, SCROLL);
+    this.tile.setPosition(x, y);
+    this.glass.setPosition(x, y);
   }
 }
 
@@ -58,8 +81,8 @@ function paintBay(c: Ctx, p: DecoPalette): void {
   c.fill();
 
   // Sunburst: alternate rays, fading outwards.
-  const rays = 18, R = 385;
-  const fade = c.createRadialGradient(cx, spring, 80, cx, spring, R);
+  const { rays, rim: R, hub } = FAN;
+  const fade = c.createRadialGradient(cx, spring, hub, cx, spring, R);
   fade.addColorStop(0, p.mid);
   fade.addColorStop(1, p.dark);
   c.fillStyle = fade;
@@ -74,7 +97,7 @@ function paintBay(c: Ctx, p: DecoPalette): void {
   c.globalAlpha = 1;
   c.fillStyle = p.shade;
   c.beginPath();
-  c.arc(cx, spring, 80, Math.PI, 0);
+  c.arc(cx, spring, hub, Math.PI, 0);
   c.fill();
 
   c.strokeStyle = p.gold;
@@ -87,7 +110,7 @@ function paintBay(c: Ctx, p: DecoPalette): void {
   line(8, 0.34);
   arch(cx - pillar - 22);
   line(3, 0.24);
-  for (const [r, width, alpha] of [[R, 4, 0.26], [80, 5, 0.32]] as const) {
+  for (const [r, width, alpha] of [[R, 4, 0.26], [hub, 5, 0.32]] as const) {
     c.beginPath();
     c.arc(cx, spring, r, Math.PI, 0);
     line(width, alpha);
@@ -115,5 +138,41 @@ function paintBay(c: Ctx, p: DecoPalette): void {
   ends.addColorStop(1, 'rgba(0,0,0,0)');
   c.fillStyle = ends;
   c.fillRect(0, 0, BAY.w, h);
+  c.globalCompositeOperation = 'source-over';
+}
+
+/** Purple panes over the lit rays of one arch, held in thin gold leading and brightest near the hub. */
+function paintGlass(c: Ctx, p: DecoPalette): void {
+  const cx = BAY.w / 2, y = BAY.spring, { rays, hub, rim } = FAN;
+  const tones = [p.accent, p.accentDark, '#6a2fa8', '#4b2596'];
+  const rings = [hub, 175, 285, rim];
+  const angle = (ray: number): number => Math.PI + (ray / rays) * Math.PI;
+  const pane = (r0: number, r1: number, a0: number, a1: number): void => {
+    c.beginPath();
+    c.arc(cx, y, r1, a0, a1);
+    c.arc(cx, y, r0, a1, a0, true);
+    c.closePath();
+  };
+  for (let i = 0; i < rays; i += 2) {
+    for (let k = 0; k < rings.length - 1; k++) {
+      pane(rings[k]!, rings[k + 1]!, angle(i + 0.5), angle(i + 1.5));
+      c.globalAlpha = 0.46 - k * 0.08;
+      c.fillStyle = tones[(i / 2 + k) % tones.length]!;
+      c.fill();
+      c.globalAlpha = 0.3;
+      c.strokeStyle = p.gold;
+      c.lineWidth = 2.5;
+      c.stroke();
+    }
+  }
+  // Light coming through, strongest at the middle.
+  c.globalCompositeOperation = 'source-atop';
+  const light = c.createRadialGradient(cx, y, hub * 0.8, cx, y, rim);
+  light.addColorStop(0, 'rgba(220,188,255,0.22)');
+  light.addColorStop(0.6, 'rgba(220,188,255,0.06)');
+  light.addColorStop(1, 'rgba(220,188,255,0)');
+  c.globalAlpha = 1;
+  c.fillStyle = light;
+  c.fillRect(0, 0, BAY.w, BAY.h);
   c.globalCompositeOperation = 'source-over';
 }

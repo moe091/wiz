@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { SUBPX, type CompiledMap } from '@wiz/sim';
+import { SUBPX, type CompiledMap, type Solid } from '@wiz/sim';
+import type { Polygon } from './deco/edges.js';
 
 /** Sim units -> pixels. */
 export const toPx = (u: number): number => u / SUBPX;
@@ -8,6 +9,13 @@ export function polygonPoints(verts: readonly number[], ox = 0, oy = 0): Phaser.
   const pts: Phaser.Math.Vector2[] = [];
   for (let i = 0; i < verts.length; i += 2) pts.push(new Phaser.Math.Vector2(toPx(verts[i]!) + ox, toPx(verts[i + 1]!) + oy));
   return pts;
+}
+
+/** A solid's outline in pixels, at its rest position. */
+export function solidPolygon(s: Solid): Polygon {
+  const out: [number, number][] = [];
+  for (let i = 0; i < s.shape.verts.length; i += 2) out.push([toPx(s.shape.verts[i]!), toPx(s.shape.verts[i + 1]!)]);
+  return out;
 }
 
 export interface Rect {
