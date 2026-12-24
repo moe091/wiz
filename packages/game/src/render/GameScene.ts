@@ -55,6 +55,7 @@ export class GameScene extends Phaser.Scene {
     this.world.update(frame.view, delta);
     this.effects.update(frame.view, frame.events);
     this.camera.update(frame.view, delta);
+    this.world.updateScenery(frame.view, this.cameras.main);
     for (const l of this.layers) l.update(frame, delta);
   }
 

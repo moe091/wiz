@@ -31,7 +31,7 @@ function kindOf(p: Readonly<PlayerState>): TrailKind {
 
 /** World-space debug drawing: trails, velocity, ground contact, grid, labels, event popups. */
 export class DebugOverlay implements SceneLayer {
-  readonly opts: DebugOptions = { trail: true, velocity: true, contacts: true, grid: false, labels: true, hitboxes: false };
+  readonly opts: DebugOptions = { trail: true, velocity: true, contacts: false, grid: false, labels: true, hitboxes: false };
   private scene!: GameScene;
   private under!: Phaser.GameObjects.Graphics;
   private over!: Phaser.GameObjects.Graphics;

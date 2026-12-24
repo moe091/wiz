@@ -2,14 +2,12 @@ import Phaser from 'phaser';
 import type { CompiledMap } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import { polygonPoints } from '../draw.js';
+import type { Terrain } from './Terrain.js';
 
 const COLORS = { solid: 0x3b4252, solidEdge: 0x5e6a82, oneWay: 0x2a9d8f, kinematic: 0xd08770, kinematicOneWay: 0xebcb8b };
 
-/**
- * Terrain as flat-coloured collision polygons: static ones drawn once,
- * moving ones repositioned every frame. Stands in until maps have art.
- */
-export class TerrainRenderer {
+/** Terrain as flat-coloured collision polygons: exactly what the sim collides with. */
+export class DebugTerrain implements Terrain {
   private readonly kinematic = new Map<number, Phaser.GameObjects.Graphics>();
 
   constructor(scene: Phaser.Scene, map: CompiledMap) {
