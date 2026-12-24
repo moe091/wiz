@@ -1,0 +1,5 @@
+{
+  "downscale": 2,
+  "padding": 2,
+  "outline": { "width": 3, "color": "#ffffff" }
+}

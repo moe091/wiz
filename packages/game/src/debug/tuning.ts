@@ -60,7 +60,8 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     title: 'Dash',
     params: [
       P('dashSpeed', 'speed', 'speed', 100, 4000, 10),
-      P('dashTicks', 'duration ticks', 'raw', 1, 40, 1),
+      P('dashAccel', 'steering accel', 'accel', 500, 60000, 500),
+      P('dashTicks', 'duration ticks', 'raw', 1, 120, 1),
       P('dashCooldownTicks', 'cooldown ticks', 'raw', 0, 180, 1),
       P('dashManaCost', 'mana cost', 'raw', 0, 10000, 100),
       P('dashEndSpeedPct', 'end speed %', 'raw', 0, 100, 5),
@@ -102,7 +103,7 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
 ];
 
 /** 0/1 config values shown as checkboxes. */
-const TOGGLES: readonly Param[] = [P('jumpHoldLevitates', 'hold jump (after rising) = levitate', 'raw', 0, 1, 1)];
+const TOGGLES: readonly Param[] = [P('jumpHoldLevitates', 'hold jump = levitate after the rise', 'raw', 0, 1, 1)];
 
 const ALL: readonly Param[] = [...GROUPS.flatMap((g) => g.params), ...TOGGLES];
 const id = (p: Param): string => `${p.target}.${p.key}`;
@@ -127,7 +128,7 @@ function fromSim(kind: Kind, u: number): number {
   return u;
 }
 
-const STORAGE_KEY = 'wiz.tuning.v3';
+const STORAGE_KEY = 'wiz.tuning.v4';
 
 /** Changed values in sim units, by "target.key". */
 type Overrides = Map<string, number>;

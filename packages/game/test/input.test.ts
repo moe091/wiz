@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, Button } from '@wiz/sim';
 import {
-  AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, boundCodes,
+  AutopilotSource, KEYS_SHARED_LEFT, MOUSE_SOLO, PointerDevice, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, boundCodes,
 } from '../src/input/index.js';
 
 const device = (): KeyboardDevice => new KeyboardDevice(null);
@@ -97,5 +97,50 @@ describe('AutopilotSource', () => {
   it('never shoots with shoot: false, and copes without a view', () => {
     const auto = new AutopilotSource({ seed: 1, shoot: false });
     for (let i = 0; i < 2000; i++) expect(auto.sample().buttons & Button.Cast1).toBe(0);
+  });
+});
+
+describe('KeyboardSource with a mouse', () => {
+  function setup() {
+    const kb = device();
+    const mouse = new PointerDevice(null, null);
+    const origin = { x: 100, y: 100 };
+    const src = new KeyboardSource(kb, KEYS_SOLO, { device: mouse, bindings: MOUSE_SOLO, origin: () => origin });
+    const inputs = new LocalInputs([src], [kb, mouse]);
+    const pointAt = (x: number, y: number): void => {
+      mouse.x = x;
+      mouse.y = y;
+      mouse.moves++;
+    };
+    return { kb, mouse, inputs, pointAt };
+  }
+
+  it('a click aims at the mouse even right after dashing with the direction keys', () => {
+    const { kb, mouse, inputs, pointAt } = setup();
+    pointAt(100, 200); // straight down
+    inputs.sample();
+    kb.press('KeyW');
+    kb.press('KeyD');
+    kb.press('ShiftLeft'); // dash up-right
+    inputs.sample();
+    kb.release('ShiftLeft');
+    for (let i = 0; i < 10; i++) inputs.sample(); // still steering up-right, mouse untouched
+    mouse.press(0);
+    const f = inputs.sample()[0]!;
+    expect(f.buttons & Button.Cast1).toBeTruthy();
+    expect(f.aim).toBe(AIM_STEPS / 4);
+  });
+
+  it('the cast key aims with the direction keys, the mouse aim is kept for clicks', () => {
+    const { kb, mouse, inputs, pointAt } = setup();
+    pointAt(100, 0); // straight up
+    inputs.sample();
+    kb.press('KeyA');
+    kb.press('KeyF');
+    expect(inputs.sample()[0]!.aim).toBe(AIM_STEPS / 2); // left, from the keys
+    kb.release('KeyF');
+    kb.release('KeyA');
+    mouse.press(0);
+    expect(inputs.sample()[0]!.aim).toBe((AIM_STEPS * 3) / 4); // up, from the mouse
   });
 });

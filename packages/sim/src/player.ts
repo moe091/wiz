@@ -229,16 +229,24 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   const dirY = (b & Button.Down ? 1 : 0) - (b & Button.Up ? 1 : 0);
   if (dirX !== 0) p.facing = dirX;
 
-  // Dash: fixed velocity, no gravity, for dashTicks ticks.
+  // Dash: for dashTicks ticks, no gravity, flying at dashSpeed in the held
+  // 8-way direction. It starts at full speed; changing direction mid-dash
+  // steers there quickly (dashAccel) rather than instantly. With nothing held
+  // it keeps going the way it was.
+  const diag = (v: number): number => idiv(v * 181, 256); // 181/256 ≈ 1/√2
   if (p.dashTicks > 0) {
     p.dashTicks--;
     if (p.dashTicks === 0) {
       p.vx = idiv(p.vx * cfg.dashEndSpeedPct, 100);
       p.vy = idiv(p.vy * cfg.dashEndSpeedPct, 100);
+    } else if (dirX !== 0 || dirY !== 0) {
+      const speed = dirX !== 0 && dirY !== 0 ? diag(cfg.dashSpeed) : cfg.dashSpeed;
+      p.vx = approach(p.vx, dirX * speed, cfg.dashAccel);
+      p.vy = approach(p.vy, dirY * speed, cfg.dashAccel);
     }
   } else if (pressed & Button.Dash && p.dashCooldown === 0 && p.mana >= cfg.dashManaCost) {
     const dx = dirX === 0 && dirY === 0 ? p.facing : dirX;
-    const speed = dx !== 0 && dirY !== 0 ? idiv(cfg.dashSpeed * 181, 256) : cfg.dashSpeed; // 181/256 ≈ 1/√2
+    const speed = dx !== 0 && dirY !== 0 ? diag(cfg.dashSpeed) : cfg.dashSpeed;
     p.vx = dx * speed;
     p.vy = dirY * speed;
     p.dashTicks = cfg.dashTicks;
@@ -273,11 +281,12 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
       }
     }
 
-    // Hold-jump levitation starts once the jump stops rising, then keeps
-    // going (even while moving up) until released, landed or out of mana.
+    // Hold-jump levitation takes over once the jump's rise has slowed to
+    // levitation's own rise speed, so the motion flows straight from one into
+    // the other. It then keeps going until released, landed or out of mana.
     const wantLevitate =
       (b & Button.Levitate) !== 0 ||
-      (cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && (p.levitating !== 0 || p.vy >= 0));
+      (cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && (p.levitating !== 0 || p.vy >= cfg.levitateTargetVy));
     p.levitating = !grounded && wantLevitate && p.mana >= cfg.levitateDrainPerTick ? 1 : 0;
 
     if (grounded) {

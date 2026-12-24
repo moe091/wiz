@@ -29,4 +29,4 @@ export function mapBounds(map: CompiledMap): Rect {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-export const PLAYER_COLORS = [0x5e81ac, 0xd08770, 0xa3be8c, 0xb48ead, 0xebcb8b, 0x88c0d0, 0xbf616a, 0x8fbcbb];
+export const PLAYER_COLORS = [0xbf616a, 0x5e81ac, 0xd08770, 0xa3be8c, 0xb48ead, 0xebcb8b, 0x88c0d0, 0x8fbcbb];

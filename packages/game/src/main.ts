@@ -19,6 +19,7 @@ import { GameScene } from './render/GameScene.js';
  *   ?net=sim&rtt=120&jitter=20&loss=5&bots=2   in-page server over a simulated bad network
  *   ?server=ws://localhost:8787     real server; add rtt/jitter/loss to simulate a worse link on top
  *   &auto=1                         autopilot plays for you (runs, jumps, shoots); auto=move never shoots
+ *   &gfx=debug                      draw exact hitboxes instead of character art
  */
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
@@ -57,7 +58,8 @@ const start = async (): Promise<void> => {
   const { session, map } = online ? await connectOnline() : startOffline();
   const loop = new GameLoop(session, inputs, undefined, now);
   aimPlayer = session.localPlayerIds[0] ?? 0;
-  scene = new GameScene(loop, [new DebugTools(session, map.labels, $('hud'))]);
+  const gfx = params.get('gfx') === 'debug' ? 'debug' : 'sprites';
+  scene = new GameScene(loop, [new DebugTools(session, map.labels, $('hud'))], gfx);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',

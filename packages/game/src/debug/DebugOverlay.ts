@@ -12,12 +12,14 @@ export interface DebugOptions {
   contacts: boolean;
   grid: boolean;
   labels: boolean;
+  /** Collision boxes of players and projectiles, over whatever art is drawn. */
+  hitboxes: boolean;
 }
 
 const enum TrailKind { Ground, Air, Dash, Levitate }
 const TRAIL_COLOR = [0x5e81ac, 0x88c0d0, 0xb48ead, 0xa3be8c];
 const TRAIL_LEN = 300;
-const COLORS = { contact: 0xffd166, velocity: 0xff6b6b, grid: 0xffffff };
+const COLORS = { contact: 0xffd166, velocity: 0xff6b6b, grid: 0xffffff, hitbox: 0x00e5ff, projectileBox: 0xff4081 };
 const MOVEMENT_EVENTS = new Set(['jump', 'land', 'dash', 'dropThrough', 'crushed']);
 
 function kindOf(p: Readonly<PlayerState>): TrailKind {
@@ -29,7 +31,7 @@ function kindOf(p: Readonly<PlayerState>): TrailKind {
 
 /** World-space debug drawing: trails, velocity, ground contact, grid, labels, event popups. */
 export class DebugOverlay implements SceneLayer {
-  readonly opts: DebugOptions = { trail: true, velocity: true, contacts: true, grid: false, labels: true };
+  readonly opts: DebugOptions = { trail: true, velocity: true, contacts: true, grid: false, labels: true, hitboxes: false };
   private scene!: GameScene;
   private under!: Phaser.GameObjects.Graphics;
   private over!: Phaser.GameObjects.Graphics;
@@ -51,7 +53,7 @@ export class DebugOverlay implements SceneLayer {
       scene.add.text(l.x, l.y, l.text, { fontFamily: 'monospace', fontSize: '13px', color: '#d8dee9' }).setOrigin(0.5, 0).setAlpha(0.7),
     );
     this.under = scene.add.graphics().setDepth(9);
-    this.over = scene.add.graphics().setDepth(11);
+    this.over = scene.add.graphics().setDepth(16);
   }
 
   clearTrails(): void {
@@ -78,6 +80,13 @@ export class DebugOverlay implements SceneLayer {
           under.fillRect(t.x + w / 2 - 1.5, t.y + h - 1.5, 3, 3);
         }
       }
+    }
+
+    if (this.opts.hitboxes) {
+      over.lineStyle(1, COLORS.hitbox, 1);
+      for (const pose of view.players.values()) if (pose.state.respawnTicks === 0) over.strokeRect(pose.x, pose.y, w, h);
+      over.lineStyle(1, COLORS.projectileBox, 1);
+      for (const q of view.projectiles) over.strokeRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
     }
 
     for (const pose of view.players.values()) {

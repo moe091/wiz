@@ -37,10 +37,16 @@ export interface PlayerConfig {
   /** Vertical speed levitation steers toward (negative rises). */
   readonly levitateTargetVy: number;
   readonly levitateAccel: number;
-  /** 1: holding Jump while airborne (after the jump's rise) also levitates. */
+  /**
+   * 1: holding Jump while airborne also levitates, taking over once the jump's
+   * rise slows to levitation's own rise speed (so there is no sag at the apex).
+   */
   readonly jumpHoldLevitates: number;
 
+  /** Dash speed in the held direction (diagonals are normalized). */
   readonly dashSpeed: number;
+  /** How fast a dash steers toward a newly held direction (units/tick per tick). */
+  readonly dashAccel: number;
   readonly dashTicks: number;
   readonly dashCooldownTicks: number;
   readonly dashManaCost: number;
@@ -110,8 +116,8 @@ export const FIREBALL: SpellDef = {
   manaCost: 1500,
   cooldownTicks: seconds(0.4),
   castTicks: 0,
-  speed: pxPerSec(380),
-  gravity: pxPerSec2(120),
+  speed: pxPerSec(740),
+  gravity: pxPerSec2(240),
   size: px(16),
   lifetimeTicks: seconds(3),
   directDamage: 25,
@@ -143,9 +149,10 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   airAccel: pxPerSec2(1800),
   airDecel: pxPerSec2(900),
 
-  gravity: pxPerSec2(2400),
-  maxFallSpeed: pxPerSec(900),
-  jumpSpeed: pxPerSec(700),
+  // 20% less gravity than the first pass; jump speed scaled by sqrt(0.8) keeps the jump height.
+  gravity: pxPerSec2(1920),
+  maxFallSpeed: pxPerSec(800),
+  jumpSpeed: pxPerSec(626),
   jumpReleaseGravityMul: 2,
   coyoteTicks: 6,
   jumpBufferTicks: 6,
@@ -155,17 +162,19 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   walkableNormalY: Math.round(ONE * 0.638), // cos(atan(1.2)) ≈ 0.640, slightly lenient
 
   maxMana: 10000,
-  manaRegenPerTick: 50,
+  manaRegenPerTick: 100,
   manaRegenDelayTicks: seconds(0.75),
 
   levitateDrainPerTick: 60,
   levitateTargetVy: pxPerSec(-240),
-  levitateAccel: pxPerSec2(3000),
+  levitateAccel: pxPerSec2(2400),
   jumpHoldLevitates: 1,
 
-  dashSpeed: pxPerSec(1000),
-  dashTicks: 10,
-  dashCooldownTicks: seconds(0.5),
+  dashSpeed: pxPerSec(910),
+  // Reverses a full-speed dash in about 6 ticks.
+  dashAccel: pxPerSec2(16800),
+  dashTicks: seconds(0.5),
+  dashCooldownTicks: seconds(1),
   dashManaCost: 2500,
   dashEndSpeedPct: 50,
 
@@ -214,7 +223,7 @@ export const PLAYER_CONFIG_KEYS = [
   'dropThroughTicks', 'maxSlopePct', 'walkableNormalY', 'maxMana', 'manaRegenPerTick',
   'manaRegenDelayTicks', 'levitateDrainPerTick', 'levitateTargetVy', 'levitateAccel',
   'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashEndSpeedPct',
-  'maxHp', 'respawnTicks', 'spawnProtectTicks', 'rewindPct', 'maxRewindTicks',
+  'maxHp', 'respawnTicks', 'spawnProtectTicks', 'rewindPct', 'maxRewindTicks', 'dashAccel',
 ] as const satisfies readonly (keyof PlayerConfig)[];
 
 type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[number]>;
@@ -222,7 +231,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 2;
+export const CONFIG_VERSION = 3;
 
 /** Layout: version, player keys, spell count, spells (SPELL_KEYS each). */
 export function writeConfig(cfg: SimConfig): Int32Array {

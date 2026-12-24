@@ -3,7 +3,9 @@ import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import { CameraController } from './CameraController.js';
 import { mapBounds, toPx } from './draw.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
-import { WorldRenderer } from './WorldRenderer.js';
+import { PLAYER_CHARACTER } from './anim/characters.js';
+import { loadCharacter } from './players/SpriteBodies.js';
+import { WorldRenderer, type GraphicsMode } from './WorldRenderer.js';
 
 /**
  * Optional extra drawing/UI attached to the scene (debug overlay, HUD, and
@@ -25,13 +27,21 @@ export class GameScene extends Phaser.Scene {
   effects!: EffectsRenderer;
   private lastView: FrameResult['view'] | null = null;
 
-  constructor(readonly loop: GameLoop, private readonly layers: readonly SceneLayer[] = []) {
+  constructor(
+    readonly loop: GameLoop,
+    private readonly layers: readonly SceneLayer[] = [],
+    private readonly graphics: GraphicsMode = 'sprites',
+  ) {
     super('game');
+  }
+
+  preload(): void {
+    if (this.graphics === 'sprites') loadCharacter(this, PLAYER_CHARACTER);
   }
 
   create(): void {
     const map = this.loop.session.map;
-    this.world = new WorldRenderer(this, map);
+    this.world = new WorldRenderer(this, map, this.graphics, PLAYER_CHARACTER);
     this.camera = new CameraController(this.cameras.main, mapBounds(map));
     this.effects = new EffectsRenderer(this);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.camera.zoomBy(dy > 0 ? 0.9 : 1.1));

@@ -58,6 +58,7 @@ export default tseslint.config(
   layer('core', 'Core runs anywhere (server, tests): no engine, devices or UI.', ['phaser', '**/input/**', '**/net/**', '**/render/**', '**/debug/**']),
   layer('input', 'Input reads devices only: no rendering, network or debug UI.', ['phaser', '**/render/**', '**/net/**', '**/debug/**']),
   layer('render', 'Rendering draws views: it must not read devices, the network or debug tools.', ['**/input/**', '**/net/**', '**/debug/**']),
+  layer('render/anim', 'Animation choice is pure data and functions, testable without the engine.', ['phaser', '**/input/**', '**/net/**', '**/debug/**']),
   layer('net', 'Transports and hosts only: no engine, devices or UI.', ['phaser', '**/input/**', '**/render/**', '**/debug/**']),
   {
     // Node build scripts (e.g. the trig table generator).

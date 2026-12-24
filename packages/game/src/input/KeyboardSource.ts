@@ -1,4 +1,4 @@
-import { AIM_STEPS, type InputFrame } from '@wiz/sim';
+import { AIM_STEPS, CAST_BUTTONS, type InputFrame } from '@wiz/sim';
 import { ACTIONS, ACTION_BUTTON, type Action, type KeyBindings } from './bindings.js';
 import type { KeyboardDevice } from './devices/KeyboardDevice.js';
 import type { PointerDevice } from './devices/PointerDevice.js';
@@ -21,15 +21,17 @@ export interface MouseOptions {
 }
 
 /**
- * Keyboard player, optionally with a mouse. Aim follows whichever was used
- * last: the mouse (angle from the player to the pointer) or the direction
- * keys (8-way). Mouse aim needs the player's on-screen position, which the
- * render layer supplies through `origin`, so this stays engine-free.
+ * Keyboard player, optionally with a mouse. Aim depends on how you cast:
+ * a mouse button aims at the pointer, a cast key aims with the direction
+ * keys (8-way, keeping the last direction). Moving and dashing never change
+ * where the mouse aims. Mouse aim needs the player's on-screen position,
+ * which the render layer supplies through `origin`, so this stays engine-free.
  */
 export class KeyboardSource implements InputSource {
-  private aim = 0;
-  private lastMoves = -1;
-  private mouseAiming = false;
+  private keyAim = 0;
+  private mouseAim = 0;
+  /** True once the pointer has moved: until then the mouse has no aim to offer. */
+  private mouseUsed = false;
 
   constructor(
     private readonly device: KeyboardDevice,
@@ -41,33 +43,34 @@ export class KeyboardSource implements InputSource {
 
   sample(): InputFrame {
     let buttons = 0;
+    let castByKey = false, castByMouse = false;
     for (const a of ACTIONS) {
       const key = this.bindings[a].some((code) => this.device.isHeld(code));
       const click = this.mouse?.bindings[a]?.some((b) => this.mouse!.device.isHeld(b)) ?? false;
       if (key || click) buttons |= ACTION_BUTTON[a];
+      if (CAST_BUTTONS.includes(ACTION_BUTTON[a])) {
+        castByKey ||= key;
+        castByMouse ||= click;
+      }
     }
     const dx = (buttons & ACTION_BUTTON.right ? 1 : 0) - (buttons & ACTION_BUTTON.left ? 1 : 0);
     const dy = (buttons & ACTION_BUTTON.down ? 1 : 0) - (buttons & ACTION_BUTTON.up ? 1 : 0);
     const dir = AIM_8[dy + 1]![dx + 1]!;
 
-    const m = this.mouse;
-    if (m && m.device.moves !== this.lastMoves) {
-      this.lastMoves = m.device.moves;
-      this.mouseAiming = true;
-    } else if (dir >= 0 && (dy !== 0 || !m)) {
-      // Up/down keys switch back to keyboard aim; plain left/right only does without a mouse.
-      this.mouseAiming = false;
-    }
+    if (dir >= 0) this.keyAim = dir;
 
-    if (this.mouseAiming && m) {
+    const m = this.mouse;
+    if (m) {
+      if (m.device.moves > 0) this.mouseUsed = true;
+      // Recomputed every tick: the player moves even when the pointer doesn't.
       const o = m.origin();
-      if (o && (m.device.x !== o.x || m.device.y !== o.y)) {
+      if (this.mouseUsed && o && (m.device.x !== o.x || m.device.y !== o.y)) {
         const turns = Math.atan2(m.device.y - o.y, m.device.x - o.x) / (Math.PI * 2);
-        this.aim = ((Math.round(turns * AIM_STEPS) % AIM_STEPS) + AIM_STEPS) % AIM_STEPS;
+        this.mouseAim = ((Math.round(turns * AIM_STEPS) % AIM_STEPS) + AIM_STEPS) % AIM_STEPS;
       }
-    } else if (dir >= 0) {
-      this.aim = dir;
     }
-    return { buttons, aim: this.aim, viewDelay: 0 };
+    // A cast key aims with the keys; a click (or no cast) aims with the mouse once it has been used.
+    const useMouse = this.mouseUsed && !(castByKey && !castByMouse);
+    return { buttons, aim: useMouse ? this.mouseAim : this.keyAim, viewDelay: 0 };
   }
 }

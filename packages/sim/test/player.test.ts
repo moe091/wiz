@@ -240,9 +240,24 @@ describe('levitation and mana', () => {
     expect(plain.peak - lev.peak).toBeGreaterThan(px(100));
   });
 
-  it('does not spend mana during the jump rise', () => {
-    const riseTicks = Math.floor(C.jumpSpeed / C.gravity) - 1;
+  it('does not spend mana while the jump still rises faster than levitation', () => {
+    const riseTicks = Math.floor((C.jumpSpeed + C.levitateTargetVy) / C.gravity) - 1;
     expect(holdJump(1, riseTicks).mana).toBe(C.maxMana);
+  });
+
+  it('flows from the jump into levitation without sagging at the top', () => {
+    const sim = makeSim(flatMap());
+    sim.addPlayer(0);
+    sim.step();
+    sim.setInput(0, press(Jump));
+    let slowest = -Infinity;
+    for (let i = 0; i < 60; i++) {
+      sim.step();
+      slowest = Math.max(slowest, sim.getPlayer(0)!.vy);
+    }
+    // Never slows below levitation's rise speed by more than one tick of gravity.
+    expect(slowest).toBeLessThanOrEqual(C.levitateTargetVy + C.gravity);
+    expect(sim.getPlayer(0)!.levitating).toBe(1);
   });
 
   it('the levitate button rises too, and releasing it falls', () => {
@@ -309,6 +324,34 @@ describe('dash', () => {
     const diag = Math.trunc((C.dashSpeed * 181) / 256);
     expect(p.x - x).toBe(diag * C.dashTicks);
     expect(y - p.y).toBe(diag * C.dashTicks);
+  });
+
+  it('steers mid-dash toward the held direction, quickly but not instantly', () => {
+    const sim = makeSim(flatMap([], [standing(1000)]));
+    sim.addPlayer(0);
+    sim.step();
+    hold(sim, 0, Right | Dash, 10);
+    expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed);
+    // Reverse: one tick later it has only started to turn; a few later it is going full speed left.
+    hold(sim, 0, Left, 1);
+    expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed - C.dashAccel);
+    const turnTicks = Math.ceil((2 * C.dashSpeed) / C.dashAccel);
+    hold(sim, 0, Left, turnTicks);
+    expect(sim.getPlayer(0)!.vx).toBe(-C.dashSpeed);
+    expect(sim.getPlayer(0)!.dashTicks).toBeGreaterThan(0);
+    // Up while still dashing: flies up, gravity-free.
+    hold(sim, 0, Button.Up, 8);
+    expect(sim.getPlayer(0)!.vy).toBe(-C.dashSpeed);
+  });
+
+  it('keeps its direction when nothing is held mid-dash', () => {
+    const sim = makeSim(flatMap([], [standing(300)]));
+    sim.addPlayer(0);
+    sim.step();
+    hold(sim, 0, Right | Dash, 1);
+    hold(sim, 0, 0, 10);
+    expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed);
+    expect(sim.getPlayer(0)!.vy).toBe(0);
   });
 
   it('cannot dash without enough mana', () => {

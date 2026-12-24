@@ -10,16 +10,19 @@ Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-
 - `packages/game` — the client (Phaser 4 + Vite). Owns no gameplay logic. Layers, enforced by eslint `no-restricted-imports`:
   - `core/` — framework-free (typechecked without DOM via `tsconfig.core.json`): `Session` interface (`pump`, `tick`, `view`, `clockScale`), `LocalSession`, `OnlineSession` (prediction + reconciliation, clock nudging to keep input slack ≥ measured jitter, remote players interpolated from snapshots, all projectiles drawn at the predicted present with remote casts blended in from the caster, fills `viewDelay`; hit/death/respawn events come from snapshot diffs), `GameLoop`, `FixedStepper`, `RenderView` (interpolated, in px), `EventQueue` (dedupes re-simulated events by `eventKey`).
   - `input/` — devices → `InputFrame` per local slot (`KeyboardDevice`/`PointerDevice` latch taps, `KeyboardSource` + `bindings` with optional mouse aim via an injected `AimOrigin`, `LocalInputs`). No Phaser, never reads game state.
-  - `render/` — Phaser only here: `GameScene` (thin; `aimOrigin()` for mouse aim), `WorldRenderer`, `EffectsRenderer` (explosions, damage numbers, KOs from events), `CameraController` (frames all local players). Reads `RenderView`, never a `Simulation`.
+  - `render/` — Phaser only here: `GameScene` (thin; loads atlases in `preload`; `aimOrigin()` for mouse aim), `WorldRenderer` (composes `world/TerrainRenderer`, `players/` bodies — `SpriteBodies` from a character atlas or `DebugBodies` hitbox boxes, chosen by `?gfx=debug` or a missing atlas — `world/ProjectileRenderer`, `players/Nameplates` bars), `EffectsRenderer` (explosions, damage numbers, KOs from events), `CameraController` (frames all local players). Reads `RenderView`, never a `Simulation`.
+  - `render/anim/` — pure (no Phaser, lint-enforced): `CharacterDef` data (atlas, feet anchor, scale, clips per `PlayerAnim`) and `pickPlayerLook` (animation from state only, never events, so it survives rollback and works for remote players; returns a preference list so missing art falls back).
   - `net/` — transports and hosts: `WebSocketConnection`, `SimulatedServer` (real `Match` in-page over `LoopbackNetwork`).
   - `debug/` — optional `SceneLayer`s: overlay, HUD (incl. net stats), hotkeys, tuning panel (offline only). Nothing imports it except `main.ts`.
   - `main.ts` — composition root; the only place that picks session and input sources.
+  - `art/<category>/<asset>/<animation>/*.png` — source art (frames in file-name order, optional `pack.json` `{downscale, padding}`); `npm run art` packs it into trimmed atlases in `public/assets/<category>/<asset>.{png,json}` (Phaser JSON hash, frames `<animation>/<i>`). Commit both; output is deterministic. Packer: `scripts/pack-art-lib.mjs` (pure, tested) + `scripts/pack-art.mjs` (CLI).
 - Planned: WebTransport transport (start with `@fails-components/webtransport`, Go/Rust gateway as plan B), delta snapshots, `apps/desktop`.
 
 ## Commands
 - `npm run dev` — game client at http://localhost:5173. URL modes: `?players=2` local 2P · `?net=sim&rtt=120&jitter=20&loss=5&bots=2` in-page server over a simulated network · `?server=ws://localhost:8787` real server
 - `npm run dev:lan` — same, reachable from other devices on the LAN (PowerShell strips a bare `--`, so use this rather than `npm run dev -- --host`)
 - `npm run dev:server` — Node match server (env: `PORT`, `MAP`, `BOTS`, `SNAPSHOT_INTERVAL`)
+- `npm run art` — repack `packages/game/art` into `packages/game/public/assets` after adding or changing art
 - `npm run check` — typecheck + lint + tests
 - `npx vitest run` — tests only
 

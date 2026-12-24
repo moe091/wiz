@@ -1,0 +1,24 @@
+import type { PlayerState } from '@wiz/sim';
+import type { RenderView } from '../../core/RenderView.js';
+import { PLAYER_COLORS } from '../draw.js';
+
+/**
+ * Draws the players' bodies. Interchangeable: flat debug boxes or animated
+ * sprites, chosen once by the world renderer. Health bars and aim are drawn
+ * separately (Nameplates), so they look the same whatever the body is.
+ */
+export interface PlayerBodies {
+  update(view: RenderView, timeMs: number): void;
+  /** Height above the feet (px) that the body covers, so bars can sit above it. */
+  readonly height: number;
+}
+
+/** Each player's colour. */
+export const playerColor = (id: number): number => PLAYER_COLORS[id % PLAYER_COLORS.length]!;
+
+export const isDead = (p: Readonly<PlayerState>): boolean => p.respawnTicks > 0;
+
+/** Blinking while spawn-protected: the alpha for this moment. */
+export function spawnBlink(p: Readonly<PlayerState>, timeMs: number): number {
+  return p.spawnProtect > 0 && Math.floor(timeMs / 80) % 2 === 0 ? 0.35 : 1;
+}
