@@ -60,7 +60,9 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     title: 'Dash',
     params: [
       P('dashSpeed', 'speed', 'speed', 100, 4000, 10),
-      P('dashAccel', 'steering accel', 'accel', 500, 60000, 500),
+      P('dashTurn', 'turn/tick (4096=360°)', 'raw', 0, 512, 2),
+      P('dashAirAccel', 'air reverse accel', 'accel', 0, 30000, 100),
+      P('dashAccel', 'ground reverse accel', 'accel', 500, 60000, 500),
       P('dashTicks', 'duration ticks', 'raw', 1, 120, 1),
       P('dashCooldownTicks', 'cooldown ticks', 'raw', 0, 180, 1),
       P('dashManaCost', 'mana cost', 'raw', 0, 10000, 100),
@@ -88,6 +90,9 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     title: 'Fireball',
     params: [
       F('speed', 'speed', 'speed', 50, 2000, 10),
+      F('inheritVelocityPct', '± player velocity %', 'raw', 0, 200, 5),
+      F('minSpeedPct', 'min speed %', 'raw', 5, 100, 5),
+      F('maxSpeedPct', 'max speed %', 'raw', 100, 400, 5),
       F('gravity', 'gravity', 'accel', 0, 3000, 10),
       F('size', 'hitbox', 'px', 2, 36, 1),
       F('manaCost', 'mana cost', 'raw', 0, 10000, 100),
@@ -128,7 +133,7 @@ function fromSim(kind: Kind, u: number): number {
   return u;
 }
 
-const STORAGE_KEY = 'wiz.tuning.v4';
+const STORAGE_KEY = 'wiz.tuning.v5';
 
 /** Changed values in sim units, by "target.key". */
 type Overrides = Map<string, number>;

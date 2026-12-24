@@ -11,8 +11,10 @@ export interface PlayerConfig {
 
   readonly maxRunSpeed: number;
   readonly groundAccel: number;
+  /** Slows you on the ground with nothing held, and bleeds off speed above maxRunSpeed. */
   readonly groundDecel: number;
   readonly airAccel: number;
+  /** Slows you in the air with nothing held, and bleeds off speed above maxRunSpeed / maxFallSpeed. */
   readonly airDecel: number;
 
   readonly gravity: number;
@@ -45,12 +47,16 @@ export interface PlayerConfig {
 
   /** Dash speed in the held direction (diagonals are normalized). */
   readonly dashSpeed: number;
-  /** How fast a dash steers toward a newly held direction (units/tick per tick). */
+  /** How fast a dash turns toward the held direction, in AIM_STEPS units per tick. Turning costs no speed. */
+  readonly dashTurn: number;
+  /** How fast a dash brakes into a straight reversal, and regains speed lost to walls (units/tick per tick). */
   readonly dashAccel: number;
+  /** Same as dashAccel, but while airborne. */
+  readonly dashAirAccel: number;
   readonly dashTicks: number;
   readonly dashCooldownTicks: number;
   readonly dashManaCost: number;
-  /** Percentage of velocity kept when a dash ends. */
+  /** Percentage of velocity kept when a dash ends (100: it carries on, slowed only by airDecel / groundDecel). */
   readonly dashEndSpeedPct: number;
 
   readonly maxHp: number;
@@ -84,6 +90,16 @@ export interface SpellDef {
   readonly castTicks: number;
   /** Units/tick at launch. */
   readonly speed: number;
+  /**
+   * Percentage of the caster's speed along the aim direction added to `speed`
+   * (moving away from the aim subtracts). Only the speed changes: a shot
+   * always leaves exactly where it was aimed. 0: always `speed`.
+   */
+  readonly inheritVelocityPct: number;
+  /** Slowest possible launch, as a percentage of `speed`. At least 1, so a shot can't stall or fly backwards. */
+  readonly minSpeedPct: number;
+  /** Fastest possible launch, as a percentage of `speed`. */
+  readonly maxSpeedPct: number;
   /** Units/tick per tick, downward. */
   readonly gravity: number;
   /** Side of the square hitbox, in units. */
@@ -105,6 +121,7 @@ export interface SpellDef {
 export const SPELL_KEYS = [
   'kind', 'manaCost', 'cooldownTicks', 'castTicks', 'speed', 'gravity', 'size', 'lifetimeTicks',
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
+  'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
@@ -116,7 +133,10 @@ export const FIREBALL: SpellDef = {
   manaCost: 1500,
   cooldownTicks: seconds(0.4),
   castTicks: 0,
-  speed: pxPerSec(740),
+  speed: pxPerSec(750),
+  inheritVelocityPct: 90,
+  minSpeedPct: 80,
+  maxSpeedPct: 180,
   gravity: pxPerSec2(240),
   size: px(16),
   lifetimeTicks: seconds(3),
@@ -171,12 +191,14 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   jumpHoldLevitates: 1,
 
   dashSpeed: pxPerSec(910),
-  // Reverses a full-speed dash in about 6 ticks.
+  dashTurn: 60, // about 5° per tick: a right angle takes over half the dash (0.3 s)
+  // Reverses a full-speed dash in about 7 ticks on the ground, a third of a second in the air.
   dashAccel: pxPerSec2(16800),
+  dashAirAccel: pxPerSec2(5500),
   dashTicks: seconds(0.5),
   dashCooldownTicks: seconds(1),
   dashManaCost: 2500,
-  dashEndSpeedPct: 50,
+  dashEndSpeedPct: 100,
 
   maxHp: 100,
   respawnTicks: seconds(3),
@@ -208,6 +230,9 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     for (const k of SPELL_KEYS) assertInt(`spells[${i}].${k}`, s[k]);
     if (s.size <= 0 || s.size > player.height) throw new RangeError(`spells[${i}].size must be 1..player height`);
     if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`spells[${i}] has invalid radius or lifetime`);
+    if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
+      throw new RangeError(`spells[${i}] needs 1 <= minSpeedPct <= maxSpeedPct`);
+    }
   });
   return { player, spells };
 }
@@ -223,7 +248,8 @@ export const PLAYER_CONFIG_KEYS = [
   'dropThroughTicks', 'maxSlopePct', 'walkableNormalY', 'maxMana', 'manaRegenPerTick',
   'manaRegenDelayTicks', 'levitateDrainPerTick', 'levitateTargetVy', 'levitateAccel',
   'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashEndSpeedPct',
-  'maxHp', 'respawnTicks', 'spawnProtectTicks', 'rewindPct', 'maxRewindTicks', 'dashAccel',
+  'maxHp', 'respawnTicks', 'spawnProtectTicks', 'rewindPct', 'maxRewindTicks', 'dashAccel', 'dashTurn',
+  'dashAirAccel',
 ] as const satisfies readonly (keyof PlayerConfig)[];
 
 type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[number]>;
@@ -231,7 +257,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 3;
+export const CONFIG_VERSION = 9;
 
 /** Layout: version, player keys, spell count, spells (SPELL_KEYS each). */
 export function writeConfig(cfg: SimConfig): Int32Array {

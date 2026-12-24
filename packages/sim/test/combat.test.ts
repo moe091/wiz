@@ -54,6 +54,32 @@ describe('casting', () => {
     expect(casts.length).toBe(3); // auto-repeats each time the cooldown ends
   });
 
+  it("changes launch speed with the caster's motion along the aim, but never the angle", () => {
+    const LEFT = AIM_STEPS / 2, UP = (AIM_STEPS * 3) / 4, UP_RIGHT = (AIM_STEPS * 7) / 8;
+    const launch = (pct: number, move: number, aim: number): { vx: number; vy: number } => {
+      const spell = { ...FIREBALL, inheritVelocityPct: pct };
+      const sim = makeSim(flatMap([], [standing(1000)]), { config: { spells: [spell] } });
+      sim.addPlayer(0);
+      run(sim, 2);
+      run(sim, 3, { 0: { ...idle, buttons: move } });
+      run(sim, 1, { 0: { ...cast(aim), buttons: (move & ~Button.Dash) | Button.Cast1 } });
+      const { vx, vy } = sim.state.projectiles[0]!;
+      return { vx, vy: vy - FIREBALL.gravity }; // it has already fallen for one tick
+    };
+    const dash = Button.Right | Button.Dash, base = FIREBALL.speed;
+    expect(launch(50, 0, RIGHT)).toEqual({ vx: base, vy: 0 });
+    expect(launch(20, dash, RIGHT)).toEqual({ vx: base + idiv(C.dashSpeed, 5), vy: 0 });
+    expect(launch(200, dash, RIGHT)).toEqual({ vx: idiv(base * FIREBALL.maxSpeedPct, 100), vy: 0 }); // capped
+    expect(launch(50, dash, LEFT)).toEqual({ vx: -idiv(base * FIREBALL.minSpeedPct, 100), vy: 0 }); // floored
+    expect(launch(10, dash, LEFT)).toEqual({ vx: -(base - idiv(C.dashSpeed, 10)), vy: 0 });
+    expect(launch(50, dash, UP)).toEqual({ vx: 0, vy: -base });
+    expect(launch(0, dash, RIGHT)).toEqual({ vx: base, vy: 0 });
+    expect(launch(200, dash, LEFT)).toEqual({ vx: -idiv(base * FIREBALL.minSpeedPct, 100), vy: 0 }); // never flips around
+    const diagonal = launch(50, dash, UP_RIGHT);
+    expect(diagonal.vx).toBeGreaterThan(idiv(base * cosA(UP_RIGHT), ONE));
+    expect(Math.abs(diagonal.vx + diagonal.vy)).toBeLessThanOrEqual(1); // still exactly 45°
+  });
+
   it('cannot cast without mana', () => {
     const sim = duel(600);
     run(sim, 200, { 0: cast(RIGHT) });

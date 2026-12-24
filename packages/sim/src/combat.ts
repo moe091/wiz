@@ -1,5 +1,5 @@
 import { HISTORY_TICKS, TerrainHit, type SpellDef } from './config.js';
-import { ONE, idiv, isqrt } from './fixed.js';
+import { ONE, clamp, idiv, isqrt } from './fixed.js';
 import { CAST_BUTTONS } from './input.js';
 import { emit, placePlayer, spendMana, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
@@ -113,10 +113,21 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
   }
 }
 
+/** Faster when moving the way you aim, slower when moving away from it, within minSpeedPct..maxSpeedPct. */
+function launchSpeed(def: SpellDef, p: Readonly<PlayerState>): number {
+  const along = idiv(p.vx * cosA(p.castAim) + p.vy * sinA(p.castAim), ONE);
+  return clamp(
+    def.speed + idiv(along * def.inheritVelocityPct, 100),
+    idiv(def.speed * def.minSpeedPct, 100),
+    idiv(def.speed * def.maxSpeedPct, 100),
+  );
+}
+
 function spawnProjectile(ctx: StepContext, p: PlayerState, slot: number): void {
   const def = ctx.spells[slot];
   if (!def) return;
   const { width, height, rewindPct, maxRewindTicks } = ctx.cfg;
+  const speed = launchSpeed(def, p);
   ctx.state.projectiles.push({
     owner: p.id,
     spawnTick: ctx.tick,
@@ -125,8 +136,8 @@ function spawnProjectile(ctx: StepContext, p: PlayerState, slot: number): void {
     // From shoulder height, so level shots clear the ground for a while.
     x: p.x + (width >> 1),
     y: p.y + idiv(height, 3),
-    vx: idiv(def.speed * cosA(p.castAim), ONE),
-    vy: idiv(def.speed * sinA(p.castAim), ONE),
+    vx: idiv(speed * cosA(p.castAim), ONE),
+    vy: idiv(speed * sinA(p.castAim), ONE),
     age: 0,
     rewind: Math.min(idiv(p.castView * rewindPct, 100), maxRewindTicks),
   });

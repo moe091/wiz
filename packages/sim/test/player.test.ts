@@ -321,27 +321,93 @@ describe('dash', () => {
     const { x, y } = sim.getPlayer(0)!;
     hold(sim, 0, Right | Button.Up | Dash, C.dashTicks);
     const p = sim.getPlayer(0)!;
-    const diag = Math.trunc((C.dashSpeed * 181) / 256);
+    const diag = Math.trunc((C.dashSpeed * 46341) / 65536);
     expect(p.x - x).toBe(diag * C.dashTicks);
     expect(y - p.y).toBe(diag * C.dashTicks);
   });
 
-  it('steers mid-dash toward the held direction, quickly but not instantly', () => {
+  const speedOf = (p: { vx: number; vy: number }): number => Math.hypot(p.vx, p.vy);
+
+  it('bends its path gradually mid-dash, without losing speed', () => {
     const sim = makeSim(flatMap([], [standing(1000)]));
     sim.addPlayer(0);
     sim.step();
-    hold(sim, 0, Right | Dash, 10);
-    expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed);
-    // Reverse: one tick later it has only started to turn; a few later it is going full speed left.
+    hold(sim, 0, Right | Dash, 5);
+    const angles: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      hold(sim, 0, Button.Up, 1);
+      const p = sim.getPlayer(0)!;
+      expect(Math.abs(speedOf(p) - C.dashSpeed)).toBeLessThan(4);
+      angles.push(Math.round((Math.atan2(-p.vy, p.vx) * 180) / Math.PI));
+    }
+    expect(angles).toEqual([5, 11, 16, 21, 26, 32]);
+  });
+
+  it('reverses along the same line', () => {
+    const sim = makeSim(flatMap([], [standing(1000)]));
+    sim.addPlayer(0);
+    sim.step();
+    hold(sim, 0, Right | Dash, 5);
+    const y = sim.getPlayer(0)!.y;
     hold(sim, 0, Left, 1);
     expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed - C.dashAccel);
-    const turnTicks = Math.ceil((2 * C.dashSpeed) / C.dashAccel);
-    hold(sim, 0, Left, turnTicks);
+    hold(sim, 0, Left, Math.ceil((2 * C.dashSpeed) / C.dashAccel));
     expect(sim.getPlayer(0)!.vx).toBe(-C.dashSpeed);
-    expect(sim.getPlayer(0)!.dashTicks).toBeGreaterThan(0);
-    // Up while still dashing: flies up, gravity-free.
-    hold(sim, 0, Button.Up, 8);
-    expect(sim.getPlayer(0)!.vy).toBe(-C.dashSpeed);
+    expect(sim.getPlayer(0)!.y).toBe(y);
+  });
+
+  it('cannot fully turn around in the air at once, but can by the end of the dash', () => {
+    const sim = makeSim(flatMap([], [{ x: px(1000), y: px(-2000) }]));
+    sim.addPlayer(0);
+    hold(sim, 0, Right | Dash, 1);
+    hold(sim, 0, Left, 8);
+    expect(sim.getPlayer(0)!.vx).toBeGreaterThan(0);
+    hold(sim, 0, Left, C.dashTicks - 9);
+    expect(sim.getPlayer(0)!.vx).toBe(-C.dashSpeed);
+  });
+
+  it('dashes along the floor when down is held on the ground', () => {
+    const sim = makeSim(flatMap());
+    sim.addPlayer(0);
+    sim.step();
+    hold(sim, 0, Right | Down | Dash, 5);
+    expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed);
+  });
+
+  /** Dashes right, then holds `after`; returns ticks from the dash's end until back at run speed. */
+  function coastTicks(start: { x: number; y: number }, after: number): number {
+    const sim = makeSim(flatMap([], [start]));
+    sim.addPlayer(0);
+    sim.step();
+    hold(sim, 0, Right | Dash, C.dashTicks);
+    expect(sim.getPlayer(0)!.vx).toBe(C.dashSpeed);
+    let n = 0;
+    while (sim.getPlayer(0)!.vx > C.maxRunSpeed) {
+      hold(sim, 0, after, 1);
+      n++;
+    }
+    return n;
+  }
+
+  it('carries its speed into the air, fading slowly, but loses it fast on the ground', () => {
+    const inAir = { x: px(100), y: px(-2000) };
+    const extra = C.dashSpeed - C.maxRunSpeed;
+    expect(coastTicks(inAir, Right)).toBe(Math.ceil(extra / C.airDecel));
+    // Holding forward never brakes harder than letting go; pulling back does.
+    expect(coastTicks(inAir, 0)).toBe(coastTicks(inAir, Right));
+    expect(coastTicks(inAir, Left)).toBeLessThan(coastTicks(inAir, Right));
+    expect(coastTicks(standing(100), Right)).toBe(Math.ceil(extra / C.groundDecel));
+  });
+
+  it('eases a downward dash back to the fall limit', () => {
+    const sim = makeSim(flatMap([], [{ x: px(100), y: px(-3000) }]));
+    sim.addPlayer(0);
+    hold(sim, 0, Down | Dash, C.dashTicks);
+    expect(sim.getPlayer(0)!.vy).toBe(C.dashSpeed);
+    hold(sim, 0, 0, 1);
+    expect(sim.getPlayer(0)!.vy).toBe(C.dashSpeed - C.airDecel);
+    hold(sim, 0, 0, 30);
+    expect(sim.getPlayer(0)!.vy).toBe(C.maxFallSpeed);
   });
 
   it('keeps its direction when nothing is held mid-dash', () => {

@@ -1,10 +1,11 @@
 import { HISTORY_TICKS, type PlayerConfig, type SpellDef } from './config.js';
 import type { SimEvent } from './events.js';
-import { ONE, approach, clamp, idiv, sign } from './fixed.js';
+import { ONE, approach, clamp, idiv, isqrt, sign } from './fixed.js';
 import type { Contact } from './geometry.js';
 import { Button } from './input.js';
 import type { CompiledMap } from './map.js';
 import type { PlayerState, SimState } from './state.js';
+import { cosA, sinA } from './trig.js';
 import { NO_ONE_WAY, type Collider } from './world.js';
 
 export interface StepContext {
@@ -205,6 +206,39 @@ export function spendMana(cfg: PlayerConfig, p: PlayerState, amount: number): vo
   p.manaDelay = cfg.manaRegenDelayTicks;
 }
 
+/** cos 45°, Q16. */
+const DIAG = 46341;
+
+/**
+ * Steers a dash toward the held direction (at least one of dirX/dirY nonzero).
+ * It swings around at dashTurn without losing speed, except for a straight
+ * reversal, which brakes and comes back along the same line. Speed above
+ * dashSpeed (from knockback) is kept; speed below it (from a wall) is regained.
+ */
+function steerDash(cfg: PlayerConfig, p: PlayerState, dirX: number, dirY: number, grounded: boolean): void {
+  const accel = grounded ? cfg.dashAccel : cfg.dashAirAccel;
+  const unit = dirX !== 0 && dirY !== 0 ? DIAG : ONE;
+  const tx = dirX * unit, ty = dirY * unit;
+  const along = idiv(p.vx * tx + p.vy * ty, ONE);
+  const across = idiv(p.vy * tx - p.vx * ty, ONE); // > 0: velocity is clockwise of the target
+  const cur = isqrt(p.vx * p.vx + p.vy * p.vy);
+  const speed = Math.max(cur, Math.min(cur + accel, cfg.dashSpeed));
+
+  if (along < 0 && Math.abs(across) * 4 <= -along) {
+    const fwd = approach(along, cfg.dashSpeed, accel), side = approach(across, 0, accel);
+    p.vx = idiv(fwd * tx - side * ty, ONE);
+    p.vy = idiv(fwd * ty + side * tx, ONE);
+  } else if (cur === 0 || (along > 0 && Math.abs(across) * ONE <= cur * sinA(cfg.dashTurn))) {
+    p.vx = idiv(tx * speed, ONE);
+    p.vy = idiv(ty * speed, ONE);
+  } else {
+    const c = cosA(cfg.dashTurn), s = across > 0 ? -sinA(cfg.dashTurn) : sinA(cfg.dashTurn);
+    const { vx, vy } = p;
+    p.vx = idiv((vx * c - vy * s) * speed, ONE * cur);
+    p.vy = idiv((vx * s + vy * c) * speed, ONE * cur);
+  }
+}
+
 export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   const cfg = ctx.cfg;
   const b = p.buttons;
@@ -229,26 +263,24 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   const dirY = (b & Button.Down ? 1 : 0) - (b & Button.Up ? 1 : 0);
   if (dirX !== 0) p.facing = dirX;
 
-  // Dash: for dashTicks ticks, no gravity, flying at dashSpeed in the held
-  // 8-way direction. It starts at full speed; changing direction mid-dash
-  // steers there quickly (dashAccel) rather than instantly. With nothing held
-  // it keeps going the way it was.
-  const diag = (v: number): number => idiv(v * 181, 256); // 181/256 ≈ 1/√2
+  // Dash: a burst to dashSpeed in the held 8-way direction, gravity-free for
+  // dashTicks ticks. Holding another direction bends its path (steerDash);
+  // with nothing held it keeps going the way it was. Its speed carries on
+  // afterwards. On the ground, holding Down can't dash into the floor.
+  const dashY = grounded && dirY > 0 ? 0 : dirY;
   if (p.dashTicks > 0) {
     p.dashTicks--;
     if (p.dashTicks === 0) {
       p.vx = idiv(p.vx * cfg.dashEndSpeedPct, 100);
       p.vy = idiv(p.vy * cfg.dashEndSpeedPct, 100);
-    } else if (dirX !== 0 || dirY !== 0) {
-      const speed = dirX !== 0 && dirY !== 0 ? diag(cfg.dashSpeed) : cfg.dashSpeed;
-      p.vx = approach(p.vx, dirX * speed, cfg.dashAccel);
-      p.vy = approach(p.vy, dirY * speed, cfg.dashAccel);
+    } else if (dirX !== 0 || dashY !== 0) {
+      steerDash(cfg, p, dirX, dashY, grounded);
     }
   } else if (pressed & Button.Dash && p.dashCooldown === 0 && p.mana >= cfg.dashManaCost) {
-    const dx = dirX === 0 && dirY === 0 ? p.facing : dirX;
-    const speed = dx !== 0 && dirY !== 0 ? diag(cfg.dashSpeed) : cfg.dashSpeed;
+    const dx = dirX === 0 && dashY === 0 ? p.facing : dirX;
+    const speed = dx !== 0 && dashY !== 0 ? idiv(cfg.dashSpeed * DIAG, ONE) : cfg.dashSpeed;
     p.vx = dx * speed;
-    p.vy = dirY * speed;
+    p.vy = dashY * speed;
     p.dashTicks = cfg.dashTicks;
     p.dashCooldown = cfg.dashCooldownTicks;
     spendMana(cfg, p, cfg.dashManaCost);
@@ -260,9 +292,12 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
 
   if (!dashing) {
     const target = dirX * cfg.maxRunSpeed;
+    // Faster than running (dash, knockback) and holding that way: coast down
+    // to run speed, never braking harder than letting go would.
+    const coasting = dirX === 0 || p.vx * dirX > cfg.maxRunSpeed;
     const accel = grounded
-      ? (dirX !== 0 ? cfg.groundAccel : cfg.groundDecel)
-      : (dirX !== 0 ? cfg.airAccel : cfg.airDecel);
+      ? (coasting ? cfg.groundDecel : cfg.groundAccel)
+      : (coasting ? cfg.airDecel : cfg.airAccel);
     p.vx = approach(p.vx, target, accel);
 
     if (p.jumpBuffer > 0) {
@@ -297,7 +332,10 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
     } else {
       // Variable jump height: releasing Jump cuts a jump's rise short, but not a launch from knockback.
       const g = p.jumped && p.vy < 0 && !(b & Button.Jump) ? cfg.gravity * cfg.jumpReleaseGravityMul : cfg.gravity;
-      p.vy = Math.min(p.vy + g, cfg.maxFallSpeed);
+      // Already faster than the fall limit (downward dash): ease back to it.
+      p.vy = p.vy > cfg.maxFallSpeed
+        ? approach(p.vy, cfg.maxFallSpeed, cfg.airDecel)
+        : Math.min(p.vy + g, cfg.maxFallSpeed);
     }
   }
 
