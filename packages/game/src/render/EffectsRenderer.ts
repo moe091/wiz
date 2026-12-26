@@ -2,7 +2,16 @@ import Phaser from 'phaser';
 import type { SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import { toPx } from './draw.js';
-import { spellLook, type SpellLook } from './spellLooks.js';
+import type { Fire } from './Fire.js';
+import { spellLook } from './spellLooks.js';
+import { blastTexture, glowTexture } from './textures.js';
+
+/** Players are drawn at 10. */
+const DEPTH = { blaze: 8, flash: 13 };
+/** An explosion reaches full size, then burns out. */
+const BLAST_MS = { flash: 110, grow: 170, wave: 310, linger: 620 };
+/** Drawn size relative to the splash radius. The outermost part, left out, does next to no damage. */
+const BLAST_SCALE = 0.82;
 
 /**
  * Short-lived visuals driven by sim events: explosions, damage numbers,
@@ -10,13 +19,13 @@ import { spellLook, type SpellLook } from './spellLooks.js';
  * plays an effect twice.
  */
 export class EffectsRenderer {
-  constructor(private readonly scene: Phaser.Scene) {}
+  constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {}
 
   update(view: RenderView, events: readonly SimEvent[]): void {
     for (const e of events) {
       switch (e.type) {
         case 'explode':
-          this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), spellLook(e.other));
+          this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), e.other);
           break;
         case 'hit':
           this.floatText(toPx(e.x), toPx(e.y) - 24, `-${e.value}`, '#ff8a65', 14);
@@ -36,13 +45,32 @@ export class EffectsRenderer {
     }
   }
 
-  private explosion(x: number, y: number, radius: number, { core: coreColor, glow }: SpellLook): void {
-    const ring = this.scene.add.circle(x, y, Math.max(6, radius * 0.25), glow, 0.55).setDepth(13);
-    this.scene.tweens.add({
-      targets: ring, radius: Math.max(10, radius), alpha: 0, duration: 260, ease: 'Quad.easeOut', onComplete: () => ring.destroy(),
-    });
-    const core = this.scene.add.circle(x, y, 9, coreColor, 1).setDepth(14);
-    this.scene.tweens.add({ targets: core, scale: 2.2, alpha: 0, duration: 180, onComplete: () => core.destroy() });
+  /** Fills most of the area the splash reaches (radius in px), quickly, then burns out slowly enough to be read. */
+  private explosion(x: number, y: number, radius: number, spell: number): void {
+    const { core, glow, fire } = spellLook(spell), r = Math.max(12, radius * BLAST_SCALE);
+    /** One additive layer: grows from `from` to `to` px across, then fades. */
+    const layer = (key: string, color: number, from: number, to: number, alpha: number, fadeMs: number, depth = DEPTH.blaze): void => {
+      const image = this.scene.add.image(x, y, key).setTint(color).setBlendMode(Phaser.BlendModes.ADD)
+        .setDisplaySize(from, from).setAlpha(alpha).setDepth(depth).setAngle(Math.random() * 360);
+      const scale = to / image.width;
+      this.scene.tweens.add({ targets: image, scaleX: scale, scaleY: scale, duration: BLAST_MS.grow, ease: 'Cubic.easeOut' });
+      this.scene.tweens.add({ targets: image, angle: `+=${Phaser.Math.Between(-40, 40)}`, duration: fadeMs });
+      this.scene.tweens.add({ targets: image, alpha: 0, duration: fadeMs, ease: 'Sine.easeIn', onComplete: () => image.destroy() });
+    };
+    const flames = blastTexture(this.scene), soft = glowTexture(this.scene);
+    // Behind the players: a blast must never hide who is standing in it.
+    layer(flames, fire[3] ?? glow, r * 0.6, r * 2, 1, BLAST_MS.linger);
+    layer(flames, glow, r * 0.5, r * 1.75, 0.7, BLAST_MS.linger * 0.75);
+    layer(flames, core, r * 0.4, r * 1.1, 0.6, BLAST_MS.linger * 0.5);
+    layer(soft, glow, r, r * 3, 0.8, BLAST_MS.linger * 0.8); // light on the surroundings
+    layer(soft, 0xffffff, r * 0.6, r * 1.2, 0.9, BLAST_MS.flash, DEPTH.flash);
+
+    // A shock wave marks the blast's edge as it opens up.
+    const wave = this.scene.add.circle(x, y, r * 0.3).setStrokeStyle(2.5, core, 0.7).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.blaze);
+    this.scene.tweens.add({ targets: wave, radius: r, duration: BLAST_MS.grow, ease: 'Cubic.easeOut' });
+    this.scene.tweens.add({ targets: wave, alpha: 0, duration: BLAST_MS.wave, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
+
+    this.fire.burst(spell, x, y, r, 30, 100);
   }
 
   private burst(x: number, y: number): void {

@@ -7,7 +7,8 @@ import type { DecoPalette } from '../../deco/palette.js';
 import { mapBounds, solidPolygon, toPx } from '../../draw.js';
 import { spellLook } from '../../spellLooks.js';
 import type { LightLook } from './look.js';
-import { glowTexture, hex, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
+import { glowTexture } from '../../textures.js';
+import { hex, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
 
 /** World px per texel of the light map. Coarse on purpose: smoothing it makes shadow edges soft. */
 const TEXEL = 8;
@@ -25,7 +26,7 @@ const PIT = { radius: 500, strength: 0.8 };
 /** Above the terrain and its trimmings, below players, spells and effects: those must never be hard to see. */
 const DEPTH = { shade: 4, tint: 5, dynamic: 6 };
 /** How long a spell's light lingers where it ended. */
-const SPELL_FADE_MS = 260;
+const SPELL_FADE_MS = 340;
 const PLAYER = { size: 300, alpha: 0.16 };
 
 interface SpellLight {

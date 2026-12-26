@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import type { RenderView } from '../../../core/RenderView.js';
 import { findPits, type Pit } from '../../deco/edges.js';
 import { solidPolygon } from '../../draw.js';
-import { glowTexture, hex, texture, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
+import { glowTexture, texture } from '../../textures.js';
+import { hex, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
 
 /** How far above the rim the light reaches, and how far it spreads sideways up there (px). */
 const RISE = 420, SPREAD = 130;

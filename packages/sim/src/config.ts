@@ -92,16 +92,16 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   width: px(20),
   height: px(36),
 
-  maxRunSpeed: pxPerSec(300),
-  groundAccel: pxPerSec2(3000),
-  groundDecel: pxPerSec2(3600),
-  airAccel: pxPerSec2(1800),
-  airDecel: pxPerSec2(900),
+  maxRunSpeed: pxPerSec(248),
+  groundAccel: pxPerSec2(2475),
+  groundDecel: pxPerSec2(2970),
+  airAccel: pxPerSec2(1485),
+  airDecel: pxPerSec2(743),
 
-  // 20% less gravity than the first pass; jump speed scaled by sqrt(0.8) keeps the jump height.
-  gravity: pxPerSec2(1920),
-  maxFallSpeed: pxPerSec(800),
-  jumpSpeed: pxPerSec(626),
+  // Tuned together: slowing jumps by a factor and gravity by its square keeps their height and length.
+  gravity: pxPerSec2(1307),
+  maxFallSpeed: pxPerSec(660),
+  jumpSpeed: pxPerSec(517),
   jumpReleaseGravityMul: 2,
   coyoteTicks: 6,
   jumpBufferTicks: 6,
@@ -115,18 +115,18 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   manaRegenDelayTicks: seconds(0.75),
 
   levitateDrainPerTick: 60,
-  levitateTargetVy: pxPerSec(-240),
-  levitateAccel: pxPerSec2(2400),
+  levitateTargetVy: pxPerSec(-198),
+  levitateAccel: pxPerSec2(1980),
   jumpHoldLevitates: 1,
 
-  dashSpeed: pxPerSec(910),
+  dashSpeed: pxPerSec(683),
   dashTurn: 60, // about 5° per tick: a right angle takes over half the dash (0.3 s)
   // Reverses a full-speed dash in about 7 ticks on the ground, a third of a second in the air.
-  dashAccel: pxPerSec2(16800),
-  dashAirAccel: pxPerSec2(5500),
+  dashAccel: pxPerSec2(12600),
+  dashAirAccel: pxPerSec2(4125),
   dashTicks: seconds(0.5),
   dashCooldownTicks: seconds(1),
-  dashManaCost: 2500,
+  dashManaCost: 0,
   dashEndSpeedPct: 100,
 
   maxHp: 100,
@@ -160,6 +160,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     for (const k of SPELL_KEYS) assertInt(`spells[${i}].${k}`, s[k]);
     if (!isSpellKind(s.kind)) throw new RangeError(`spells[${i}] has unknown kind ${s.kind}`);
     if (s.size <= 0 || s.size > player.height) throw new RangeError(`spells[${i}].size must be 1..player height`);
+    if (s.terrainSize <= 0 || s.terrainSize > player.height) throw new RangeError(`spells[${i}].terrainSize must be 1..player height`);
     if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`spells[${i}] has invalid radius or lifetime`);
     if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
       throw new RangeError(`spells[${i}] needs 1 <= minSpeedPct <= maxSpeedPct`);
@@ -188,7 +189,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 10;
+export const CONFIG_VERSION = 11;
 
 /** Layout: version, player keys, loadout (one per slot), spell count, spells (SPELL_KEYS each). */
 export function writeConfig(cfg: SimConfig): Int32Array {

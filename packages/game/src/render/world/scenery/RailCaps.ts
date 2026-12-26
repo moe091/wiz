@@ -2,7 +2,8 @@ import type Phaser from 'phaser';
 import type { RenderView } from '../../../core/RenderView.js';
 import { goldGradient } from '../../deco/materials.js';
 import { toPx } from '../../draw.js';
-import { texture, type Scenery, type SceneryContext } from './Scenery.js';
+import { texture } from '../../textures.js';
+import type { Scenery, SceneryContext } from './Scenery.js';
 
 const RES = 4, WIDTH = 12;
 

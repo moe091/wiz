@@ -5,6 +5,7 @@ import type { Session } from '../core/Session.js';
 import { CameraController } from './CameraController.js';
 import { mapBounds, toPx } from './draw.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
+import { Fire } from './Fire.js';
 import type { CharacterDef } from './anim/characters.js';
 import { loadCharacter } from './players/SpriteBodies.js';
 import type { LevelLook } from './world/scenery/look.js';
@@ -56,10 +57,11 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     const map = this.loop.session.map, { level, graphics, character } = this.opts;
-    this.world = new WorldRenderer(this, map, level, graphics, character);
+    const fire = new Fire(this);
+    this.world = new WorldRenderer(this, map, level, graphics, character, fire);
     if (this.look) this.world.setLook(this.look);
     this.camera = new CameraController(this.cameras.main, mapBounds(map));
-    this.effects = new EffectsRenderer(this);
+    this.effects = new EffectsRenderer(this, fire);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.camera.zoomBy(dy > 0 ? 0.9 : 1.1));
     for (const l of this.layers) l.create(this);
     // Removing the scene (a new round, or the end of the game) only emits DESTROY.

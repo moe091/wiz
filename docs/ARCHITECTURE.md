@@ -97,6 +97,8 @@ Rules:
 - *After a freeze* (over 150 ms without a frame): the backlog of snapshots is skipped, prediction restarts from the newest one, and timings measured across the freeze are thrown away.
 - *Inputs late 5 snapshots in a row* (the connection got slower): skip ahead by the shortfall at once. Easing the clock there would take a second or more of corrections.
 
+- *Explosions* are predicted, but on players that rests on a guess of where they are, redone with every snapshot. Each is identified by caster and spawn tick and shown once; if the projectile turns out to have flown on, or ended without us predicting it, the snapshots settle it (`isNewBlast`, `showMissedBlasts` in `OnlineSession`). Any new effect tied to hitting a player needs the same treatment.
+
 **Loading.** Building a level's art freezes the page for ~375 ms, so never do it during play. The scene is kept while the map stays the same; `roundEnd` names the next map, and a different one is built behind the end screen (`Stage.prepare`).
 
 **Remote players: interpolated**, 3 ticks behind the newest snapshot. Never extrapolated: direction changes are too sharp here. Players pass through each other, so remote players can't cause mispredictions of our movement. Keep it that way.

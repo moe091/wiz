@@ -276,7 +276,7 @@ describe('levitation and mana', () => {
   });
 
   it('regenerates after the delay', () => {
-    const sim = makeSim(flatMap());
+    const sim = makeSim(flatMap(), { config: { player: { dashManaCost: 2500 } } });
     sim.addPlayer(0);
     hold(sim, 0, Dash, 1);
     const after = sim.getPlayer(0)!.mana;
@@ -297,6 +297,16 @@ describe('dash', () => {
     const p = sim.getPlayer(0)!;
     expect(p.x - x0).toBe(C.dashSpeed * C.dashTicks);
     expect(p.mana).toBe(C.maxMana - C.dashManaCost);
+  });
+
+  it('does not hold up mana regeneration when it is free', () => {
+    const sim = makeSim(flatMap(), { config: { player: { dashManaCost: 0 } } });
+    sim.addPlayer(0);
+    sim.step();
+    (sim.getPlayer(0)! as { mana: number }).mana = 0;
+    hold(sim, 0, Right | Dash, 5);
+    expect(sim.getPlayer(0)!.dashTicks).toBeGreaterThan(0);
+    expect(sim.getPlayer(0)!.mana).toBe(5 * C.manaRegenPerTick);
   });
 
   it('respects cooldown and needs a fresh press', () => {

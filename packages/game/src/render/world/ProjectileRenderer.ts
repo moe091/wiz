@@ -1,26 +1,67 @@
 import Phaser from 'phaser';
 import type { RenderView } from '../../core/RenderView.js';
+import type { Fire } from '../Fire.js';
 import { spellLook } from '../spellLooks.js';
+import { glowTexture } from '../textures.js';
 
-/** Spell projectiles. Drawn as flickering circles in the spell's colours until they get art. */
+/** A projectile that moved further than this (px) in one frame was corrected or replaced: no trail across the gap. */
+const MAX_STEP = 250;
+
+interface Ball {
+  readonly spell: number;
+  readonly halo: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  /** Distance flown so far, in px. */
+  flown: number;
+  seen: boolean;
+}
+
+/** Spell projectiles: a white-hot ball in a glow of the spell's colours, trailing fire. */
 export class ProjectileRenderer {
   private readonly g: Phaser.GameObjects.Graphics;
+  private readonly balls = new Map<string, Ball>();
 
-  constructor(scene: Phaser.Scene) {
+  constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {
     this.g = scene.add.graphics().setDepth(12);
   }
 
   update(view: RenderView, timeMs: number): void {
     const g = this.g.clear();
+    for (const b of this.balls.values()) b.seen = false;
     for (const q of view.projectiles) {
-      const r = q.size / 2, { core, glow } = spellLook(q.state.spell);
-      const flicker = 1 + 0.12 * Math.sin(timeMs / 40 + q.state.spawnTick);
-      g.fillStyle(glow, 0.35);
-      g.fillCircle(q.x, q.y, r * 1.6 * flicker);
-      g.fillStyle(glow, 0.9);
-      g.fillCircle(q.x, q.y, r);
-      g.fillStyle(core, 1);
-      g.fillCircle(q.x - q.state.vx / 512, q.y - q.state.vy / 512, r * 0.55);
+      const { core, glow, radius: r } = spellLook(q.state.spell);
+      const flicker = 1 + 0.08 * Math.sin(timeMs / 40 + q.state.spawnTick) + 0.05 * Math.sin(timeMs / 17);
+      const ball = this.track(q.key, q.state.spell, q.x, q.y);
+      ball.halo.setPosition(q.x, q.y).setDisplaySize(r * 7 * flicker, r * 7 * flicker);
+
+      // Hottest at the front.
+      const speed = Math.hypot(q.state.vx, q.state.vy) || 1, fx = q.state.vx / speed, fy = q.state.vy / speed;
+      g.fillStyle(glow, 1).fillCircle(q.x, q.y, r);
+      g.fillStyle(core, 1).fillCircle(q.x + fx * r * 0.12, q.y + fy * r * 0.12, r * 0.78);
+      g.fillStyle(0xfffbe8, 1).fillCircle(q.x + fx * r * 0.25, q.y + fy * r * 0.25, r * 0.5 * flicker);
     }
+    for (const [key, b] of this.balls) {
+      if (b.seen) continue;
+      this.fire.burst(b.spell, b.x, b.y, 45, 5, 14); // also when it just runs out, without an explosion
+      b.halo.destroy();
+      this.balls.delete(key);
+    }
+  }
+
+  private track(key: string, spell: number, x: number, y: number): Ball {
+    let b = this.balls.get(key);
+    if (!b) {
+      const halo = this.scene.add.image(x, y, glowTexture(this.scene)).setTint(spellLook(spell).glow)
+        .setBlendMode(Phaser.BlendModes.ADD).setDepth(12);
+      this.balls.set(key, (b = { spell, halo, x, y, flown: 0, seen: true }));
+    }
+    const step = Math.hypot(x - b.x, y - b.y);
+    if (step > 0 && step < MAX_STEP) this.fire.trail(spell, b.x, b.y, x, y, b.flown);
+    b.flown += step;
+    b.x = x;
+    b.y = y;
+    b.seen = true;
+    return b;
   }
 }

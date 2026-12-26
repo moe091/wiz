@@ -42,8 +42,10 @@ export interface SpellDef {
   readonly maxSpeedPct: number;
   /** Units/tick per tick, downward. */
   readonly gravity: number;
-  /** Side of the square hitbox, in units. */
+  /** Side of the square that hits players, in units. */
   readonly size: number;
+  /** Side of the square that hits terrain. Narrower than a player, or shots would hit the wall their caster is touching. */
+  readonly terrainSize: number;
   readonly lifetimeTicks: number;
   readonly directDamage: number;
   /** Velocity (units/tick) added to a directly hit player, along the projectile's travel. */
@@ -61,7 +63,7 @@ export interface SpellDef {
 export const SPELL_KEYS = [
   'kind', 'manaCost', 'cooldownTicks', 'castTicks', 'speed', 'gravity', 'size', 'lifetimeTicks',
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
-  'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct',
+  'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct', 'terrainSize',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
@@ -78,14 +80,15 @@ export const FIREBALL: SpellDef = {
   minSpeedPct: 80,
   maxSpeedPct: 180,
   gravity: pxPerSec2(240),
-  size: px(16),
+  size: px(24), // a little bigger than it looks (render/spellLooks.ts), so near misses hit
+  terrainSize: px(16),
   lifetimeTicks: seconds(3),
   directDamage: 25,
-  directKnockback: pxPerSec(250),
+  directKnockback: pxPerSec(207),
   onTerrain: TerrainHit.Explode,
-  splashRadius: px(72),
+  splashRadius: px(144),
   splashDamage: 15,
-  splashKnockback: pxPerSec(700),
+  splashKnockback: pxPerSec(578),
 };
 
 /**

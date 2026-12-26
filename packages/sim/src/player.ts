@@ -203,6 +203,7 @@ export function placePlayer(_ctx: StepContext, p: PlayerState, x: number, y: num
 }
 
 export function spendMana(cfg: PlayerConfig, p: PlayerState, amount: number): void {
+  if (amount <= 0) return; // free: doesn't hold up regeneration either
   p.mana -= amount;
   p.manaDelay = cfg.manaRegenDelayTicks;
 }

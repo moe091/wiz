@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, type InputFrame, type SimEvent,
+  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, type InputFrame, type SimEvent,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { getMap, level1 } from '@wiz/maps';
@@ -219,6 +219,45 @@ describe('OnlineSession over a simulated network', () => {
     expect(a!.session.stats.mispredictions).toBeLessThan(a!.session.stats.snapshots * 0.05);
   });
 
+  it('shows every explosion once, on players too, for the caster and for others', () => {
+    // Everyone strafes and shoots sideways, so shots hit moving players whose position clients can only guess.
+    const strafe = (phase: number): (() => InputFrame) => {
+      let t = phase;
+      return () => {
+        t++;
+        const right = t % 50 < 25;
+        return { buttons: (right ? Button.Right : Button.Left) | Button.Cast1, aim: t % 100 < 50 ? 0 : AIM_STEPS / 2, viewDelay: 0 };
+      };
+    };
+    const w = world({ latencyMs: 50, jitterMs: 10, loss: 0.03 }, 3, 11, [strafe(0), strafe(17), strafe(31)]);
+    const { sim, scoreboard } = w.match.round, real: SimEvent[] = [];
+    const apply = scoreboard.apply.bind(scoreboard);
+    scoreboard.apply = (events) => {
+      real.push(...events);
+      apply(events);
+    };
+    w.run(1500);
+    const from = sim.tick;
+    for (let i = 0; i < 12; i++) {
+      // Back together: knockback drives them apart.
+      sim.state.players.forEach((p, k) => Object.assign(p, { x: (400 + k * 90) * SUBPX, y: 1200 * SUBPX, vx: 0, vy: 0 }));
+      w.run(1000);
+    }
+    const to = sim.tick - 60;
+    w.run(1500);
+    const id = (e: SimEvent): string => `${e.player}:${e.value}`;
+    expect(real.filter((e) => e.type === 'hit' && e.value === FIREBALL.directDamage).length).toBeGreaterThan(10);
+    const truth = new Set(real.filter((e) => e.type === 'explode' && e.value > from && e.value < to).map(id));
+    expect(truth.size).toBeGreaterThan(30);
+    for (const c of w.clients) {
+      const shown = c.events.filter((e) => e.type === 'explode' && e.value > from && e.value < to).map(id);
+      const missing = [...truth].filter((k) => !shown.includes(k));
+      const repeats = shown.length - new Set(shown).size;
+      expect(missing.length).toBeLessThanOrEqual(truth.size * 0.02);
+      expect(repeats).toBeLessThanOrEqual(truth.size * 0.1);
+    }
+  });
+
   it('plays over a real link with simulated lag added on top (?server=…&rtt=…)', () => {
     const net = new LoopbackNetwork(); // the "real" link: instant, like a LAN
     const { server, lobby: match } = openServer();
@@ -303,7 +342,13 @@ describe('rounds online', () => {
     let n = 0;
     const shooter = (): InputFrame => ({ buttons: Button.Cast1, aim: (n++ >> 5) % 2 ? AIM_STEPS / 2 : 0, viewDelay: 0 });
     const w = world({ latencyMs: 40, jitterMs: 0, loss: 0 }, 2, 3, [shooter, () => NEUTRAL_INPUT]);
-    w.run(15_000);
+    w.run(1000);
+    for (let i = 0; i < 14; i++) {
+      // Back into the line of fire: every hit throws the target away from it.
+      const [a, b] = w.match.round.sim.state.players;
+      Object.assign(b!, { x: a!.x + 60 * SUBPX, y: a!.y, vx: 0, vy: 0 });
+      w.run(1000);
+    }
     const { lobby, session } = w.clients[1]!;
     expect([...session.view(1).names.values()]).toEqual(['c0', 'c1']);
     const [first, second] = lobby.standings;

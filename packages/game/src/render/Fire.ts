@@ -1,0 +1,90 @@
+import Phaser from 'phaser';
+import { spellLook } from './spellLooks.js';
+import { glowTexture, sparkTexture } from './textures.js';
+
+type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
+
+/** Over the players (10), under the projectiles themselves (12). */
+const DEPTH = 11;
+/** One per this many px of path, so a trail is equally dense at any speed and frame rate. */
+const SPACING = { flame: 5, ember: 4 };
+/** Per spell and kind. Far more than a normal fight needs; stops a pile-up from costing frames. */
+const MAX_ALIVE = 1500;
+
+/** Shortest and longest life of a particle, in ms. */
+interface Life {
+  readonly trail: readonly [number, number];
+  readonly burst: readonly [number, number];
+}
+
+interface Emitters {
+  readonly flames: Emitter;
+  readonly embers: Emitter;
+}
+
+/**
+ * Burning particles in a spell's colours: soft flames that die quickly and
+ * pinpoint embers that drift and cool down. Purely visual, so random.
+ */
+export class Fire {
+  private readonly bySpell = new Map<number, Emitters>();
+  /** Radius that the particles being emitted fly out to, or 0 when they are left behind in a trail. */
+  private reach = 0;
+
+  constructor(private readonly scene: Phaser.Scene) {}
+
+  /**
+   * Leaves fire along a stretch of a projectile's path.
+   * @param from how far the projectile had come (px) at x0, y0
+   */
+  trail(spell: number, x0: number, y0: number, x1: number, y1: number, from: number): void {
+    const { flames, embers } = this.emitters(spell);
+    const length = Math.hypot(x1 - x0, y1 - y0);
+    this.reach = 0;
+    for (const [emitter, gap, spread] of [[flames, SPACING.flame, 3], [embers, SPACING.ember, 8]] as const) {
+      for (let d = gap - (from % gap); d <= length; d += gap) {
+        const t = d / length;
+        emitter.emitParticleAt(x0 + (x1 - x0) * t + jitter(spread), y0 + (y1 - y0) * t + jitter(spread), 1);
+      }
+    }
+  }
+
+  /** Fire flying out to at most `radius` px. */
+  burst(spell: number, x: number, y: number, radius: number, flameCount: number, emberCount: number): void {
+    const { flames, embers } = this.emitters(spell);
+    this.reach = radius;
+    flames.emitParticleAt(x, y, flameCount);
+    embers.emitParticleAt(x, y, emberCount);
+  }
+
+  private emitters(spell: number): Emitters {
+    let e = this.bySpell.get(spell);
+    if (!e) this.bySpell.set(spell, (e = this.create(spell)));
+    return e;
+  }
+
+  private create(spell: number): Emitters {
+    const colors = [...spellLook(spell).fire];
+    const make = (texture: string, maxSize: number, life: Life, drift: number, rise: number): Emitter => {
+      const px = this.scene.textures.getFrame(texture).width;
+      return this.scene.add.particles(0, 0, texture, {
+        emitting: false,
+        maxAliveParticles: MAX_ALIVE,
+        blendMode: Phaser.BlendModes.ADD,
+        color: colors,
+        lifespan: () => Phaser.Math.Between(...(this.reach ? life.burst : life.trail)),
+        speed: (p?: Phaser.GameObjects.Particles.Particle) =>
+          this.reach ? (this.reach * Phaser.Math.FloatBetween(0.25, 1)) / (p!.life / 1000) : Math.random() * drift,
+        scale: { start: maxSize / px, end: 0, random: true },
+        alpha: { start: 1, end: 0, ease: 'Quad.easeIn' },
+        gravityY: rise,
+      }).setDepth(DEPTH);
+    };
+    return {
+      flames: make(glowTexture(this.scene), 46, { trail: [160, 320], burst: [230, 480] }, 20, -60),
+      embers: make(sparkTexture(this.scene), 12, { trail: [450, 1200], burst: [350, 800] }, 45, -35),
+    };
+  }
+}
+
+const jitter = (by: number): number => (Math.random() * 2 - 1) * by;

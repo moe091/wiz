@@ -3,7 +3,8 @@ import type { RenderView } from '../../../core/RenderView.js';
 import type { Ctx } from '../../deco/materials.js';
 import type { DecoPalette } from '../../deco/palette.js';
 import { mapBounds, toPx } from '../../draw.js';
-import { parallax, texture, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
+import { texture } from '../../textures.js';
+import { parallax, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
 
 /** One bay of the hall, in world px; painted at half size, which also softens it. */
 const BAY = { w: 1200, h: 2000, spring: 900, pillar: 80 };

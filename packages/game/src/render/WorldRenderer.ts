@@ -3,6 +3,7 @@ import type { MapEntry } from '@wiz/maps';
 import type { CompiledMap } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import type { CharacterDef } from './anim/characters.js';
+import type { Fire } from './Fire.js';
 import { DebugBodies } from './players/DebugBodies.js';
 import { Nameplates } from './players/Nameplates.js';
 import type { PlayerBodies } from './players/PlayerBodies.js';
@@ -33,7 +34,7 @@ export class WorldRenderer {
   private time = 0;
 
   /** @param map the level's collision shapes, compiled from `level.def` */
-  constructor(scene: Phaser.Scene, map: CompiledMap, level: MapEntry, mode: GraphicsMode, character: CharacterDef) {
+  constructor(scene: Phaser.Scene, map: CompiledMap, level: MapEntry, mode: GraphicsMode, character: CharacterDef, fire: Fire) {
     if (mode === 'sprites') {
       const theme = THEMES[level.theme];
       scene.cameras.main.setBackgroundColor(theme.background);
@@ -46,7 +47,7 @@ export class WorldRenderer {
     const anims = mode === 'sprites' ? createCharacterAnims(scene, character) : null;
     this.bodies = anims ? new SpriteBodies(scene, character, anims) : new DebugBodies(scene);
     this.mode = anims ? 'sprites' : 'debug';
-    this.projectiles = new ProjectileRenderer(scene);
+    this.projectiles = new ProjectileRenderer(scene, fire);
     this.nameplates = new Nameplates(scene);
   }
 

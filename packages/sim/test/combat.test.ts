@@ -172,6 +172,27 @@ describe('projectiles', () => {
     expect(sim.getPlayer(1)!.hp).toBeLessThan(C.maxHp);
   });
 
+  it('explode on a direct hit: splash hurts others nearby, but not the player hit or the caster', () => {
+    const sim = makeSim(flatMap([], [standing(200), standing(350), standing(420)]));
+    for (const id of [0, 1, 2]) sim.addPlayer(id);
+    run(sim, 2);
+    let events: SimEvent[] = [];
+    for (let i = 0; i < 30 && !events.some((e) => e.type === 'explode'); i++) events = run(sim, 1, { 0: i === 0 ? cast(RIGHT) : idle });
+    const q = events.find((e) => e.type === 'explode')!;
+    const victim = sim.getPlayer(1)!, other = sim.getPlayer(2)!;
+    const hits = events.filter((e) => e.type === 'hit');
+    expect(hits.filter((e) => e.player === 1).map((e) => e.value)).toEqual([FIREBALL.directDamage]);
+    expect(hits.filter((e) => e.player === 2)).toHaveLength(1);
+    expect(C.maxHp - other.hp).toBeGreaterThan(0);
+    expect(C.maxHp - other.hp).toBeLessThan(FIREBALL.splashDamage);
+    expect(sim.getPlayer(0)!.hp).toBe(C.maxHp);
+    // Goes off at the victim's near side, pushing both away: the one hit harder.
+    expect(q.x).toBeLessThan(px(350));
+    expect(other.vx).toBeGreaterThan(0);
+    expect(victim.vx).toBeGreaterThan(other.vx);
+    expect(victim.vx).toBeGreaterThan(FIREBALL.directKnockback);
+  });
+
   it('explode on terrain with splash falling off linearly, never hurting the caster', () => {
     const sim = duel(400);
     const R = FIREBALL.splashRadius;
@@ -183,7 +204,7 @@ describe('projectiles', () => {
       const hit = run(s, 2).find((e) => e.type === 'hit' && e.player === 1);
       return hit?.value ?? 0;
     };
-    const near = px(10); // any closer and the fireball's own box would touch the target (a direct hit)
+    const near = px(14); // any closer and the fireball's own box would touch the target (a direct hit)
     expect(damageAt(near)).toBe(idiv(FIREBALL.splashDamage * (R - near), R));
     expect(damageAt(R >> 1)).toBe(idiv(FIREBALL.splashDamage * (R - (R >> 1)), R));
     expect(damageAt(R + px(1))).toBe(0);
@@ -211,6 +232,17 @@ describe('projectiles', () => {
     expect(sim.getPlayer(0)!.hp).toBe(C.maxHp);
   });
 
+  it('can be fired along a wall the caster is touching', () => {
+    const wall = [px(300), px(0), px(320), px(0), px(320), FLOOR_Y, px(300), FLOOR_Y];
+    const sim = makeSim(flatMap([{ verts: wall }], [standing(270)]));
+    sim.addPlayer(0);
+    run(sim, 30, { 0: { ...idle, buttons: Button.Right } });
+    expect(sim.getPlayer(0)!.x + PLAYER_W).toBeGreaterThan(px(299)); // pressed against it
+    const events = run(sim, 10, { 0: cast((AIM_STEPS * 3) / 4) });
+    expect(events.some((e) => e.type === 'cast')).toBe(true);
+    expect(events.some((e) => e.type === 'explode')).toBe(false);
+  });
+
   it('pass through one-way platforms and expire after their lifetime', () => {
     const sim = makeSim(flatMap([], [standing(100)]), { config: { spells: [{ ...FIREBALL, gravity: 0 }] } });
     sim.addPlayer(0);
@@ -224,7 +256,8 @@ describe('projectiles', () => {
 describe('death and respawn', () => {
   it('dies at 0 hp, credits the killer, respawns protected after respawnTicks', () => {
     const sim = duel(150);
-    const events = run(sim, 600, { 0: cast(RIGHT) });
+    (sim.getPlayer(1)! as { hp: number }).hp = FIREBALL.directDamage;
+    const events = run(sim, 300, { 0: cast(RIGHT) });
     const death = events.find((e) => e.type === 'death');
     expect(death).toMatchObject({ player: 1, other: 0 });
     expect(sim.getPlayer(0)!.kills).toBeGreaterThanOrEqual(1);
@@ -264,14 +297,14 @@ describe('lag compensation', () => {
     // The next step produces tick + 1 and rewinds from there.
     const i = (((sim.tick + 1 - back) % t.hx.length) + t.hx.length) % t.hx.length;
     const pastX = t.hx[i]!;
-    expect(t.x - pastX).toBeGreaterThan(px(20)); // really moved since then
+    expect(t.x - pastX).toBeGreaterThan(px(22)); // out of the fireball's reach by now
     inject(sim, { owner: 0, x: pastX + (PLAYER_W >> 1), y: t.y + (PLAYER_H >> 1), vx: 0, vy: 0, rewind });
     return run(sim, 1).some((e) => e.type === 'hit' && e.player === 1);
   }
 
   it('hits where the target was `rewind` ticks ago, and only there', () => {
-    expect(shotAtPast(6, 6)).toBe(true);
-    expect(shotAtPast(6, 0)).toBe(false);
+    expect(shotAtPast(8, 8)).toBe(true);
+    expect(shotAtPast(8, 0)).toBe(false);
   });
 
   it('rewinds rewindPct of the caster\'s view delay, capped', () => {

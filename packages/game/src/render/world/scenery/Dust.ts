@@ -3,7 +3,8 @@ import type { RenderView } from '../../../core/RenderView.js';
 import { occluder, type Occluder } from '../../deco/light.js';
 import { mapBounds, solidPolygon } from '../../draw.js';
 import { DUST_COLORS, type DustColor } from './look.js';
-import { glowTexture, type Scenery, type SceneryContext, type Visible } from './Scenery.js';
+import { glowTexture } from '../../textures.js';
+import type { Scenery, SceneryContext, Visible } from './Scenery.js';
 
 const COUNT = 100;
 /** Specks live in a box this big around the camera and wrap from one side to the other. */

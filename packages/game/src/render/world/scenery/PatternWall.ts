@@ -3,7 +3,8 @@ import type { DecoPalette } from '../../deco/palette.js';
 import { goldRing, leatherTile } from '../../deco/materials.js';
 import { RELIEF_SIZE, reliefTile } from '../../deco/relief.js';
 import { mapBounds } from '../../draw.js';
-import { texture, type SceneryContext, type Switchable } from './Scenery.js';
+import { texture } from '../../textures.js';
+import type { SceneryContext, Switchable } from './Scenery.js';
 
 const MARGIN = 6000;
 const FAR = { plain: 'scenery-wall-far', purple: 'scenery-wall-far-purple' };

@@ -93,40 +93,48 @@ export function updateProjectiles(ctx: StepContext): void {
   list.length = kept;
 }
 
+/** Steps a move is divided into when looking for the point of contact. */
 const SEGMENT = 256;
+
+const along = (from: number, to: number, t: number): number => from + idiv((to - from) * t, SEGMENT);
+
+/** The last step (0..SEGMENT-1) of a move before `blocked`. The end of the move is known to be blocked. */
+function firstContact(x0: number, y0: number, x1: number, y1: number, blocked: (x: number, y: number) => boolean): number {
+  let lo = 0, hi = SEGMENT;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >>> 1;
+    if (blocked(along(x0, x1, mid), along(y0, y1, mid))) hi = mid;
+    else lo = mid;
+  }
+  return lo;
+}
 
 function stepProjectile(ctx: StepContext, q: ProjectileState): boolean {
   const def = ctx.spells[q.spell];
   if (!def || ++q.age > def.lifetimeTicks) return false;
   q.vy += def.gravity;
-  const half = def.size >> 1;
-  // Sub-steps shorter than the hitbox, so nothing thin is skipped.
-  const maxStep = Math.max(1, def.size - 1);
+  const half = def.size >> 1, terrainHalf = def.terrainSize >> 1;
+  // Sub-steps shorter than either hitbox, so nothing thin is skipped.
+  const maxStep = Math.max(1, Math.min(def.size, def.terrainSize) - 1);
   const dist = Math.max(Math.abs(q.vx), Math.abs(q.vy));
   const n = Math.max(1, idiv(dist + maxStep - 1, maxStep));
   const sx = q.x, sy = q.y;
   let fx = sx, fy = sy; // last free position
   for (let k = 1; k <= n; k++) {
     const nx = sx + idiv(q.vx * k, n), ny = sy + idiv(q.vy * k, n);
-    const victim = playerAt(ctx, q, nx, ny, half, def.size);
-    if (victim) {
-      q.x = nx;
-      q.y = ny;
+    if (playerAt(ctx, q, nx, ny, half, def.size)) {
+      const t = firstContact(fx, fy, nx, ny, (x, y) => playerAt(ctx, q, x, y, half, def.size) !== null);
+      const victim = playerAt(ctx, q, along(fx, nx, t + 1), along(fy, ny, t + 1), half, def.size)!;
+      q.x = along(fx, nx, t); // just outside, so the blast pushes the victim away and not onwards from within
+      q.y = along(fy, ny, t);
       directHit(ctx, q, def, victim);
       return false;
     }
-    if (terrainAt(ctx, nx, ny, half, def.size)) {
-      // Find the contact point between the last free position and this one.
-      let lo = 0, hi = SEGMENT;
-      while (hi - lo > 1) {
-        const mid = (lo + hi) >>> 1;
-        const mx = fx + idiv((nx - fx) * mid, SEGMENT), my = fy + idiv((ny - fy) * mid, SEGMENT);
-        if (terrainAt(ctx, mx, my, half, def.size)) hi = mid;
-        else lo = mid;
-      }
-      q.x = fx + idiv((nx - fx) * lo, SEGMENT);
-      q.y = fy + idiv((ny - fy) * lo, SEGMENT);
-      if (def.onTerrain === TerrainHit.Explode) explode(ctx, q, def);
+    if (terrainAt(ctx, nx, ny, terrainHalf, def.terrainSize)) {
+      const t = firstContact(fx, fy, nx, ny, (x, y) => terrainAt(ctx, x, y, terrainHalf, def.terrainSize));
+      q.x = along(fx, nx, t);
+      q.y = along(fy, ny, t);
+      if (def.onTerrain === TerrainHit.Explode) explode(ctx, q, def, null);
       return false;
     }
     fx = nx;
@@ -172,15 +180,17 @@ function playerAt(ctx: StepContext, q: ProjectileState, x: number, y: number, ha
 function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {
   knockback(victim, q.vx, q.vy, def.directKnockback);
   applyDamage(ctx, victim, def.directDamage, q.owner);
+  if (def.splashRadius > 0) explode(ctx, q, def, victim);
 }
 
 /**
  * Splash: damage and knockback fall off linearly from the impact point to
  * splashRadius, measured to the nearest point of each player's box. The
- * caster gets the knockback (fireball jumps) but never the damage.
+ * caster gets the knockback (fireball jumps) but never the damage, and so
+ * does a player hit directly, who has taken the direct damage.
  */
-function explode(ctx: StepContext, q: ProjectileState, def: SpellDef): void {
-  emit(ctx, 'explode', q.owner, q.spell, 0, q.x, q.y);
+function explode(ctx: StepContext, q: ProjectileState, def: SpellDef, hitDirectly: PlayerState | null): void {
+  emit(ctx, 'explode', q.owner, q.spell, q.spawnTick, q.x, q.y);
   const R = def.splashRadius;
   if (R <= 0) return;
   const { width, height } = ctx.cfg;
@@ -194,7 +204,7 @@ function explode(ctx: StepContext, q: ProjectileState, def: SpellDef): void {
     if (d >= R) continue;
     const falloff = R - d;
     knockback(p, box.x + (width >> 1) - q.x, box.y + (height >> 1) - q.y, idiv(def.splashKnockback * falloff, R));
-    if (!own) applyDamage(ctx, p, idiv(def.splashDamage * falloff, R), q.owner);
+    if (!own && p !== hitDirectly) applyDamage(ctx, p, idiv(def.splashDamage * falloff, R), q.owner);
   }
 }
 

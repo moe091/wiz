@@ -3,7 +3,8 @@ import { LAMP_POST_HEIGHT, lampBulb } from '@wiz/maps';
 import type { RenderView } from '../../../core/RenderView.js';
 import { goldGradient, type Ctx } from '../../deco/materials.js';
 import type { DecoPalette } from '../../deco/palette.js';
-import { glowTexture, hex, texture, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
+import { glowTexture, texture } from '../../textures.js';
+import { hex, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
 
 const RES = 4;
 /** Lamp head, px: glass between stepped gold caps. The bulb is its centre. */

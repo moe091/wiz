@@ -94,7 +94,8 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
       F('minSpeedPct', 'min speed %', 'raw', 5, 100, 5),
       F('maxSpeedPct', 'max speed %', 'raw', 100, 400, 5),
       F('gravity', 'gravity', 'accel', 0, 3000, 10),
-      F('size', 'hitbox', 'px', 2, 36, 1),
+      F('size', 'hitbox vs players', 'px', 2, 36, 1),
+      F('terrainSize', 'hitbox vs terrain', 'px', 2, 36, 1),
       F('manaCost', 'mana cost', 'raw', 0, 10000, 100),
       F('cooldownTicks', 'cooldown ticks', 'raw', 0, 120, 1),
       F('castTicks', 'startup ticks', 'raw', 0, 60, 1),
@@ -133,7 +134,7 @@ function fromSim(kind: Kind, u: number): number {
   return u;
 }
 
-const STORAGE_KEY = 'wiz.tuning.v5';
+const STORAGE_KEY = 'wiz.tuning.v6';
 
 /** Changed values in sim units, by "target.key". */
 type Overrides = Map<string, number>;
@@ -221,12 +222,13 @@ export function createTuningPanel(root: HTMLElement, handlers: { onChange: (over
     const levS = lev > 0 ? maxMana / lev / TICK_RATE : Infinity;
     const regen = value('player', 'manaRegenPerTick');
     const regenS = regen > 0 ? maxMana / regen / TICK_RATE + value('player', 'manaRegenDelayTicks') / TICK_RATE : Infinity;
-    const dashes = Math.floor(maxMana / Math.max(1, value('player', 'dashManaCost')));
+    const dashCost = value('player', 'dashManaCost');
+    const dashes = dashCost > 0 ? `${Math.floor(maxMana / dashCost)} dashes per full bar` : 'dashes are free';
     const fireballs = Math.floor(maxMana / Math.max(1, value('fireball', 'manaCost')));
     const hp = value('player', 'maxHp'), direct = Math.max(1, value('fireball', 'directDamage'));
     derived.textContent =
       `jump height ${jumpH.toFixed(0)} px · airtime ${air.toFixed(2)} s\n` +
-      `dash distance ${dash.toFixed(0)} px · ${dashes} dashes per full bar\n` +
+      `dash distance ${dash.toFixed(0)} px · ${dashes}\n` +
       `full-bar levitate ${levS.toFixed(1)} s · empty→full ${regenS.toFixed(1)} s\n` +
       `${fireballs} fireballs per full bar · ${Math.ceil(hp / direct)} direct hits to kill`;
   };

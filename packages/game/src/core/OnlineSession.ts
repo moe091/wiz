@@ -1,6 +1,6 @@
 import {
-  MAX_VIEW_DELAY, NEUTRAL_INPUT, PLAYER_FIELDS, SUBPX, Simulation, TICK_RATE, copyState, pathOffset,
-  readState, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
+  MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, TICK_RATE, copyState, cosA, pathOffset,
+  readState, sinA, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
   type SimEvent, type SimState,
 } from '@wiz/sim';
 import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
@@ -73,6 +73,8 @@ const MAX_SNAPSHOTS = 64;
 /** Snapshots in a row reporting late inputs before we skip ahead: more than a jitter spike, less than anyone notices. */
 const LATE_LIMIT = 5;
 const MAX_SKIP = 60;
+/** A projectile exploding again this close (units) to where we showed it is the same explosion, corrected. */
+const SAME_BLAST = 64 * SUBPX;
 /** Fields compared to detect a local misprediction. */
 const CHECK_FIELDS = ['x', 'y', 'vx', 'vy', 'mana', 'dashTicks', 'grounded'] as const;
 
@@ -125,6 +127,9 @@ export class OnlineSession implements Session {
    * path: the offset (px) still being blended out, by projectile key.
    */
   private readonly castBlend = new Map<string, { x: number; y: number }>();
+
+  /** Explosions shown, by caster and spawn tick of the projectile. */
+  private readonly blasts = new Map<string, { tick: number; x: number; y: number }>();
 
   private lastNow = -1;
   private slackSamples = 0;
@@ -284,6 +289,7 @@ export class OnlineSession implements Session {
       this.behind = m.state;
       return;
     }
+    if (before) this.showMissedBlasts(before, state);
 
     if (m.inputAck < this.slackFrom) {
       this.stats.slack = this.stats.targetSlack; // no news yet: no reason to adjust
@@ -417,16 +423,66 @@ export class OnlineSession implements Session {
     if (sim.getPlayer(this.playerId)) sim.setInput(this.playerId, f);
     copyState(sim.state, this.prev);
     const events = sim.step();
-    // Trust prediction only where it is exact: our own movement and casts, and explosions on terrain
-    // (projectiles are deterministic once launched). Damage, deaths and respawns come from snapshots.
-    this.events.push(events.filter((e) =>
-      e.type === 'explode' || (e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn')));
+    // Trust prediction for our own movement and casts. Explosions are exact on terrain and a good guess on
+    // players; see showMissedBlasts for when it was wrong. Damage, deaths and respawns come from snapshots.
+    this.events.push(events.filter((e) => {
+      if (e.type === 'explode') return (e.player === this.playerId || e.value <= this.lastAuthTick) && this.isNewBlast(e);
+      return e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn';
+    }));
     this.events.prune(sim.tick);
+    for (const [k, b] of this.blasts) if (b.tick < sim.tick - HISTORY) this.blasts.delete(k);
     const me = sim.getPlayer(this.playerId);
     if (me) {
       const copy = {} as PlayerState;
       for (const k of PLAYER_FIELDS) copy[k] = me[k];
       this.predicted.set(sim.tick, copy);
+    }
+  }
+
+  /**
+   * Every snapshot re-runs our guess of where the others are, so a projectile
+   * may hit someone a little earlier or later each time. Show that once,
+   * unless it turns out to have flown on and exploded somewhere else.
+   */
+  private isNewBlast(e: SimEvent): boolean {
+    const key = `${e.player}:${e.value}`, shown = this.blasts.get(key);
+    if (shown && Math.hypot(e.x - shown.x, e.y - shown.y) < SAME_BLAST) return false;
+    this.blasts.set(key, { tick: e.tick, x: e.x, y: e.y });
+    return true;
+  }
+
+  /** Explosions that happened on the server between two snapshots without us predicting them there. */
+  private showMissedBlasts(a: SimState, b: SimState): void {
+    const { spells } = this.config, gap = b.tick - a.tick;
+    const show = (owner: number, spell: number, spawnTick: number, x: number, y: number): void => {
+      const e: SimEvent = { tick: b.tick, type: 'explode', player: owner, other: spell, value: spawnTick, x: Math.round(x), y: Math.round(y) };
+      if (this.isNewBlast(e)) this.events.push([e]);
+    };
+    const flying = (owner: number, spawnTick: number): boolean =>
+      b.projectiles.some((q) => q.owner === owner && q.spawnTick === spawnTick);
+
+    for (const q of a.projectiles) {
+      const def = spells[q.spell];
+      if (!def || def.splashRadius <= 0 || q.age + gap > def.lifetimeTicks || flying(q.owner, q.spawnTick)) continue;
+      if (!b.players.some((p) => p.id === q.owner)) continue; // left, and took it along
+      const shown = this.blasts.get(`${q.owner}:${q.spawnTick}`);
+      // With snapshots lost it may have ended anywhere on the way: take what we showed if that was on its path.
+      const t = shown ? nearestOnPath(q, gap, shown) : (gap - 1) / 2;
+      show(q.owner, q.spell, q.spawnTick, q.x + q.vx * t, q.y + q.vy * t);
+    }
+
+    // Cast point-blank and gone before the next snapshot, so in none at all.
+    for (const p of b.players) {
+      const old = a.players.find((x) => x.id === p.id);
+      if (!old || p.id === this.playerId) continue;
+      for (const s of SPELL_SLOTS) {
+        const def = spells[p[s.spell]];
+        if (!def || def.splashRadius <= 0 || def.castTicks > 0 || p[s.cooldown] <= old[s.cooldown]) continue;
+        const spawnTick = b.tick - (def.cooldownTicks - p[s.cooldown]);
+        if (spawnTick <= a.tick || flying(p.id, spawnTick)) continue;
+        const { width, height } = this.config.player, reach = def.speed / ONE;
+        show(p.id, p[s.spell], spawnTick, p.x + width / 2 + cosA(p.castAim) * reach, p.y + height / 3 + sinA(p.castAim) * reach);
+      }
     }
   }
 
@@ -474,6 +530,12 @@ export class OnlineSession implements Session {
       players.set(id, { x: pose.x + (now.x - then.x) / SUBPX, y: pose.y + (now.y - then.y) / SUBPX, state: pose.state });
     }
   }
+}
+
+/** How many ticks (0..gap) along its flight a projectile comes closest to a point. */
+function nearestOnPath(q: { x: number; y: number; vx: number; vy: number }, gap: number, to: { x: number; y: number }): number {
+  const vv = q.vx * q.vx + q.vy * q.vy;
+  return vv === 0 ? 0 : Math.max(0, Math.min(gap, ((to.x - q.x) * q.vx + (to.y - q.y) * q.vy) / vv));
 }
 
 const tmpA = { x: 0, y: 0 };
