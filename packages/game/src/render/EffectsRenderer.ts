@@ -28,14 +28,14 @@ export class EffectsRenderer {
           this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), e.other);
           break;
         case 'hit':
-          this.floatText(toPx(e.x), toPx(e.y) - 24, `-${e.value}`, '#ff8a65', 14);
+          this.floatText(toPx(e.x), toPx(e.y) - 24, `-${e.value}`, '#ff5a48', 28);
           break;
         case 'death': {
           const pose = view.players.get(e.player);
           if (pose) {
             const w = toPx(view.playerConfig.width);
             this.burst(pose.x + w / 2, pose.y + toPx(view.playerConfig.height) / 2);
-            this.floatText(pose.x + w / 2, pose.y - 20, e.other >= 0 ? `KO by p${e.other}` : 'KO', '#ffffff', 13);
+            this.floatText(pose.x + w / 2, pose.y - 20, e.other >= 0 ? `KO by ${view.names.get(e.other) ?? `p${e.other}`}` : 'KO', '#ffffff', 13);
           }
           break;
         }
@@ -85,9 +85,12 @@ export class EffectsRenderer {
 
   private floatText(x: number, y: number, text: string, color: string, size: number): void {
     const t = this.scene.add
-      .text(x, y, text, { fontFamily: 'monospace', fontSize: `${size}px`, color, stroke: '#000', strokeThickness: 3 })
+      .text(x, y, text, { fontFamily: 'monospace', fontSize: `${size}px`, fontStyle: 'bold', color, stroke: '#000', strokeThickness: size / 5 })
       .setOrigin(0.5, 1)
-      .setDepth(20);
-    this.scene.tweens.add({ targets: t, y: y - 28, alpha: 0, duration: 800, onComplete: () => t.destroy() });
+      .setDepth(20)
+      .setResolution(2) // the camera zooms in on it
+      .setScale(1.5);
+    this.scene.tweens.add({ targets: t, scale: 1, duration: 140, ease: 'Quad.easeOut' });
+    this.scene.tweens.add({ targets: t, y: y - 28 - size / 2, alpha: 0, duration: 900, ease: 'Quad.easeIn', onComplete: () => t.destroy() });
   }
 }

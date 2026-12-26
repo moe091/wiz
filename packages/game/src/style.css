@@ -74,6 +74,7 @@ button:hover, select:hover { border-color: var(--accent); }
 /* Debug panels only exist around a game, not around the menu. */
 body:not(.in-game) :is(#left, #help) { display: none; }
 #panel[hidden] { display: none; }
+.clean-view :is(#left, #help, #panel) { display: none; }
 
 /* Menu and match UI: the emerald level's green and gold. */
 #ui {

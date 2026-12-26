@@ -22,6 +22,8 @@ export interface GameSettings {
   readonly graphics: GraphicsMode;
   /** Plays for you, for testing. 'move' never shoots. */
   readonly autopilot: 'off' | 'move' | 'full';
+  /** Start without any debug UI, for recording. */
+  readonly cleanView: boolean;
 }
 
 /** Everything needed to start a game. */
@@ -49,14 +51,16 @@ export interface UrlOptions {
  *   &map=level1                     which level (a real server picks its own)
  *   &name=...                       player name
  *   &auto=1                         autopilot plays for you (runs, jumps, shoots); auto=move never shoots
+ *   &clean=1                        no debug UI, for recording (U switches it back on); also works with the menu
  *   &gfx=debug                      draw exact hitboxes instead of character art
  */
 export function optionsFromUrl(params: URLSearchParams): UrlOptions {
-  const auto = params.get('auto');
+  const auto = params.get('auto'), clean = params.get('clean');
   return {
     settings: {
       graphics: params.get('gfx') === 'debug' ? 'debug' : 'sprites',
       autopilot: auto === null || auto === '0' || auto === 'false' ? 'off' : auto === 'move' ? 'move' : 'full',
+      cleanView: clean !== null && clean !== '0' && clean !== 'false',
     },
     playerName: params.get('name'),
     mode: modeFromUrl(params),

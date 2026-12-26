@@ -60,6 +60,15 @@ export class DebugOverlay implements SceneLayer {
     this.trails.clear();
   }
 
+  /** Shows nothing until the next update. */
+  hide(): void {
+    this.clearTrails();
+    this.under.clear();
+    this.over.clear();
+    this.grid.setVisible(false);
+    for (const t of this.labelTexts) t.setVisible(false);
+  }
+
   update({ view, events }: FrameResult): void {
     if (view.tick < this.lastTick) this.clearTrails(); // session was reset
     if (view.tick !== this.lastTick) this.record(view);

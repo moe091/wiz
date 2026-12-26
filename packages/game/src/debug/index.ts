@@ -2,10 +2,12 @@ import type { MapLabel } from '@wiz/maps';
 import { LocalSession } from '../core/LocalSession.js';
 import type { FrameResult } from '../core/GameLoop.js';
 import type { GameScene, SceneLayer } from '../render/GameScene.js';
+import { CLEAN_VIEW_KEY, isCleanView, setCleanView } from './cleanView.js';
 import { DebugKeys } from './DebugKeys.js';
 import { DebugOverlay } from './DebugOverlay.js';
 import { Hud } from './Hud.js';
 
+export { setCleanView } from './cleanView.js';
 export { createLookPanel } from './lookPanel.js';
 export { createTuningPanel } from './tuning.js';
 
@@ -13,6 +15,7 @@ export const HELP_HTML = `
 <b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
 <b>Jump</b> Space (hold for height; keep holding to flow into levitation) · <b>Dash</b> Shift / J (0.5 s, steer with the direction keys) · <b>Levitate</b> E / L<br>
 <b>Fireball</b> left click (aims at the mouse) or F (aims with the direction keys) · aim at your feet to fireball-jump<br>
+<b>U</b> hide or show all debug UI (for recording)<br>
 <b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
 G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel zoom · 1–5 level look<br>
 <b>URL</b> ?offline=1 sandbox with tuning · ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server (+ &amp;round=20&amp;break=5) · ?server=ws://localhost:8787 (+ &amp;rtt=120&amp;jitter=20&amp;loss=5 to add lag) · &amp;auto=1 autopilot (auto=move: no shooting) · &amp;gfx=debug hitbox graphics
@@ -21,7 +24,7 @@ G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel 
 export const HELP_HTML_2P = `
 <b>P1</b> WASD move · Space jump · Left Shift dash · E levitate · F fireball &nbsp;&nbsp;
 <b>P2</b> arrows move · Enter / Num0 jump · Right Shift / Num1 dash · / / Num2 levitate · . / Num3 fireball<br>
-<b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
+<b>Debug</b> U hide or show all this · P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
 G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel zoom · 1–5 level look
 `;
 
@@ -48,6 +51,7 @@ export class DebugTools implements SceneLayer {
     const o = this.overlay.opts;
     const scales = [1, 0.5, 0.25, 0.1];
     this.keys = new DebugKeys({
+      [CLEAN_VIEW_KEY]: () => setCleanView(!isCleanView()),
       KeyP: () => (stepper.paused = !stepper.paused),
       KeyN: () => {
         stepper.paused = true;
@@ -73,6 +77,7 @@ export class DebugTools implements SceneLayer {
   }
 
   update(frame: FrameResult): void {
+    if (isCleanView()) return this.overlay.hide(); // the stylesheet hides the panels
     this.overlay.update(frame);
     this.hud.update(frame);
   }

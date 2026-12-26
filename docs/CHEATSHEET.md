@@ -43,6 +43,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | http://localhost:5173/?net=sim&rtt=150&jitter=20&loss=5&bots=3 | Same, on a bad connection |
 | http://localhost:5173/?net=sim&bots=3&round=20&break=5 | Same, with 20 s matches and 5 s breaks |
 | http://localhost:5173/?server=ws://localhost:8787 | Straight into the test lobby, no menu |
+| http://localhost:5173/?clean=1 | Menu, then the real lobby without debug UI, for recording |
 | http://localhost:5173/?rtt=150&jitter=20&loss=5 | Menu, then the real lobby with added lag |
 
 `?net=sim` runs its own server inside the page, so it only needs `dev:client`, and nobody else can join.
@@ -59,6 +60,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | `map=level1` | Which level (offline and `net=sim`; alone it opens the sandbox) |
 | `name=moe` | Player name |
 | `auto=1` | Plays for you; `auto=move` never shoots |
+| `clean=1` | No debug UI, for recording. Works with every URL here |
 | `gfx=debug` | Hitboxes instead of art |
 
 A second browser window with `?server=ws://localhost:8787&name=dummy&auto=1` gives you an opponent that shoots back.
@@ -70,6 +72,7 @@ Keep it visible: browsers pause hidden and minimized windows.
 |---|---|
 | Tab (hold) | Scoreboard |
 | Esc | Leave to the menu |
+| U | Hide or show all debug UI. While hidden, the debug keys below are off, so you can't hit one by accident |
 | P / N / M | Pause / step one tick / slow motion (sandbox) |
 | R | Reset (sandbox) |
 | H / T / V | Hitboxes / trails / velocity lines |

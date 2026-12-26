@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
-import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel } from './debug/index.js';
+import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
 import {
   AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_SOLO,
   PointerDevice, type InputSource,
@@ -67,7 +67,8 @@ class Stage {
   private aimPlayer = 0;
 
   constructor(private readonly options: GameOptions, cleanup: Cleanup) {
-    const { mode, autopilot } = options;
+    const { mode, autopilot, cleanView } = options;
+    if (cleanView) setCleanView(true);
     const twoPlayers = mode.kind === 'offline' && mode.players === 2;
     $('help').innerHTML = twoPlayers ? HELP_HTML_2P : HELP_HTML;
     // Mouse aim needs the player's on-screen position, known once a scene runs.
