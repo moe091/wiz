@@ -5,6 +5,11 @@ import {
 } from '@wiz/protocol';
 import { OnlineSession, type ServerLink, type SessionTuning } from './OnlineSession.js';
 
+/** Longer than this between pumps means the page was frozen or hidden (it pumps at least every 100 ms otherwise). */
+const STALL_MS = 150;
+/** Pings answered before we trust the round trip time enough to average it, asked for in quick succession. */
+const START_PONGS = 5;
+
 export interface LobbyClientOptions {
   readonly connection: Connection;
   /** The pass for a lobby, from the main server. */
@@ -12,6 +17,8 @@ export interface LobbyClientOptions {
   readonly name: string;
   readonly resolveMap: (id: string) => MapDef;
   readonly tuning?: SessionTuning;
+  /** The round is over and the next will be on this map: a good time to load it. */
+  readonly onNextMap?: (mapId: string) => void;
   /** A round can be shown: its session has everything it needs. Called again for every new round. */
   readonly onRound?: (session: OnlineSession) => void;
   /** The connection is gone, for whatever reason but our own dispose(). */
@@ -50,6 +57,9 @@ export class LobbyClient implements ServerLink {
   private helloAt = -1;
   private lastPingAt = -Infinity;
   private pingId = 0;
+  private lastPumpAt = -1;
+  private lastStallAt = -Infinity;
+  private pongs = 0;
 
   constructor(private readonly options: LobbyClientOptions) {
     this.conn = options.connection;
@@ -72,10 +82,14 @@ export class LobbyClient implements ServerLink {
   /**
    * Handles what has arrived. The session calls it every frame; call it on a
    * slow timer too, so messages don't pile up while nothing is drawn
-   * (connecting, or the tab in the background).
+   * (connecting, or the tab in the background). The first call starts the
+   * clock on the handshake, so make it right after creating this.
    */
   pump(now: number): void {
     if (this.helloAt < 0) this.helloAt = now;
+    const stalled = this.lastPumpAt >= 0 && now - this.lastPumpAt > STALL_MS;
+    this.lastPumpAt = now;
+    if (stalled) this.lastStallAt = now;
     for (const data of this.inbox.splice(0)) {
       this.bytesIn += data.length;
       let m: ServerMessage;
@@ -86,9 +100,10 @@ export class LobbyClient implements ServerLink {
         throw e;
       }
       if (this.phase === 'closed') return;
-      this.handle(m, now);
+      this.handle(m, now, stalled);
     }
-    if (this.phase === 'joined' && now - this.lastPingAt > 1000) {
+    if (stalled) this.session?.catchUp();
+    if (this.phase === 'joined' && now - this.lastPingAt > (this.pongs < START_PONGS ? 200 : 1000)) {
       this.lastPingAt = now;
       this.send({ type: 'ping', id: this.pingId++, time: now }, 'unreliable');
     }
@@ -109,7 +124,7 @@ export class LobbyClient implements ServerLink {
     this.conn.close('client left');
   }
 
-  private handle(m: ServerMessage, now: number): void {
+  private handle(m: ServerMessage, now: number, stalled: boolean): void {
     switch (m.type) {
       case 'welcome':
         if (m.protocol !== PROTOCOL_VERSION) return this.fail(`server protocol ${m.protocol}`);
@@ -132,18 +147,24 @@ export class LobbyClient implements ServerLink {
         this.session.freeze();
         this.nextRoundAt = now + m.nextRoundMs;
         this.result = { winner: m.standings.find((s) => s.playerId === m.winnerId)?.name ?? null, standings: m.standings };
+        this.options.onNextMap?.(m.nextMapId);
         break;
       case 'snapshot': {
         const s = this.session;
         if (!s || m.round !== s.round) return; // from the last round, or ahead of this one's roundStart
         const wasReady = s.ready;
-        s.receive(m);
+        s.receive(m, stalled);
         if (s.ready && !wasReady) this.options.onRound?.(s);
         break;
       }
       case 'pong': {
         const rtt = now - m.time;
-        if (rtt >= 0) this.rttMs = this.rttMs ? this.rttMs * 0.8 + rtt * 0.2 : rtt;
+        if (rtt < 0 || m.time < this.lastStallAt) return; // it would measure our freeze, not the network
+        // The first replaces the handshake's rough estimate. Of the next few the lowest is closest to the truth:
+        // start-up work only ever adds to it.
+        if (this.pongs === 0) this.rttMs = rtt;
+        else this.rttMs = this.pongs < START_PONGS ? Math.min(this.rttMs, rtt) : this.rttMs * 0.8 + rtt * 0.2;
+        this.pongs++;
         break;
       }
       case 'reject':

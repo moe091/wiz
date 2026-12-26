@@ -75,7 +75,7 @@ Binary, for unreliable unordered delivery, even though WebSocket is reliable tod
 | `roster` (ids, names) | reliable | someone joins or leaves |
 | `roundStart` (round, map, mode, sim config + hash, end tick) | reliable | each round, and on joining |
 | `scores` (already ranked) | reliable | on change, at most 4 per second |
-| `roundEnd` (standings with names, winner, ms to next round) | reliable | round over, and on joining in an intermission |
+| `roundEnd` (standings with names, winner, next map, ms to next round) | reliable | round over, and on joining in an intermission |
 | `input` (round, last 8 ticks) | unreliable | every tick |
 | `snapshot` (round, tick, state) | unreliable | every tick (`snapshotInterval`) |
 | `ping` / `pong` | unreliable | every second |
@@ -94,6 +94,10 @@ Rules:
 **Own player: predicted.** Inputs apply locally at once and go to the server with the previous 7 repeated, so a lost packet costs nothing. Each snapshot is restored and our unconfirmed inputs replayed on top. Visual error under 64 px is smoothed out over a few frames; larger is a teleport and snaps.
 
 **Clock.** The client runs ahead so inputs arrive just before the server needs them (`targetSlack` ≥ 2 ticks, raised to cover measured jitter, which carries over between rounds) by running up to 10% fast or slow. A missing input repeats the last one. When (re)starting from a snapshot, the lead is the *full* round trip plus slack: the snapshot is already one trip old.
+- *After a freeze* (over 150 ms without a frame): the backlog of snapshots is skipped, prediction restarts from the newest one, and timings measured across the freeze are thrown away.
+- *Inputs late 5 snapshots in a row* (the connection got slower): skip ahead by the shortfall at once. Easing the clock there would take a second or more of corrections.
+
+**Loading.** Building a level's art freezes the page for ~375 ms, so never do it during play. The scene is kept while the map stays the same; `roundEnd` names the next map, and a different one is built behind the end screen (`Stage.prepare`).
 
 **Remote players: interpolated**, 3 ticks behind the newest snapshot. Never extrapolated: direction changes are too sharp here. Players pass through each other, so remote players can't cause mispredictions of our movement. Keep it that way.
 
@@ -137,4 +141,4 @@ Answer these before writing code; put the answers in the PR or commit.
 - **[next] Predicted events that never happened** aren't cancelled (`EventQueue`); rare with the split in section 5.
 - **[next] Reconnecting** to the same score after a dropped connection. Needs the account id from signed tickets.
 - **[next] WebTransport** (`@fails-components/webtransport`; Go or Rust gateway as plan B). WebSocket stalls everything behind one lost packet; this is the biggest win for players on lossy links.
-- **[next] Round start hitch.** Building the level's art freezes the page for ~375 ms as each round begins, so the first inputs are late: 10 to 20 mispredictions in the first second, then 0 (measured at `?net=sim&rtt=150&jitter=20&loss=5`). Fix: build the next level during the intermission (send the next map with `roundEnd`), or reuse the scene when the map doesn't change.
+- **[next] First join.** The level is still built while the first round is already running, costing 15 to 30 mispredictions while the page loads. Loading before saying `hello` would remove it; that needs the map id in the main server's join reply.

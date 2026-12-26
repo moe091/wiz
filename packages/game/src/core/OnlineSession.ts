@@ -60,6 +60,8 @@ export interface NetStats {
   /** Size of the last visual correction applied, in px. */
   lastCorrectionPx: number;
   resyncs: number;
+  /** Times we jumped ahead because our inputs kept arriving late. */
+  skips: number;
   bytesIn: number;
   bytesOut: number;
   /** Ticks remote players are drawn behind the newest snapshot right now. */
@@ -68,6 +70,9 @@ export interface NetStats {
 
 const HISTORY = 256;
 const MAX_SNAPSHOTS = 64;
+/** Snapshots in a row reporting late inputs before we skip ahead: more than a jitter spike, less than anyone notices. */
+const LATE_LIMIT = 5;
+const MAX_SKIP = 60;
 /** Fields compared to detect a local misprediction. */
 const CHECK_FIELDS = ['x', 'y', 'vx', 'vy', 'mana', 'dashTicks', 'grounded'] as const;
 
@@ -92,7 +97,7 @@ export class OnlineSession implements Session {
   clockScale = 1;
   readonly stats: NetStats = {
     rttMs: 0, slack: 0, slackJitter: 0, targetSlack: 0, lead: 0, clockScale: 1, snapshots: 0, mispredictions: 0, lastCorrectionPx: 0,
-    resyncs: 0, bytesIn: 0, bytesOut: 0, remoteDelay: 0,
+    resyncs: 0, skips: 0, bytesIn: 0, bytesOut: 0, remoteDelay: 0,
   };
 
   private readonly link: ServerLink;
@@ -123,6 +128,12 @@ export class OnlineSession implements Session {
 
   private lastNow = -1;
   private slackSamples = 0;
+  /** The first tick we predicted properly since the last resync: reports about earlier inputs say nothing about our timing now. */
+  private slackFrom = 0;
+  /** How late our inputs were in the last few snapshots in a row, as (negative) slack. */
+  private readonly late: number[] = [];
+  /** The newest snapshot, while catching up after a freeze. */
+  private behind: Int32Array | null = null;
 
   constructor(options: OnlineSessionOptions) {
     this.link = options.link;
@@ -249,8 +260,11 @@ export class OnlineSession implements Session {
     this.freeze(); // the connection isn't ours to close
   }
 
-  /** Takes a snapshot of this round. */
-  receive(m: Extract<ServerMessage, { type: 'snapshot' }>): void {
+  /**
+   * Takes a snapshot of this round.
+   * @param backlog one of many that piled up while nothing ran: only noted, until catchUp()
+   */
+  receive(m: Extract<ServerMessage, { type: 'snapshot' }>, backlog = false): void {
     if (this.frozen && this.sim) return; // only the first one matters then, to have something to show
     if (m.tick <= this.lastAuthTick) return; // stale or duplicate
     let state: SimState;
@@ -265,8 +279,14 @@ export class OnlineSession implements Session {
     this.snaps.push(state);
     if (this.snaps.length > MAX_SNAPSHOTS) this.snaps.shift();
 
-    if (m.inputAck < 0) {
-      this.stats.slack = this.stats.targetSlack; // nothing of ours has arrived yet: no reason to adjust
+    if (backlog && this.sim) {
+      this.lastAuthTick = m.tick;
+      this.behind = m.state;
+      return;
+    }
+
+    if (m.inputAck < this.slackFrom) {
+      this.stats.slack = this.stats.targetSlack; // no news yet: no reason to adjust
     } else if (this.slackSamples++ === 0) {
       this.stats.slack = m.inputSlack;
     } else {
@@ -293,6 +313,7 @@ export class OnlineSession implements Session {
       this.resync(m.state);
     } else {
       this.reconcile(m.state);
+      this.skipAheadIfLate(m);
     }
 
     // Keep remote players interpDelayTicks behind the newest snapshot.
@@ -304,6 +325,19 @@ export class OnlineSession implements Session {
     const slackErr = this.stats.targetSlack - this.stats.slack;
     this.clockScale = 1 + Math.max(-0.1, Math.min(0.1, slackErr * 0.02));
     this.stats.clockScale = this.clockScale;
+  }
+
+  /**
+   * After a freeze (loading, a hidden tab): start again from the newest
+   * snapshot. Working through the backlog one by one instead would leave us
+   * with hardly any lead, and our next inputs late.
+   */
+  catchUp(): void {
+    if (!this.behind || this.frozen) return;
+    this.stats.resyncs++;
+    this.resync(this.behind);
+    this.remoteClock = this.lastAuthTick - this.opts.interpDelayTicks;
+    this.behind = null;
   }
 
   /** Counts a misprediction when our predicted local state at `tick` differs from the server's. */
@@ -343,7 +377,39 @@ export class OnlineSession implements Session {
     // The snapshot took one trip to get here and our input takes another to get back.
     const roundTripTicks = Math.ceil(this.link.rttMs * (TICK_RATE / 1000));
     const lead = roundTripTicks + Math.max(this.opts.targetSlackTicks, this.stats.targetSlack) + 1;
-    for (let i = 0; i < lead; i++) this.stepPredicted(this.inputs.get(sim.tick) ?? NEUTRAL_INPUT);
+    this.predictAhead(lead);
+  }
+
+  /** Runs `ticks` extra ticks at once, to be that much further ahead of the server from now on. */
+  private predictAhead(ticks: number): void {
+    const sim = this.sim!;
+    for (let i = 0; i < ticks; i++) {
+      // Ticks we never sent anything for: the server repeats our last input, so expect the same.
+      const f = this.inputs.get(sim.tick) ?? this.lastInputBefore(sim.tick);
+      this.inputs.set(sim.tick, f);
+      this.stepPredicted(f);
+    }
+    this.slackFrom = sim.tick;
+    this.slackSamples = 0;
+    this.late.length = 0;
+  }
+
+  /**
+   * When our inputs keep arriving late (the connection got slower, or we
+   * lost time to small hitches), jump ahead by as much as we are short.
+   * Speeding up the clock would take a second or more, and every input until
+   * then would be mispredicted.
+   */
+  private skipAheadIfLate(m: Extract<ServerMessage, { type: 'snapshot' }>): void {
+    if (m.inputAck < this.slackFrom || m.inputSlack >= 0) {
+      this.late.length = 0;
+      return;
+    }
+    this.late.push(m.inputSlack);
+    if (this.late.length < LATE_LIMIT) return;
+    const short = this.stats.targetSlack - Math.max(...this.late);
+    this.predictAhead(Math.min(short, MAX_SKIP));
+    this.stats.skips++;
   }
 
   private stepPredicted(f: InputFrame): void {

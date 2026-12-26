@@ -29,7 +29,7 @@ export class CameraController {
   private placed = false;
   private readonly opts: CameraOptions;
 
-  constructor(private readonly cam: Phaser.Cameras.Scene2D.Camera, world: Rect, options: Partial<CameraOptions> = {}) {
+  constructor(private readonly cam: Phaser.Cameras.Scene2D.Camera, private readonly world: Rect, options: Partial<CameraOptions> = {}) {
     this.opts = { ...DEFAULTS, ...options };
     this.zoom = this.opts.baseZoom;
     cam.setBounds(world.x - 200, world.y - 200, world.w + 400, world.h + 400);
@@ -37,6 +37,11 @@ export class CameraController {
 
   zoomBy(factor: number): void {
     this.userZoom = Phaser.Math.Clamp(this.userZoom * factor, 0.1, 10);
+  }
+
+  /** Go straight to the players next frame, rather than glide there from wherever this is. */
+  snap(): void {
+    this.placed = false;
   }
 
   get currentZoom(): number {
@@ -55,7 +60,10 @@ export class CameraController {
       x1 = Math.max(x1, p.x + w);
       y1 = Math.max(y1, p.y + h);
     }
-    if (x0 === Infinity) return;
+    if (x0 === Infinity) {
+      if (!this.placed) this.showLevel();
+      return;
+    }
 
     const { baseZoom, minZoom, maxZoom, margin, smoothing } = this.opts;
     const fit = Math.min(this.cam.width / (x1 - x0 + margin * 2), this.cam.height / (y1 - y0 + margin * 2));
@@ -75,5 +83,12 @@ export class CameraController {
     }
     this.cam.setZoom(this.zoom);
     this.cam.centerOn(this.cx, this.cy);
+  }
+
+  /** Nobody to follow yet: the whole level. */
+  private showLevel(): void {
+    const { x, y, w, h } = this.world;
+    this.cam.setZoom(Phaser.Math.Clamp(Math.min(this.cam.width / w, this.cam.height / h), this.opts.minZoom, this.opts.baseZoom));
+    this.cam.centerOn(x + w / 2, y + h / 2);
   }
 }

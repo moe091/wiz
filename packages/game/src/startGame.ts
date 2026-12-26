@@ -60,6 +60,8 @@ export async function startGame(options: GameOptions, onExit: (reason: string | 
 class Stage {
   private game: Phaser.Game | null = null;
   private scene: GameScene | null = null;
+  /** The level the scene was built for. */
+  private level: MapEntry | null = null;
   private lookPanel: { dispose(): void } | null = null;
   private readonly inputs: LocalInputs;
   private aimPlayer = 0;
@@ -83,12 +85,24 @@ class Stage {
     });
   }
 
+  /** Builds a level ahead of time, showing it empty. That freezes the page for a moment, so do it when nobody is playing. */
+  prepare(level: MapEntry): void {
+    if (this.level !== level) this.show(new LocalSession({ map: level.def, localPlayers: 0 }), level);
+  }
+
   show(session: Session, level: MapEntry): void {
-    const { graphics } = this.options;
     this.aimPlayer = session.localPlayerIds[0] ?? 0;
+    if (this.scene && this.level === level) this.scene.setSession(session);
+    else this.build(session, level);
+    // Dev-only handle for poking at the running game from the console.
+    if (import.meta.env.DEV) Object.assign(window, { wiz: { loop: this.scene?.loop, session, inputs: this.inputs, game: this.game } });
+  }
+
+  private build(session: Session, level: MapEntry): void {
+    const { graphics } = this.options;
     const loop = new GameLoop(session, this.inputs, undefined, now);
     const scene = new GameScene({
-      loop, level, graphics, character: PLAYER_CHARACTER, layers: [new DebugTools(session, level.labels, $('hud'))],
+      loop, level, graphics, character: PLAYER_CHARACTER, layers: [new DebugTools(level.labels, $('hud'))],
     });
     this.lookPanel?.dispose();
     if (graphics === 'sprites') {
@@ -108,8 +122,7 @@ class Stage {
       });
     }
     this.scene = scene;
-    // Dev-only handle for poking at the running game from the console.
-    if (import.meta.env.DEV) Object.assign(window, { wiz: { loop, session, inputs: this.inputs, game: this.game } });
+    this.level = level;
   }
 }
 
@@ -144,6 +157,10 @@ async function playOnline(
       ticket: mode.kind === 'server' ? mode.ticket : TEST_LOBBY_ID,
       name,
       resolveMap: (id) => getMap(id).def,
+      // After the end screen has had a frame to appear over the old level.
+      onNextMap: (id) => setTimeout(() => {
+        if (!left && lobby.result) stage.prepare(getMap(id)); // unless that round has started already
+      }, 100),
       // Outside the current frame: the scene it replaces may be the one drawing right now.
       onRound: (session) => setTimeout(() => {
         if (left) return;
@@ -159,6 +176,7 @@ async function playOnline(
     cleanup.push(() => lobby.dispose());
     if (import.meta.env.DEV) Object.assign(window, { wizLobby: lobby });
     // Also runs before the first frame and while the tab is hidden; see LobbyClient.pump.
+    lobby.pump(now());
     const timer = setInterval(() => lobby.pump(now()), 100);
     cleanup.push(() => clearInterval(timer));
   });

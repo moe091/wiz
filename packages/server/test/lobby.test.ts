@@ -174,6 +174,7 @@ describe('rounds', () => {
     const a = join();
     run(40);
     expect(a.all('roundStart').map((m) => m.mapId)).toEqual(['level1', 'second', 'level1']);
+    expect(a.all('roundEnd').slice(0, 2).map((m) => m.nextMapId)).toEqual(['second', 'level1']); // announced ahead
   });
 
   it('sends scores only when they change', () => {

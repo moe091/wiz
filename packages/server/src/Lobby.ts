@@ -162,17 +162,25 @@ export class Lobby {
     }
   }
 
+  private levelOf(roundNumber: number): Level {
+    return this.opts.levels[(roundNumber - 1) % this.opts.levels.length]!;
+  }
+
+  private get nextNumber(): number {
+    return (this.round.number % 0xffff) + 1; // u16 on the wire
+  }
+
   private newRound(number: number): Round {
-    const { levels, mode, seed } = this.opts;
+    const { mode, seed } = this.opts;
     return new Round({
-      number, mode, level: levels[(number - 1) % levels.length]!, seed: (seed + number - 1) | 0,
+      number, mode, level: this.levelOf(number), seed: (seed + number - 1) | 0,
       ...(this.settings.config ? { config: this.settings.config } : {}),
     });
   }
 
   private startRound(): void {
     this.intermission = null;
-    this.round = this.newRound((this.round.number % 0xffff) + 1); // u16 on the wire
+    this.round = this.newRound(this.nextNumber);
     for (const m of this.members.values()) {
       m.inputs = new InputBuffer(this.opts.maxInputLead);
       m.slack = 0;
@@ -188,6 +196,7 @@ export class Lobby {
     const result = {
       type: 'roundEnd', round: round.number, winnerId: round.winner(),
       nextRoundMs: Math.round((intermissionTicks * 1000) / TICK_RATE),
+      nextMapId: this.levelOf(this.nextNumber).id,
       standings: round.ranked().map((s) => ({ ...s, name: names.get(s.playerId) ?? '' })),
     } as const;
     this.intermission = { ticksLeft: intermissionTicks, result };

@@ -22,7 +22,7 @@ Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-
   - `ui/` — menus and match UI as plain DOM fed with data: `Menu`, `MatchUi` (clock, scoreboard on Tab, end screen).
   - `debug/` — optional `SceneLayer`s: overlay, HUD (incl. net stats), hotkeys, tuning panel (offline only). Nothing imports it except `startGame.ts`.
   - `launch.ts` — `GameOptions` (mode, name, graphics, autopilot) and `optionsFromUrl`, the only code that reads the URL. No game in the URL means the menu.
-  - `startGame.ts` — composition root of a game: picks session and input sources, swaps the scene each round (same canvas), returns a function that ends the game. `main.ts` — entry: goes between the menu and a game.
+  - `startGame.ts` — composition root of a game: picks session and input sources, `Stage` keeps the scene while the map stays the same and builds the next map during the intermission, returns a function that ends the game. `main.ts` — entry: goes between the menu and a game.
   - `art/<category>/<asset>/<animation>/*.png` — source art (frames in file-name order, optional `pack.json` `{downscale, padding}`); `npm run art` packs it into trimmed atlases in `public/assets/<category>/<asset>.{png,json}` (Phaser JSON hash, frames `<animation>/<i>`). Commit both; output is deterministic. Packer: `scripts/pack-art-lib.mjs` (pure, tested) + `scripts/pack-art.mjs` (CLI).
 - Planned: WebTransport transport (start with `@fails-components/webtransport`, Go/Rust gateway as plan B), delta snapshots, `apps/desktop`.
 

@@ -12,7 +12,7 @@ import type { Channel } from './transport.js';
  * - inputs and snapshots carry the round they belong to, because ticks start
  *   again at 0 every round.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 16;
@@ -113,6 +113,8 @@ export type ServerMessage =
       readonly winnerId: number;
       /** Time until the next round, from when this was sent. */
       readonly nextRoundMs: number;
+      /** The next round's map, so clients can load it in the meantime. */
+      readonly nextMapId: string;
       /** Final scores, best first. */
       readonly standings: readonly Standing[];
     }
@@ -203,7 +205,7 @@ export function encodeServer(m: ServerMessage): Uint8Array {
       for (const row of m.rows) writeScore(w, row);
       break;
     case 'roundEnd':
-      w.u8(T.RoundEnd).u16(m.round).i16(m.winnerId).u32(m.nextRoundMs).u16(m.standings.length);
+      w.u8(T.RoundEnd).u16(m.round).i16(m.winnerId).u32(m.nextRoundMs).ascii(m.nextMapId, MAX_ID_LENGTH).u16(m.standings.length);
       for (const row of m.standings) {
         writeScore(w, row);
         w.ascii(row.name, MAX_NAME_LENGTH);
@@ -244,7 +246,7 @@ export function decodeServer(data: Uint8Array): ServerMessage {
       break;
     case T.RoundEnd:
       m = {
-        type: 'roundEnd', round: r.u16(), winnerId: r.i16(), nextRoundMs: r.u32(),
+        type: 'roundEnd', round: r.u16(), winnerId: r.i16(), nextRoundMs: r.u32(), nextMapId: r.ascii(MAX_ID_LENGTH),
         standings: readRows(r, () => ({ ...readScore(r), name: r.ascii(MAX_NAME_LENGTH) })),
       };
       break;

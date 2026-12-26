@@ -30,7 +30,7 @@ describe('codec', () => {
       { type: 'roster', players: [{ id: 0, name: 'moe' }, { id: 255, name: 'x'.repeat(MAX_NAME_LENGTH) }] },
       { type: 'roundStart', round: 65535, mapId: 'level1', modeId: 'ffa', endTick: 18000, config: writeConfig(cfg), configHash: hashConfig(cfg) },
       { type: 'scores', round: 3, rows: [{ playerId: 0, kills: 1, deaths: 2, assists: 3, damage: 123456 }] },
-      { type: 'roundEnd', round: 3, winnerId: -1, nextRoundMs: 15000, standings: [{ playerId: 255, kills: 1, deaths: 2, assists: 3, damage: 4, name: 'moe' }] },
+      { type: 'roundEnd', round: 3, winnerId: -1, nextRoundMs: 15000, nextMapId: 'level2', standings: [{ playerId: 255, kills: 1, deaths: 2, assists: 3, damage: 4, name: 'moe' }] },
       { type: 'snapshot', round: 3, tick: 999, inputAck: 1003, inputSlack: -4, state: snapshotState() },
       { type: 'pong', id: 1, time: 55.5, serverTick: 77 },
       { type: 'reject', reason: 'server full' },

@@ -1,6 +1,5 @@
 import type { MapLabel } from '@wiz/maps';
 import { LocalSession } from '../core/LocalSession.js';
-import type { Session } from '../core/Session.js';
 import type { FrameResult } from '../core/GameLoop.js';
 import type { GameScene, SceneLayer } from '../render/GameScene.js';
 import { DebugKeys } from './DebugKeys.js';
@@ -36,7 +35,7 @@ export class DebugTools implements SceneLayer {
   private readonly hud: Hud;
   private keys: DebugKeys | null = null;
 
-  constructor(private readonly session: Session, labels: readonly MapLabel[], hudRoot: HTMLElement) {
+  constructor(labels: readonly MapLabel[], hudRoot: HTMLElement) {
     this.overlay = new DebugOverlay(labels);
     this.hud = new Hud(hudRoot);
   }
@@ -56,8 +55,8 @@ export class DebugTools implements SceneLayer {
       },
       KeyM: () => (stepper.timeScale = scales[(scales.indexOf(stepper.timeScale) + 1) % scales.length]!),
       KeyR: () => {
-        if (!(this.session instanceof LocalSession)) return; // online, the server owns the game
-        this.session.reset();
+        if (!(loop.session instanceof LocalSession)) return; // online, the server owns the game
+        loop.session.reset();
         stepper.reset();
         this.overlay.clearTrails();
       },

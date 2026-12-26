@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
+import type { Session } from '../core/Session.js';
 import { CameraController } from './CameraController.js';
 import { mapBounds, toPx } from './draw.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
@@ -63,6 +64,14 @@ export class GameScene extends Phaser.Scene {
     for (const l of this.layers) l.create(this);
     // Removing the scene (a new round, or the end of the game) only emits DESTROY.
     this.events.once(Phaser.Scenes.Events.DESTROY, () => this.layers.forEach((l) => l.destroy?.()));
+  }
+
+  /** Plays another session on the same level. The level's art stays, which takes far longer to build than a frame. */
+  setSession(session: Session): void {
+    this.loop.session = session;
+    this.loop.stepper.reset();
+    this.lastView = null;
+    (this.camera as CameraController | undefined)?.snap(); // not there yet: create() starts with a fresh one
   }
 
   /** Switches level visuals; can be called before the scene has started. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AIM_STEPS, Button, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, type InputFrame, type SimEvent,
 } from '@wiz/sim';
-import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions } from '@wiz/protocol';
+import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { getMap, level1 } from '@wiz/maps';
 import { GameServer, freeForAll } from '@wiz/server';
 import { FixedStepper, GameLoop, LobbyClient, type OnlineSession } from '../src/core/index.js';
@@ -67,9 +67,11 @@ function world(conditions: LinkConditions, clients = 1, seed = 1, scripts: (() =
   const net = new LoopbackNetwork(seed);
   const { server, lobby: match } = openServer(roundTicks, intermissionTicks);
   let now = 0;
+  const links: LoopbackLink[] = [];
   const list: (Client & ReturnType<typeof player>)[] = [];
   for (let i = 0; i < clients; i++) {
     const link = net.connect(conditions);
+    links.push(link);
     server.connect(link.server);
     list.push(Object.assign(player(link.client, `c${i}`, scripts[i] ?? script(i), () => now), { frozen: false, events: [] as SimEvent[] }));
   }
@@ -92,7 +94,7 @@ function world(conditions: LinkConditions, clients = 1, seed = 1, scripts: (() =
       });
     }
   };
-  return { net, server, match, clients: list, run };
+  return { net, server, match, clients: list, links, run };
 }
 
 describe('OnlineSession over a simulated network', () => {
@@ -151,6 +153,35 @@ describe('OnlineSession over a simulated network', () => {
     expect(c.session.ready).toBe(true);
     expect(c.session.stats.resyncs).toBeGreaterThanOrEqual(1);
     expect(c.session.stats.lead).toBeGreaterThan(0);
+  });
+
+  it('recovers from a short freeze without its next inputs being late', () => {
+    const w = world({ latencyMs: 75, jitterMs: 20, loss: 0.05 }, 1, 4);
+    w.run(4000);
+    const c = w.clients[0]!, { stats } = c.session;
+    const before = { ...stats };
+    for (let i = 0; i < 4; i++) {
+      c.frozen = true;
+      w.run(380); // about what building a level takes
+      c.frozen = false;
+      w.run(2500);
+    }
+    expect(stats.resyncs - before.resyncs).toBe(4);
+    expect(stats.mispredictions - before.mispredictions).toBeLessThanOrEqual(4);
+    expect(stats.targetSlack).toBeLessThanOrEqual(before.targetSlack + 1); // it didn't take the freeze for jitter
+    expect(Math.abs(stats.rttMs - before.rttMs)).toBeLessThan(25);
+  });
+
+  it('adapts at once when the connection gets slower mid-game', () => {
+    const w = world({ latencyMs: 30, jitterMs: 5, loss: 0 }, 1, 6);
+    w.run(4000);
+    const { stats } = w.clients[0]!.session;
+    const before = stats.mispredictions;
+    w.links[0]!.setConditions({ latencyMs: 90, jitterMs: 5, loss: 0 });
+    w.run(5000);
+    expect(stats.skips).toBe(1);
+    // Inputs already on their way are late whatever we do: about a round trip's worth, plus the few it takes to be sure.
+    expect(stats.mispredictions - before).toBeLessThan(25);
   });
 
   it('sends its view delay, so the server knows how far to rewind its hits', () => {

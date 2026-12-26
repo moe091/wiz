@@ -44,7 +44,7 @@ export class Hud implements SceneLayer {
       lines.push(
         `net  rtt ${n.rttMs.toFixed(0)} ms   lead ${n.lead} t   slack ${n.slack.toFixed(1)}/${n.targetSlack} t (jitter ${n.slackJitter.toFixed(1)})`,
         `     clock ×${n.clockScale.toFixed(3)}   remote −${n.remoteDelay.toFixed(1)} t   mispredict ${n.mispredictions}/${n.snapshots}` +
-          `   last fix ${n.lastCorrectionPx.toFixed(1)} px   resyncs ${n.resyncs}`,
+          `   last fix ${n.lastCorrectionPx.toFixed(1)} px   resyncs ${n.resyncs}   skips ${n.skips}`,
         `     ↓ ${(n.bytesIn / 1024).toFixed(0)} KB  ↑ ${(n.bytesOut / 1024).toFixed(0)} KB`,
       );
     }

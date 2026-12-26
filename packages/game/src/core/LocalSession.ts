@@ -8,7 +8,7 @@ import type { Session } from './Session.js';
 
 export interface LocalSessionOptions {
   readonly map: MapDef | CompiledMap;
-  /** Number of players on this machine. They get ids 0..n-1. */
+  /** Number of players on this machine. They get ids 0..n-1. None: just the empty level. */
   readonly localPlayers: number;
   readonly seed?: number;
   readonly config?: ConfigOverrides;
@@ -26,8 +26,8 @@ export class LocalSession implements Session {
   private overrides: ConfigOverrides;
 
   constructor(private readonly options: LocalSessionOptions) {
-    if (!Number.isInteger(options.localPlayers) || options.localPlayers < 1) {
-      throw new RangeError('localPlayers must be a positive integer');
+    if (!Number.isInteger(options.localPlayers) || options.localPlayers < 0) {
+      throw new RangeError('localPlayers must be a whole number');
     }
     this.localPlayerIds = Array.from({ length: options.localPlayers }, (_, i) => i);
     this.compiled = 'staticCount' in options.map ? options.map : compileMap(options.map);
