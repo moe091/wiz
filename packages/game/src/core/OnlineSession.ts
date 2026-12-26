@@ -1,22 +1,28 @@
 import {
-  MAX_VIEW_DELAY, NEUTRAL_INPUT, PLAYER_FIELDS, SUBPX, Simulation, TICK_RATE, compileMap, copyState, hashConfig, pathOffset, readConfig,
-  readState, type CompiledMap, type InputFrame, type MapDef, type PlayerConfig, type PlayerState, type SimConfig,
+  MAX_VIEW_DELAY, NEUTRAL_INPUT, PLAYER_FIELDS, SUBPX, Simulation, TICK_RATE, copyState, pathOffset,
+  readState, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
   type SimEvent, type SimState,
 } from '@wiz/sim';
-import {
-  MAX_INPUT_BATCH, PROTOCOL_VERSION, ProtocolError, decodeServer, encodeClient,
-  type Connection, type ServerMessage,
-} from '@wiz/protocol';
+import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
 import { EventQueue } from './EventQueue.js';
 import {
   interpolatePlayers, interpolateProjectiles, platformOffsets, type PlayerPose, type ProjectilePose, type RenderView,
 } from './RenderView.js';
 import type { Session } from './Session.js';
 
-export interface OnlineSessionOptions {
-  readonly connection: Connection;
-  readonly resolveMap: (id: string) => MapDef;
-  readonly name?: string;
+/** The connection a session plays over, shared by every round. Implemented by LobbyClient. */
+export interface ServerLink {
+  readonly rttMs: number;
+  readonly bytesIn: number;
+  readonly bytesOut: number;
+  /** Player names by id. */
+  readonly names: ReadonlyMap<number, string>;
+  /** Handles messages that have arrived, which may call the session's receive() or freeze(). */
+  pump(now: number): void;
+  send(m: ClientMessage, channel: Channel): void;
+}
+
+export interface SessionTuning {
   /** How far behind the newest snapshot remote players are drawn, in ticks. */
   readonly interpDelayTicks?: number;
   /** How early (ticks) we want our inputs to reach the server. More = safer against jitter, more latency. */
@@ -25,7 +31,17 @@ export interface OnlineSessionOptions {
   readonly inputRedundancy?: number;
 }
 
-export type OnlinePhase = 'connecting' | 'playing' | 'closed';
+export interface OnlineSessionOptions {
+  readonly link: ServerLink;
+  readonly playerId: number;
+  readonly round: number;
+  readonly mapId: string;
+  readonly map: CompiledMap;
+  readonly config: SimConfig;
+  /** Jitter measured in the last round (NetStats.slackJitter), so this one starts with the right margin. */
+  readonly knownJitter?: number;
+  readonly tuning?: SessionTuning;
+}
 
 export interface NetStats {
   rttMs: number;
@@ -56,7 +72,7 @@ const MAX_SNAPSHOTS = 64;
 const CHECK_FIELDS = ['x', 'y', 'vx', 'vy', 'mana', 'dashTicks', 'grounded'] as const;
 
 /**
- * Online play over any Connection.
+ * One round of online play.
  *
  * - Our player is predicted: inputs apply to a local Simulation immediately
  *   and are sent (redundantly) to the server.
@@ -69,22 +85,21 @@ const CHECK_FIELDS = ['x', 'y', 'vx', 'vy', 'mana', 'dashTicks', 'grounded'] as 
  *   other, so remote players never affect our prediction.
  */
 export class OnlineSession implements Session {
-  phase: OnlinePhase = 'connecting';
-  closeReason = '';
-  /** Map the server is running, known after the welcome. */
-  mapId = '';
+  readonly round: number;
+  readonly mapId: string;
+  readonly map: CompiledMap;
+  readonly localPlayerIds: readonly number[];
   clockScale = 1;
   readonly stats: NetStats = {
     rttMs: 0, slack: 0, slackJitter: 0, targetSlack: 0, lead: 0, clockScale: 1, snapshots: 0, mispredictions: 0, lastCorrectionPx: 0,
     resyncs: 0, bytesIn: 0, bytesOut: 0, remoteDelay: 0,
   };
 
-  private readonly conn: Connection;
-  private readonly opts: Required<Omit<OnlineSessionOptions, 'connection' | 'resolveMap' | 'name'>>;
-  private readonly inbox: Uint8Array[] = [];
-  private playerId = -1;
-  private config: SimConfig | null = null;
-  private compiled: CompiledMap | null = null;
+  private readonly link: ServerLink;
+  private readonly opts: Required<SessionTuning>;
+  private readonly playerId: number;
+  private readonly config: SimConfig;
+  private frozen = false;
   private sim: Simulation | null = null;
   private readonly prev: SimState = { tick: 0, rng: 0, players: [], projectiles: [] };
   private readonly events = new EventQueue();
@@ -106,62 +121,50 @@ export class OnlineSession implements Session {
    */
   private readonly castBlend = new Map<string, { x: number; y: number }>();
 
-  private helloAt = 0;
   private lastNow = -1;
-  private lastPingAt = -Infinity;
-  private pingId = 0;
   private slackSamples = 0;
 
-  constructor(private readonly options: OnlineSessionOptions) {
-    this.conn = options.connection;
-    this.opts = { interpDelayTicks: 3, targetSlackTicks: 2, inputRedundancy: 8, ...stripUndefined(options) };
+  constructor(options: OnlineSessionOptions) {
+    this.link = options.link;
+    this.playerId = options.playerId;
+    this.localPlayerIds = [options.playerId];
+    this.round = options.round;
+    this.mapId = options.mapId;
+    this.map = options.map;
+    this.config = options.config;
+    this.opts = { interpDelayTicks: 3, targetSlackTicks: 2, inputRedundancy: 8, ...options.tuning };
     if (this.opts.inputRedundancy < 1 || this.opts.inputRedundancy > MAX_INPUT_BATCH) {
       throw new RangeError(`inputRedundancy must be 1..${MAX_INPUT_BATCH}`);
     }
-    this.conn.onMessage = (d) => this.inbox.push(d);
-    this.conn.onClose = (reason) => this.close(reason);
-    this.send(encodeClient({ type: 'hello', protocol: PROTOCOL_VERSION, name: options.name ?? 'player' }), 'reliable');
+    this.stats.slackJitter = options.knownJitter ?? 0;
   }
 
+  /** The first snapshot is in: there is something to draw and play. */
   get ready(): boolean {
-    return this.phase === 'playing';
-  }
-
-  get map(): CompiledMap {
-    if (!this.compiled) throw new Error('not connected yet');
-    return this.compiled;
+    return this.sim !== null;
   }
 
   get playerConfig(): PlayerConfig {
-    if (!this.config) throw new Error('not connected yet');
     return this.config.player;
   }
 
-  get localPlayerIds(): readonly number[] {
-    return this.playerId >= 0 ? [this.playerId] : [];
+  /** Tick of the newest snapshot. */
+  get serverTick(): number {
+    return Math.max(0, this.lastAuthTick);
+  }
+
+  /** The round is over: stop predicting and hold the picture still. */
+  freeze(): void {
+    this.frozen = true;
   }
 
   pump(now: number): void {
-    if (this.lastNow < 0) {
-      this.lastNow = now;
-      this.helloAt ||= now;
-    }
-    const dt = Math.max(0, now - this.lastNow);
+    this.link.pump(now);
+    const dt = this.lastNow < 0 ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
-
-    for (const data of this.inbox.splice(0)) {
-      this.stats.bytesIn += data.length;
-      let m: ServerMessage;
-      try {
-        m = decodeServer(data);
-      } catch (e) {
-        if (e instanceof ProtocolError) continue;
-        throw e;
-      }
-      this.handle(m, now);
-      if (this.phase === 'closed') return;
-    }
-    if (this.phase !== 'playing') return;
+    this.stats.rttMs = this.link.rttMs;
+    this.stats.bytesIn = this.link.bytesIn;
+    this.stats.bytesOut = this.link.bytesOut;
 
     this.remoteClock += (dt * TICK_RATE) / 1000;
     const decay = Math.pow(0.8, dt / (1000 / 60));
@@ -171,16 +174,11 @@ export class OnlineSession implements Session {
       b.x *= decay;
       b.y *= decay;
     }
-
-    if (now - this.lastPingAt > 1000) {
-      this.lastPingAt = now;
-      this.send(encodeClient({ type: 'ping', id: this.pingId++, time: now }), 'unreliable');
-    }
   }
 
   tick(frames: readonly InputFrame[]): void {
     const sim = this.sim;
-    if (this.phase !== 'playing' || !sim) return;
+    if (!sim || this.frozen) return;
     const t = sim.tick;
     const src = frames[0] ?? NEUTRAL_INPUT;
     // How far in the past we see remote players right now: the server rewinds part of this for our hits.
@@ -192,7 +190,7 @@ export class OnlineSession implements Session {
     const n = Math.min(this.opts.inputRedundancy, t - this.lastAuthTick + 1, t + 1);
     const batch: InputFrame[] = [];
     for (let i = t - n + 1; i <= t; i++) batch.push(this.inputs.get(i) ?? NEUTRAL_INPUT);
-    this.send(encodeClient({ type: 'input', firstTick: t - n + 1, frames: batch }), 'unreliable');
+    this.link.send({ type: 'input', round: this.round, firstTick: t - n + 1, frames: batch }, 'unreliable');
 
     this.inputs.delete(t - HISTORY);
     this.predicted.delete(t - HISTORY);
@@ -200,6 +198,7 @@ export class OnlineSession implements Session {
   }
 
   view(alpha: number): RenderView {
+    if (this.frozen) alpha = 1;
     const sim = this.sim!;
     const cfg = this.playerConfig;
     const map = this.map;
@@ -219,7 +218,7 @@ export class OnlineSession implements Session {
     }
 
     // Projectiles are deterministic once launched, so all of them are drawn at the present, from prediction.
-    const spells = this.config!.spells;
+    const spells = this.config.spells;
     const projectiles: ProjectilePose[] = interpolateProjectiles(this.prev, sim.state, alpha, spells).map((q) => {
       let b = this.castBlend.get(q.key);
       if (!b && q.state.owner !== this.playerId) {
@@ -238,7 +237,7 @@ export class OnlineSession implements Session {
 
     return {
       map, playerConfig: cfg, spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
-      solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
+      solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles, names: this.link.names,
     };
   }
 
@@ -247,50 +246,12 @@ export class OnlineSession implements Session {
   }
 
   dispose(): void {
-    this.conn.close('client left');
-    this.close('client left');
+    this.freeze(); // the connection isn't ours to close
   }
 
-  private handle(m: ServerMessage, now: number): void {
-    switch (m.type) {
-      case 'welcome': {
-        if (m.protocol !== PROTOCOL_VERSION) return this.fail(`server protocol ${m.protocol}`);
-        let cfg: SimConfig;
-        try {
-          cfg = readConfig(m.config);
-        } catch (e) {
-          return this.fail(`bad config: ${String(e)}`);
-        }
-        if (hashConfig(cfg) !== m.configHash) return this.fail('config hash mismatch');
-        let def: MapDef;
-        try {
-          def = this.options.resolveMap(m.mapId);
-        } catch {
-          return this.fail(`unknown map ${m.mapId}`);
-        }
-        this.config = cfg;
-        this.compiled = compileMap(def);
-        this.playerId = m.playerId;
-        this.mapId = m.mapId;
-        this.stats.rttMs = now - this.helloAt;
-        break;
-      }
-      case 'snapshot':
-        this.onSnapshot(m);
-        break;
-      case 'pong': {
-        const rtt = now - m.time;
-        if (rtt >= 0) this.stats.rttMs = this.stats.rttMs ? this.stats.rttMs * 0.8 + rtt * 0.2 : rtt;
-        break;
-      }
-      case 'reject':
-        this.fail(m.reason);
-        break;
-    }
-  }
-
-  private onSnapshot(m: Extract<ServerMessage, { type: 'snapshot' }>): void {
-    if (!this.config || !this.compiled) return; // snapshot before welcome: ignore
+  /** Takes a snapshot of this round. */
+  receive(m: Extract<ServerMessage, { type: 'snapshot' }>): void {
+    if (this.frozen && this.sim) return; // only the first one matters then, to have something to show
     if (m.tick <= this.lastAuthTick) return; // stale or duplicate
     let state: SimState;
     try {
@@ -304,7 +265,9 @@ export class OnlineSession implements Session {
     this.snaps.push(state);
     if (this.snaps.length > MAX_SNAPSHOTS) this.snaps.shift();
 
-    if (this.slackSamples++ === 0) {
+    if (m.inputAck < 0) {
+      this.stats.slack = this.stats.targetSlack; // nothing of ours has arrived yet: no reason to adjust
+    } else if (this.slackSamples++ === 0) {
       this.stats.slack = m.inputSlack;
     } else {
       this.stats.slackJitter = this.stats.slackJitter * 0.95 + Math.abs(m.inputSlack - this.stats.slack) * 0.05;
@@ -314,11 +277,10 @@ export class OnlineSession implements Session {
     this.stats.targetSlack = Math.max(this.opts.targetSlackTicks, Math.ceil(1 + this.stats.slackJitter * 3));
 
     if (!this.sim) {
-      this.sim = new Simulation(this.compiled, { config: this.config });
+      this.sim = new Simulation(this.map, { config: this.config });
       this.lastAuthTick = m.tick;
       this.resync(m.state);
       this.remoteClock = m.tick - this.opts.interpDelayTicks;
-      this.phase = 'playing';
       return;
     }
 
@@ -378,14 +340,15 @@ export class OnlineSession implements Session {
     sim.restore(snapshot);
     copyState(sim.state, this.prev);
     this.correction.x = this.correction.y = 0;
-    const oneWayTicks = Math.ceil((this.stats.rttMs / 2) * (TICK_RATE / 1000));
-    const lead = oneWayTicks + Math.max(this.opts.targetSlackTicks, this.stats.targetSlack) + 1;
+    // The snapshot took one trip to get here and our input takes another to get back.
+    const roundTripTicks = Math.ceil(this.link.rttMs * (TICK_RATE / 1000));
+    const lead = roundTripTicks + Math.max(this.opts.targetSlackTicks, this.stats.targetSlack) + 1;
     for (let i = 0; i < lead; i++) this.stepPredicted(this.inputs.get(sim.tick) ?? NEUTRAL_INPUT);
   }
 
   private stepPredicted(f: InputFrame): void {
     const sim = this.sim!;
-    if (this.playerId >= 0 && sim.getPlayer(this.playerId)) sim.setInput(this.playerId, f);
+    if (sim.getPlayer(this.playerId)) sim.setInput(this.playerId, f);
     copyState(sim.state, this.prev);
     const events = sim.step();
     // Trust prediction only where it is exact: our own movement and casts, and explosions on terrain
@@ -445,23 +408,6 @@ export class OnlineSession implements Session {
       players.set(id, { x: pose.x + (now.x - then.x) / SUBPX, y: pose.y + (now.y - then.y) / SUBPX, state: pose.state });
     }
   }
-
-  private send(data: Uint8Array, channel: 'reliable' | 'unreliable'): void {
-    if (!this.conn.open) return;
-    this.stats.bytesOut += data.length;
-    this.conn.send(data, channel);
-  }
-
-  private fail(reason: string): void {
-    this.conn.close(reason);
-    this.close(reason);
-  }
-
-  private close(reason: string): void {
-    if (this.phase === 'closed') return;
-    this.phase = 'closed';
-    this.closeReason = reason;
-  }
 }
 
 const tmpA = { x: 0, y: 0 };
@@ -472,10 +418,6 @@ function offsetAt(path: NonNullable<CompiledMap['solids'][number]['path']>, t: n
   pathOffset(path, i, tmpA);
   pathOffset(path, i + 1, tmpB);
   return { x: tmpA.x + (tmpB.x - tmpA.x) * f, y: tmpA.y + (tmpB.y - tmpA.y) * f };
-}
-
-function stripUndefined<T extends object>(o: T): Partial<T> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 /** Damage, deaths and respawns between two authoritative states, as events stamped with the newer tick. */

@@ -16,7 +16,7 @@ export const HELP_HTML = `
 <b>Fireball</b> left click (aims at the mouse) or F (aims with the direction keys) · aim at your feet to fireball-jump<br>
 <b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
 G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel zoom · 1–5 level look<br>
-<b>URL</b> ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server · ?server=ws://localhost:8787 (+ &amp;rtt=120&amp;jitter=20&amp;loss=5 to add lag) · &amp;auto=1 autopilot (auto=move: no shooting) · &amp;gfx=debug hitbox graphics
+<b>URL</b> ?offline=1 sandbox with tuning · ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server (+ &amp;round=20&amp;break=5) · ?server=ws://localhost:8787 (+ &amp;rtt=120&amp;jitter=20&amp;loss=5 to add lag) · &amp;auto=1 autopilot (auto=move: no shooting) · &amp;gfx=debug hitbox graphics
 `;
 
 export const HELP_HTML_2P = `

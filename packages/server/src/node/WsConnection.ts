@@ -1,5 +1,9 @@
 import type { WebSocket } from 'ws';
-import type { Connection } from '@wiz/protocol';
+import type { Channel, Connection } from '@wiz/protocol';
+
+/** Bytes waiting on a socket before unreliable messages are skipped, and before we give up on the client. */
+const BACKED_UP = 256 * 1024;
+const HOPELESS = 4 * 1024 * 1024;
 
 /** Server end of a WebSocket as a Connection. Both channels are reliable over TCP. */
 export class WsConnection implements Connection {
@@ -21,10 +25,12 @@ export class WsConnection implements Connection {
     return !this.closed;
   }
 
-  send(data: Uint8Array): void {
+  send(data: Uint8Array, channel: Channel): void {
     if (this.closed) return;
-    // Don't let a slow client grow our memory without bound: drop if the socket is backed up.
-    if (this.ws.bufferedAmount > 256 * 1024) return;
+    // Don't let a slow client grow our memory without bound. Snapshots can be skipped; a reliable message can't.
+    const waiting = this.ws.bufferedAmount;
+    if (channel === 'unreliable' && waiting > BACKED_UP) return;
+    if (waiting > HOPELESS) return this.close('connection too slow');
     this.ws.send(data);
   }
 

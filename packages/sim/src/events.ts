@@ -17,7 +17,7 @@ export interface SimEvent {
   readonly player: number;
   /** Counterpart: attacker for 'hit'/'death' (-1 if none), SpellId for 'cast'/'explode', else -1. */
   readonly other: number;
-  /** Damage dealt ('hit'), else 0. */
+  /** Health removed ('hit'), else 0. */
   readonly value: number;
   /** World position for 'explode' and 'hit' (units), else 0. */
   readonly x: number;

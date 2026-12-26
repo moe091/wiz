@@ -61,7 +61,8 @@ export class GameScene extends Phaser.Scene {
     this.effects = new EffectsRenderer(this);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.camera.zoomBy(dy > 0 ? 0.9 : 1.1));
     for (const l of this.layers) l.create(this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.layers.forEach((l) => l.destroy?.()));
+    // Removing the scene (a new round, or the end of the game) only emits DESTROY.
+    this.events.once(Phaser.Scenes.Events.DESTROY, () => this.layers.forEach((l) => l.destroy?.()));
   }
 
   /** Switches level visuals; can be called before the scene has started. */

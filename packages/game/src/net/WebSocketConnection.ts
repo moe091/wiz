@@ -22,7 +22,7 @@ export class WebSocketConnection implements Connection {
     this.ws.onmessage = (e: MessageEvent) => {
       if (e.data instanceof ArrayBuffer) this.onMessage?.(new Uint8Array(e.data));
     };
-    this.ws.onclose = (e: CloseEvent) => this.finish(e.reason || `socket closed (${e.code})`);
+    this.ws.onclose = (e: CloseEvent) => this.finish(e.reason || 'connection lost');
     this.ws.onerror = () => this.finish('connection failed');
   }
 

@@ -1,0 +1,22 @@
+{
+  "name": "@wiz/main-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Main server: which lobbies exist and how to join them. Never carries gameplay traffic.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@wiz/protocol": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "tsx": "^4.23.15"
+  }
+}

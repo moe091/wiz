@@ -1,59 +1,99 @@
 import { DEFAULT_MAP_ID } from '@wiz/maps';
-import type { LinkConditions } from '@wiz/protocol';
+import { TEST_LOBBY_ID, type LinkConditions } from '@wiz/protocol';
 import type { GraphicsMode } from './render/WorldRenderer.js';
 
 /** Which game to play and where it runs. */
 export type GameMode =
-  /** On this machine only, with one or two players on the keyboard. */
+  /** On this machine only, with one or two players on the keyboard. No rounds or scores. */
   | { readonly kind: 'offline'; readonly mapId: string; readonly players: 1 | 2 }
-  /** A real match server inside this page, over a simulated network. */
-  | { readonly kind: 'simulated'; readonly mapId: string; readonly bots: number; readonly link: LinkConditions }
-  /** A match server elsewhere, which picks the level. `link`: worse conditions to simulate on top of the real ones. */
-  | { readonly kind: 'server'; readonly url: string; readonly link: LinkConditions | null };
+  /** A real game server inside this page, over a simulated network. */
+  | {
+      readonly kind: 'simulated'; readonly mapId: string; readonly bots: number; readonly link: LinkConditions;
+      readonly roundSeconds: number; readonly intermissionSeconds: number;
+    }
+  /**
+   * A lobby on a game server, which picks the level. The url and ticket come from the main server.
+   * `link`: worse conditions to simulate on top of the real ones.
+   */
+  | { readonly kind: 'server'; readonly url: string; readonly ticket: string; readonly link: LinkConditions | null };
 
-/** Everything needed to start a game. Comes from the URL for now; a menu can build the same thing. */
-export interface GameOptions {
-  readonly mode: GameMode;
-  readonly playerName: string;
+/** Settings that apply to any game. */
+export interface GameSettings {
   readonly graphics: GraphicsMode;
   /** Plays for you, for testing. 'move' never shoots. */
   readonly autopilot: 'off' | 'move' | 'full';
 }
 
+/** Everything needed to start a game. */
+export interface GameOptions extends GameSettings {
+  readonly mode: GameMode;
+  readonly playerName: string;
+}
+
+export interface UrlOptions {
+  readonly settings: GameSettings;
+  /** Null when the URL doesn't say. */
+  readonly playerName: string | null;
+  /** A game to go straight into, or null to show the menu. */
+  readonly mode: GameMode | null;
+  /** Conditions to simulate on top of real connections, also ones made from the menu. */
+  readonly link: LinkConditions | null;
+}
+
 /**
- *   (none)                          offline, ?players=2 for two on one keyboard
+ *   (none)                          the menu
+ *   ?offline=1                      sandbox on this machine with the tuning panel; ?players=2 for two on one keyboard
  *   ?net=sim&rtt=120&jitter=20&loss=5&bots=2   in-page server over a simulated bad network
- *   ?server=ws://localhost:8787     real server; add rtt/jitter/loss to simulate a worse link on top
+ *        &round=20&break=5          shorter rounds and intermissions (seconds)
+ *   ?server=ws://localhost:8787     straight to a game server (&lobby=test); add rtt/jitter/loss to simulate a worse link on top
  *   &map=level1                     which level (a real server picks its own)
  *   &name=...                       player name
  *   &auto=1                         autopilot plays for you (runs, jumps, shoots); auto=move never shoots
  *   &gfx=debug                      draw exact hitboxes instead of character art
  */
-export function optionsFromUrl(params: URLSearchParams): GameOptions {
+export function optionsFromUrl(params: URLSearchParams): UrlOptions {
   const auto = params.get('auto');
   return {
+    settings: {
+      graphics: params.get('gfx') === 'debug' ? 'debug' : 'sprites',
+      autopilot: auto === null || auto === '0' || auto === 'false' ? 'off' : auto === 'move' ? 'move' : 'full',
+    },
+    playerName: params.get('name'),
     mode: modeFromUrl(params),
-    playerName: params.get('name') ?? 'player',
-    graphics: params.get('gfx') === 'debug' ? 'debug' : 'sprites',
-    autopilot: auto === null || auto === '0' || auto === 'false' ? 'off' : auto === 'move' ? 'move' : 'full',
+    link: extraLink(params),
   };
 }
 
-function modeFromUrl(params: URLSearchParams): GameMode {
-  const num = (key: string, fallback: number): number => {
-    const v = Number(params.get(key));
-    return params.has(key) && Number.isFinite(v) ? v : fallback;
+function number(params: URLSearchParams, key: string, fallback: number): number {
+  const v = Number(params.get(key));
+  return params.has(key) && Number.isFinite(v) ? v : fallback;
+}
+
+/** One-way conditions from ?rtt (ms, round trip), ?jitter (ms) and ?loss (%). */
+function linkFromUrl(params: URLSearchParams, rtt: number, jitter: number): LinkConditions {
+  return {
+    latencyMs: number(params, 'rtt', rtt) / 2,
+    jitterMs: number(params, 'jitter', jitter),
+    loss: number(params, 'loss', 0) / 100,
   };
-  /** One-way conditions from ?rtt (ms, round trip), ?jitter (ms) and ?loss (%). */
-  const link = (rtt: number, jitter: number): LinkConditions => ({
-    latencyMs: num('rtt', rtt) / 2,
-    jitterMs: num('jitter', jitter),
-    loss: num('loss', 0) / 100,
-  });
+}
+
+/** Conditions to add to a real link, if any were asked for. */
+function extraLink(params: URLSearchParams): LinkConditions | null {
+  return ['rtt', 'jitter', 'loss'].some((k) => params.has(k)) ? linkFromUrl(params, 0, 0) : null;
+}
+
+function modeFromUrl(params: URLSearchParams): GameMode | null {
   const mapId = params.get('map') ?? DEFAULT_MAP_ID;
   const url = params.get('server');
-  if (url) return { kind: 'server', url, link: ['rtt', 'jitter', 'loss'].some((k) => params.has(k)) ? link(0, 0) : null };
+  if (url) return { kind: 'server', url, ticket: params.get('lobby') ?? TEST_LOBBY_ID, link: extraLink(params) };
   // An empty ?server= has always meant the simulated one.
-  if (params.has('server') || params.get('net') === 'sim') return { kind: 'simulated', mapId, bots: num('bots', 1), link: link(100, 10) };
-  return { kind: 'offline', mapId, players: params.get('players') === '2' ? 2 : 1 };
+  if (params.has('server') || params.get('net') === 'sim') {
+    return {
+      kind: 'simulated', mapId, bots: number(params, 'bots', 1), link: linkFromUrl(params, 100, 10),
+      roundSeconds: Math.max(1, number(params, 'round', 300)), intermissionSeconds: Math.max(1, number(params, 'break', 15)),
+    };
+  }
+  if (['offline', 'players', 'map'].some((k) => params.has(k))) return { kind: 'offline', mapId, players: params.get('players') === '2' ? 2 : 1 };
+  return null;
 }

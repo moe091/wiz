@@ -1,5 +1,5 @@
 import { AIM_STEPS, Button, type InputFrame } from '@wiz/sim';
-import type { Bot } from './Match.js';
+import type { Bot } from './Lobby.js';
 
 /**
  * Wanders left and right, jumps and dashes now and then. Deterministic for a

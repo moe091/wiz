@@ -1,28 +1,49 @@
+import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { TICK_RATE } from '@wiz/sim';
-import { MAX_MESSAGE_BYTES } from '@wiz/protocol';
-import { DEFAULT_MAP_ID, getMap } from '@wiz/maps';
-import { Match } from './Match.js';
+import { GAME_SERVER_PORT, MAIN_SERVER_PORT, MAX_MESSAGE_BYTES, TEST_LOBBY_ID } from '@wiz/protocol';
+import { MAPS, getMap } from '@wiz/maps';
 import { wanderBot } from './bots.js';
+import { freeForAll } from './GameMode.js';
+import { GameServer } from './GameServer.js';
 import { WsConnection } from './node/WsConnection.js';
+import { startHeartbeat } from './node/heartbeat.js';
 
 /**
- * Node host for one match over WebSocket.
- *   PORT=8787 MAP=level1 BOTS=1 SNAPSHOT_INTERVAL=1 npm run dev:server
+ * Node host for a game server over WebSocket. Settings (environment):
+ *   PORT               8787
+ *   MAIN_URL           main server to report to (http://localhost:8786); "off" to run alone
+ *   PUBLIC_URL         ws(s):// address players reach us at; unset: the main server's own host
+ *   SERVER_KEY         shared with the main server
+ *   MAP                play only this level; unset: every level in turn
+ *   BOTS               bots in the test lobby (0)
+ *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15
+ *   SNAPSHOT_INTERVAL  ticks between snapshots (1)
  */
 const env = (key: string, fallback: string): string => process.env[key] ?? fallback;
-const port = Number(env('PORT', '8787'));
-const map = getMap(env('MAP', DEFAULT_MAP_ID));
+const port = Number(env('PORT', String(GAME_SERVER_PORT)));
+const mainUrl = env('MAIN_URL', `http://localhost:${MAIN_SERVER_PORT}`);
+const publicUrl = process.env.PUBLIC_URL ?? null;
+const levels = process.env.MAP ? [getMap(process.env.MAP)] : MAPS;
 const bots = Number(env('BOTS', '0'));
 const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 
-const match = new Match({ mapId: map.id, map: map.def, snapshotInterval });
-for (let i = 0; i < bots; i++) match.addBot(wanderBot(i + 1));
+const server = new GameServer({
+  onError: (e, lobbyId) => console.error(`[server] ${lobbyId ? `lobby "${lobbyId}" failed and was restarted` : 'error in a client message'}:`, e),
+  onLobby: (lobby) => {
+    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(wanderBot(i + 1));
+  },
+});
+server.openLobby({
+  id: TEST_LOBBY_ID, name: 'Test Lobby', levels, snapshotInterval, seed: Date.now() | 0,
+  mode: freeForAll(Number(env('ROUND_SECONDS', '300')) * TICK_RATE),
+  intermissionTicks: Number(env('INTERMISSION_SECONDS', '15')) * TICK_RATE,
+});
 
 const wss = new WebSocketServer({ port, maxPayload: MAX_MESSAGE_BYTES });
 wss.on('connection', (ws, req) => {
   console.log(`[server] connection from ${req.socket.remoteAddress ?? '?'}`);
-  match.connect(new WsConnection(ws));
+  server.connect(new WsConnection(ws));
 });
 
 // Fixed 60 Hz loop. Timers are coarse, so catch up from the measured time (up to 5 ticks).
@@ -35,14 +56,24 @@ setInterval(() => {
   last = now;
   while (acc >= tickMs) {
     acc -= tickMs;
-    match.tick();
+    server.tick();
   }
 }, 1);
 
+// Traffic and players, while there are any.
 setInterval(() => {
-  const s = match.stats;
-  const clients = match.clientStats().map((c) => `${c.name}#${c.id} slack ${c.slack} missed ${c.missed}`).join(', ');
-  console.log(`[server] tick ${s.tick} players ${s.players} out ${(s.bytesOut / 1024).toFixed(0)} KB in ${(s.bytesIn / 1024).toFixed(0)} KB ${clients}`);
+  const s = server.stats;
+  for (const { id } of server.listings()) {
+    const lobby = server.lobby(id);
+    const clients = lobby?.clientStats() ?? [];
+    if (!lobby || clients.length === 0) continue;
+    const who = clients.map((c) => `${c.name}#${c.id} slack ${c.slack} missed ${c.missed}`).join(', ');
+    console.log(`[server] ${id} round ${lobby.round.number} tick ${lobby.round.sim.tick} out ${(s.bytesOut / 1024).toFixed(0)} KB in ${(s.bytesIn / 1024).toFixed(0)} KB ${who}`);
+  }
 }, 5000).unref();
 
-console.log(`[server] ${map.name} on ws://localhost:${port} (${TICK_RATE} Hz, snapshot every ${snapshotInterval} tick(s), ${bots} bot(s))`);
+if (mainUrl !== 'off') {
+  const serverId = randomUUID();
+  startHeartbeat(mainUrl, env('SERVER_KEY', 'dev'), () => ({ serverId, url: publicUrl, port, lobbies: server.listings() }));
+}
+console.log(`[server] game server on ws://localhost:${port} (${TICK_RATE} Hz, snapshot every ${snapshotInterval} tick(s), ${bots} bot(s))`);

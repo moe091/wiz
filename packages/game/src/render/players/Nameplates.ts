@@ -6,11 +6,13 @@ import { isDead } from './PlayerBodies.js';
 
 const COLORS = { hp: 0xa3be8c, hpLow: 0xbf616a, mana: 0x81a1c1 };
 
-/** Health and mana bars above each player, plus a small aim tick. Independent of how bodies are drawn. */
+/** Name, health and mana above each player, plus a small aim tick. Independent of how bodies are drawn. */
 export class Nameplates {
   private readonly g: Phaser.GameObjects.Graphics;
 
-  constructor(scene: Phaser.Scene) {
+  private readonly names = new Map<number, Phaser.GameObjects.Text>();
+
+  constructor(private readonly scene: Phaser.Scene) {
     this.g = scene.add.graphics().setDepth(15);
   }
 
@@ -20,7 +22,13 @@ export class Nameplates {
     const w = toPx(cfg.width), h = toPx(cfg.height);
     const top = Math.max(h, bodyHeight);
     const g = this.g.clear();
-    for (const { x, y, state: p } of view.players.values()) {
+    for (const [id, text] of this.names) {
+      text.setVisible(false); // until its player turns out to be in view and alive
+      if (view.names.has(id)) continue;
+      text.destroy();
+      this.names.delete(id);
+    }
+    for (const [id, { x, y, state: p }] of view.players) {
       if (isDead(p)) continue;
       const cx = x + w / 2, feet = y + h;
 
@@ -38,6 +46,21 @@ export class Nameplates {
       g.fillRect(bx, by, bw * hpFrac, 4);
       g.fillStyle(COLORS.mana, 1);
       g.fillRect(bx, by + 5, bw * (p.mana / cfg.maxMana), 3);
+
+      const name = view.names.get(id);
+      if (name) this.nameText(id, name).setPosition(cx, by - 2).setVisible(true);
     }
+  }
+
+  private nameText(id: number, name: string): Phaser.GameObjects.Text {
+    let text = this.names.get(id);
+    if (!text) {
+      const style = { fontFamily: 'system-ui, sans-serif', fontSize: '11px', fontStyle: 'bold', color: '#f4efe0', stroke: '#04100c', strokeThickness: 3 };
+      // Drawn at a higher resolution, because the camera zooms in on it.
+      text = this.scene.add.text(0, 0, name, style).setOrigin(0.5, 1).setDepth(15).setResolution(3);
+      this.names.set(id, text);
+    }
+    if (text.text !== name) text.setText(name);
+    return text;
   }
 }

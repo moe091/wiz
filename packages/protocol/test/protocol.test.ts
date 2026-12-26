@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, BUTTON_MASK, Simulation, makeConfig, writeConfig, hashConfig, px, rect } from '@wiz/sim';
 import {
-  ConditionedConnection, LoopbackNetwork, MAX_INPUT_BATCH, channelOf, PROTOCOL_VERSION, ProtocolError,
+  ConditionedConnection, LoopbackNetwork, MAX_INPUT_BATCH, MAX_NAME_LENGTH, channelOf, PROTOCOL_VERSION, ProtocolError,
   decodeClient, decodeServer, encodeClient, encodeServer, type ClientMessage, type ServerMessage,
 } from '../src/index.js';
 
@@ -16,8 +16,8 @@ function snapshotState(): Int32Array {
 describe('codec', () => {
   it('round-trips every client message', () => {
     const msgs: ClientMessage[] = [
-      { type: 'hello', protocol: PROTOCOL_VERSION, name: 'moe' },
-      { type: 'input', firstTick: 123456, frames: [{ buttons: 1, aim: 0, viewDelay: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1, viewDelay: 0 }] },
+      { type: 'hello', protocol: PROTOCOL_VERSION, ticket: 'test', name: 'moe' },
+      { type: 'input', round: 3, firstTick: 123456, frames: [{ buttons: 1, aim: 0, viewDelay: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1, viewDelay: 0 }] },
       { type: 'ping', id: 9, time: 12345.678 },
     ];
     for (const m of msgs) expect(decodeClient(encodeClient(m))).toEqual(m);
@@ -26,8 +26,12 @@ describe('codec', () => {
   it('round-trips every server message', () => {
     const cfg = makeConfig();
     const msgs: ServerMessage[] = [
-      { type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 3, mapId: 'level1', snapshotInterval: 1, config: writeConfig(cfg), configHash: hashConfig(cfg) },
-      { type: 'snapshot', tick: 999, inputAck: 1003, inputSlack: -4, state: snapshotState() },
+      { type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 3, snapshotInterval: 1 },
+      { type: 'roster', players: [{ id: 0, name: 'moe' }, { id: 255, name: 'x'.repeat(MAX_NAME_LENGTH) }] },
+      { type: 'roundStart', round: 65535, mapId: 'level1', modeId: 'ffa', endTick: 18000, config: writeConfig(cfg), configHash: hashConfig(cfg) },
+      { type: 'scores', round: 3, rows: [{ playerId: 0, kills: 1, deaths: 2, assists: 3, damage: 123456 }] },
+      { type: 'roundEnd', round: 3, winnerId: -1, nextRoundMs: 15000, standings: [{ playerId: 255, kills: 1, deaths: 2, assists: 3, damage: 4, name: 'moe' }] },
+      { type: 'snapshot', round: 3, tick: 999, inputAck: 1003, inputSlack: -4, state: snapshotState() },
       { type: 'pong', id: 1, time: 55.5, serverTick: 77 },
       { type: 'reject', reason: 'server full' },
     ];
@@ -37,22 +41,22 @@ describe('codec', () => {
   it('keeps a 10-player snapshot small', () => {
     const sim = new Simulation({ solids: [rect(0, px(100), px(400), px(20))], spawns: [{ x: px(10), y: px(10) }] });
     for (let i = 0; i < 10; i++) sim.addPlayer(i);
-    const bytes = encodeServer({ type: 'snapshot', tick: 1, inputAck: 0, inputSlack: 0, state: sim.snapshot() });
+    const bytes = encodeServer({ type: 'snapshot', round: 3, tick: 1, inputAck: 0, inputSlack: 0, state: sim.snapshot() });
     // Combat fields and lag-compensation history made states bigger; varints keep it in check.
     // Delta compression against acked snapshots is the next step if bandwidth matters.
     expect(bytes.length).toBeLessThan(1400);
   });
 
   it('rejects malformed messages with ProtocolError, never anything else', () => {
-    const good = encodeClient({ type: 'input', firstTick: 5, frames: [{ buttons: 3, aim: 1, viewDelay: 0 }] });
+    const good = encodeClient({ type: 'input', round: 3, firstTick: 5, frames: [{ buttons: 3, aim: 1, viewDelay: 0 }] });
     const cases: Uint8Array[] = [
       new Uint8Array(0),
       new Uint8Array([250]),
       good.subarray(0, good.length - 1), // truncated
       new Uint8Array([...good, 0]), // trailing byte
-      new Uint8Array([2, 0, 0, 0, 0, MAX_INPUT_BATCH + 1]), // oversized batch
-      new Uint8Array([2, 0, 0, 0, 0, 0]), // empty batch
-      new Uint8Array([1, 1, 0, 3, 0x41, 0x0a, 0x41]), // control char in name
+      new Uint8Array([2, 0, 0, 0, 0, 0, 0, MAX_INPUT_BATCH + 1]), // oversized batch
+      new Uint8Array([2, 0, 0, 0, 0, 0, 0, 0]), // empty batch
+      new Uint8Array([1, 1, 0, 0, 3, 0x41, 0x0a, 0x41]), // control char in name
       new Uint8Array(20000),
     ];
     for (const c of cases) expect(() => decodeClient(c)).toThrow(ProtocolError);
@@ -61,7 +65,7 @@ describe('codec', () => {
     const rnd = (): number => ((s = (s * 1103515245 + 12345) >>> 0) >>> 16) & 0xff;
     for (let i = 0; i < 2000; i++) {
       const b = new Uint8Array(1 + (rnd() % 40)).map(() => rnd());
-      b[0] = [1, 2, 3, 64, 65, 66, 67][rnd() % 7]!;
+      b[0] = [1, 2, 3, 64, 65, 66, 67, 68, 69, 70, 71][rnd() % 11]!;
       for (const decode of [decodeClient, decodeServer]) {
         try {
           decode(b);
@@ -74,13 +78,13 @@ describe('codec', () => {
 
   it('round-trips extreme int32 values through varints', () => {
     const state = new Int32Array([0, 1, -1, 63, -64, 64, 2 ** 31 - 1, -(2 ** 31), 123456789, -987654321]);
-    const back = decodeServer(encodeServer({ type: 'snapshot', tick: 1, inputAck: -1, inputSlack: 0, state }));
+    const back = decodeServer(encodeServer({ type: 'snapshot', round: 3, tick: 1, inputAck: -1, inputSlack: 0, state }));
     expect(back.type === 'snapshot' && [...back.state]).toEqual([...state]);
   });
 
   it('refuses to encode invalid strings', () => {
-    expect(() => encodeClient({ type: 'hello', protocol: 1, name: 'x'.repeat(100) })).toThrow(ProtocolError);
-    expect(() => encodeClient({ type: 'hello', protocol: 1, name: 'é' })).toThrow(ProtocolError);
+    expect(() => encodeClient({ type: 'hello', protocol: 1, ticket: '', name: 'x'.repeat(100) })).toThrow(ProtocolError);
+    expect(() => encodeClient({ type: 'hello', protocol: 1, ticket: '', name: 'é' })).toThrow(ProtocolError);
   });
 });
 
@@ -122,13 +126,14 @@ describe('LoopbackNetwork', () => {
 });
 
 describe('ConditionedConnection', () => {
-  const hello = encodeClient({ type: 'hello', protocol: PROTOCOL_VERSION, name: 'a' });
+  const hello = encodeClient({ type: 'hello', protocol: PROTOCOL_VERSION, ticket: 'test', name: 'a' });
   const ping = encodeClient({ type: 'ping', id: 1, time: 0 });
   const pong = encodeServer({ type: 'pong', id: 1, time: 0, serverTick: 0 });
 
   it('knows which messages are reliable from their bytes', () => {
     expect(channelOf(hello)).toBe('reliable');
     expect(channelOf(encodeServer({ type: 'reject', reason: 'x' }))).toBe('reliable');
+    expect(channelOf(encodeServer({ type: 'scores', round: 1, rows: [] }))).toBe('reliable');
     expect(channelOf(ping)).toBe('unreliable');
     expect(channelOf(pong)).toBe('unreliable');
   });

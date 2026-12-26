@@ -40,10 +40,11 @@ export function updateLife(ctx: StepContext, p: PlayerState): boolean {
 
 export function applyDamage(ctx: StepContext, target: PlayerState, amount: number, attacker: number): void {
   if (amount <= 0 || !isVulnerable(target)) return;
-  target.hp -= amount;
+  const dealt = Math.min(amount, target.hp); // overkill doesn't count, in damage numbers or scores
+  target.hp -= dealt;
   target.lastHitBy = attacker;
   const { width, height } = ctx.cfg;
-  emit(ctx, 'hit', target.id, attacker, amount, target.x + (width >> 1), target.y + (height >> 1));
+  emit(ctx, 'hit', target.id, attacker, dealt, target.x + (width >> 1), target.y + (height >> 1));
   if (target.hp <= 0) kill(ctx, target, attacker);
 }
 

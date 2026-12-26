@@ -23,6 +23,8 @@ export interface RenderView {
   readonly projectiles: readonly ProjectilePose[];
   /** Every spell, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
+  /** Names to show over players, by id. Players without one show none. */
+  readonly names: ReadonlyMap<number, string>;
 }
 
 export interface ProjectilePose extends Vec {
@@ -104,6 +106,8 @@ export function interpolateProjectiles(
   return out;
 }
 
+const NO_NAMES: ReadonlyMap<number, string> = new Map();
+
 /** View of a single simulation stepping from `previous` to `current`. */
 export function buildRenderView(
   map: CompiledMap,
@@ -120,5 +124,6 @@ export function buildRenderView(
     map, playerConfig, spells, localPlayerIds, tick: current.tick, players,
     solidOffsets: platformOffsets(map, current.tick, alpha),
     projectiles: interpolateProjectiles(previous, current, alpha, spells),
+    names: NO_NAMES,
   };
 }

@@ -1,0 +1,201 @@
+import Phaser from 'phaser';
+import { getMap, type MapEntry } from '@wiz/maps';
+import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
+import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
+import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel } from './debug/index.js';
+import {
+  AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_SOLO,
+  PointerDevice, type InputSource,
+} from './input/index.js';
+import type { GameMode, GameOptions } from './launch.js';
+import { SimulatedServer, WebSocketConnection } from './net/index.js';
+import { PLAYER_CHARACTER } from './render/anim/characters.js';
+import { GameScene } from './render/GameScene.js';
+import { THEMES } from './render/world/themes/index.js';
+import { MatchUi } from './ui/index.js';
+
+/**
+ * Composition root of a game: the only module that knows every layer. Turns
+ * GameOptions into a running game: picks the session and input sources;
+ * everything else is the same in every mode.
+ */
+const $ = (id: string): HTMLElement => document.getElementById(id)!;
+const now = (): number => performance.now();
+
+/** Undoes what starting a game set up, newest first. */
+type Cleanup = (() => void)[];
+
+/**
+ * Starts a game. Resolves, once it is running, to a function that ends it.
+ * @param onExit the game is over for the player: they left (no reason), or lost the connection. Already cleaned up.
+ */
+export async function startGame(options: GameOptions, onExit: (reason: string | null) => void): Promise<() => void> {
+  const cleanup: Cleanup = [];
+  let running = false;
+  const stop = (): void => {
+    running = false;
+    for (const f of cleanup.splice(0).reverse()) f();
+  };
+  const exit = (reason: string | null): void => {
+    if (!running) return;
+    stop();
+    onExit(reason);
+  };
+  try {
+    const stage = new Stage(options, cleanup);
+    if (options.mode.kind === 'offline') startOffline(options.mode, stage, cleanup);
+    // From a timer: never tear the game down in the middle of one of its own frames.
+    else await playOnline(options.mode, options.playerName, stage, cleanup, (reason) => setTimeout(() => exit(reason), 0));
+    document.body.classList.add('in-game');
+    cleanup.push(() => document.body.classList.remove('in-game'));
+    running = true;
+  } catch (e) {
+    stop();
+    throw e;
+  }
+  return stop;
+}
+
+/** The canvas and the controls. Plays one session at a time, on whatever level it is on. */
+class Stage {
+  private game: Phaser.Game | null = null;
+  private scene: GameScene | null = null;
+  private lookPanel: { dispose(): void } | null = null;
+  private readonly inputs: LocalInputs;
+  private aimPlayer = 0;
+
+  constructor(private readonly options: GameOptions, cleanup: Cleanup) {
+    const { mode, autopilot } = options;
+    const twoPlayers = mode.kind === 'offline' && mode.players === 2;
+    $('help').innerHTML = twoPlayers ? HELP_HTML_2P : HELP_HTML;
+    // Mouse aim needs the player's on-screen position, known once a scene runs.
+    const keyboard = new KeyboardDevice(window), pointer = new PointerDevice($('game'));
+    const sources: InputSource[] = twoPlayers
+      ? [new KeyboardSource(keyboard, KEYS_SHARED_LEFT), new KeyboardSource(keyboard, KEYS_SHARED_RIGHT)]
+      : autopilot !== 'off'
+        ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => this.scene?.surroundings(this.aimPlayer) ?? null })]
+        : [new KeyboardSource(keyboard, KEYS_SOLO, { device: pointer, bindings: MOUSE_SOLO, origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null })];
+    this.inputs = new LocalInputs(sources, [keyboard, pointer]);
+    cleanup.push(() => {
+      this.lookPanel?.dispose();
+      this.game?.destroy(true);
+      this.inputs.dispose();
+    });
+  }
+
+  show(session: Session, level: MapEntry): void {
+    const { graphics } = this.options;
+    this.aimPlayer = session.localPlayerIds[0] ?? 0;
+    const loop = new GameLoop(session, this.inputs, undefined, now);
+    const scene = new GameScene({
+      loop, level, graphics, character: PLAYER_CHARACTER, layers: [new DebugTools(session, level.labels, $('hud'))],
+    });
+    this.lookPanel?.dispose();
+    if (graphics === 'sprites') {
+      this.lookPanel = createLookPanel($('look'), level.theme, THEMES[level.theme].look, (look) => scene.setLook(look));
+    }
+    if (this.game) {
+      // Same canvas, new scene: creating a WebGL context per round would run into the browser's limit.
+      this.game.scene.remove('game');
+      this.game.scene.add('game', scene, true);
+    } else {
+      this.game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: 'game',
+        backgroundColor: '#1d212b',
+        scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
+        scene: [scene],
+      });
+    }
+    this.scene = scene;
+    // Dev-only handle for poking at the running game from the console.
+    if (import.meta.env.DEV) Object.assign(window, { wiz: { loop, session, inputs: this.inputs, game: this.game } });
+  }
+}
+
+function startOffline({ mapId, players }: Extract<GameMode, { kind: 'offline' }>, stage: Stage, cleanup: Cleanup): void {
+  const level = getMap(mapId);
+  let session: LocalSession | null = null;
+  $('panel').hidden = false;
+  cleanup.push(() => ($('panel').hidden = true));
+  const tuning = createTuningPanel($('panel'), {
+    onChange: (overrides) => {
+      try {
+        session?.reconfigure(overrides);
+      } catch (e) {
+        console.error('[tuning]', e instanceof Error ? e.message : e);
+      }
+    },
+  });
+  session = new LocalSession({ map: level.def, localPlayers: players, config: tuning.overrides });
+  stage.show(session, level);
+}
+
+/** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once the first is on screen. */
+async function playOnline(
+  mode: Exclude<GameMode, { kind: 'offline' }>, name: string, stage: Stage, cleanup: Cleanup, onExit: (reason: string | null) => void,
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    let ui: MatchUi | null = null;
+    let left = false;
+    cleanup.push(() => (left = true));
+    const lobby = new LobbyClient({
+      connection: connect(mode, cleanup),
+      ticket: mode.kind === 'server' ? mode.ticket : TEST_LOBBY_ID,
+      name,
+      resolveMap: (id) => getMap(id).def,
+      // Outside the current frame: the scene it replaces may be the one drawing right now.
+      onRound: (session) => setTimeout(() => {
+        if (left) return;
+        stage.show(session, getMap(session.mapId));
+        ui ??= startMatchUi(lobby, cleanup, () => onExit(null));
+        resolve();
+      }, 0),
+      onClosed: (reason) => {
+        reject(new Error(`Could not join: ${reason}`)); // ignored if we were already in
+        onExit(`Disconnected: ${reason}`);
+      },
+    });
+    cleanup.push(() => lobby.dispose());
+    if (import.meta.env.DEV) Object.assign(window, { wizLobby: lobby });
+    // Also runs before the first frame and while the tab is hidden; see LobbyClient.pump.
+    const timer = setInterval(() => lobby.pump(now()), 100);
+    cleanup.push(() => clearInterval(timer));
+  });
+}
+
+function startMatchUi(lobby: LobbyClient, cleanup: Cleanup, onLeave: () => void): MatchUi {
+  const ui = new MatchUi($('ui'), lobby, onLeave);
+  let frame = 0;
+  const draw = (): void => {
+    ui.update(now());
+    frame = requestAnimationFrame(draw);
+  };
+  draw();
+  cleanup.push(() => {
+    cancelAnimationFrame(frame);
+    ui.dispose();
+  });
+  return ui;
+}
+
+/** Opens the line to a game server, or to one simulated in this page. */
+function connect(mode: Exclude<GameMode, { kind: 'offline' }>, cleanup: Cleanup): Connection {
+  if (mode.kind === 'simulated') {
+    const server = new SimulatedServer({
+      level: getMap(mode.mapId), bots: mode.bots, conditions: mode.link,
+      roundSeconds: mode.roundSeconds, intermissionSeconds: mode.intermissionSeconds,
+    });
+    server.start(now);
+    cleanup.push(() => server.stop());
+    if (import.meta.env.DEV) Object.assign(window, { wizServer: server });
+    return server.connect();
+  }
+  const socket = new WebSocketConnection(mode.url);
+  if (!mode.link) return socket;
+  // Simulated latency/jitter/loss on top of the real link, both ways.
+  const lagged = new ConditionedConnection(socket, { up: mode.link, seed: Date.now() | 0 }, now());
+  const timer = setInterval(() => lagged.update(now()), 1);
+  cleanup.push(() => clearInterval(timer));
+  return lagged;
+}

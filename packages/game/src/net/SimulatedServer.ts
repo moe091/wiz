@@ -1,39 +1,45 @@
-import { TICK_RATE, type MapDef } from '@wiz/sim';
-import { LoopbackNetwork, type Connection, type LinkConditions } from '@wiz/protocol';
-import { Match, wanderBot } from '@wiz/server';
+import { TICK_RATE } from '@wiz/sim';
+import { LoopbackNetwork, TEST_LOBBY_ID, type Connection, type LinkConditions } from '@wiz/protocol';
+import { GameServer, freeForAll, wanderBot, type Level } from '@wiz/server';
 
 export interface SimulatedServerOptions {
-  readonly mapId: string;
-  readonly map: MapDef;
+  readonly level: Level;
   readonly conditions: LinkConditions;
   readonly bots?: number;
+  /** Shorter than the real thing, to test what happens around the end of a round. */
+  readonly roundSeconds?: number;
+  readonly intermissionSeconds?: number;
 }
 
 /**
- * The real server Match running inside this page, reached through an
+ * The real GameServer running inside this page, reached through an
  * in-memory network with simulated latency, jitter and loss. Same code
  * paths as online play, minus the sockets: the quickest way to feel and
  * debug netcode without starting a server.
  */
 export class SimulatedServer {
-  readonly match: Match;
+  readonly server: GameServer;
   private readonly net = new LoopbackNetwork(Date.now() | 0);
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
   private acc = 0;
 
   constructor(private readonly opts: SimulatedServerOptions) {
-    this.match = new Match({ mapId: opts.mapId, map: opts.map });
-    for (let i = 0; i < (opts.bots ?? 0); i++) this.match.addBot(wanderBot(i + 1));
+    this.server = new GameServer({ onError: (e) => console.error('[simulated server]', e) });
+    const lobby = this.server.openLobby({
+      id: TEST_LOBBY_ID, name: 'Simulated Lobby', levels: [opts.level], seed: Date.now() | 0,
+      mode: freeForAll((opts.roundSeconds ?? 300) * TICK_RATE), intermissionTicks: (opts.intermissionSeconds ?? 15) * TICK_RATE,
+    });
+    for (let i = 0; i < (opts.bots ?? 0); i++) lobby.addBot(wanderBot(i + 1));
   }
 
   connect(): Connection {
     const link = this.net.connect(this.opts.conditions);
-    this.match.connect(link.server);
+    this.server.connect(link.server);
     return link.client;
   }
 
-  /** Runs the match at 60 Hz and delivers packets, on a timer independent of rendering. */
+  /** Runs the server at 60 Hz and delivers packets, on a timer independent of rendering. */
   start(now: () => number = () => performance.now()): void {
     if (this.timer) return;
     this.last = now();
@@ -45,7 +51,7 @@ export class SimulatedServer {
       this.net.update(t);
       while (this.acc >= tickMs) {
         this.acc -= tickMs;
-        this.match.tick();
+        this.server.tick();
       }
       this.net.update(t);
     }, 2);

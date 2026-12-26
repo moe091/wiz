@@ -1,0 +1,139 @@
+# wiz: online architecture and netcode
+
+The agreed design for everything online, and why. Read it before changing the
+server, protocol, match flow, or anything a player can do (movement, spells,
+effects). If a decision changes, change this file in the same commit.
+Code layout, commands and sim rules are in `CLAUDE.md`; not repeated here.
+
+Status: **[built]** in the code · **[next]** agreed, not started · **[launch]** required before real players.
+
+## 1. Priorities
+
+1. **Netcode quality comes first.** Own actions feel instant, hits feel fair, bad links degrade gently. A feature that can't be made to feel right online gets redesigned, not shipped with an exception.
+2. The server decides everything that matters; clients send inputs, never outcomes.
+3. Indie scale: a few processes, no Kubernetes. Every piece must allow growing to more machines and regions without a rewrite.
+
+## 2. Processes
+
+```
+menu ──HTTP──► main server (one, worldwide) ──► database [next]
+  │               ▲ heartbeat: url, lobbies   │ "open a lobby" [next]
+  │               └──────────────┐            ▼
+  └──WebSocket──────────► game servers (1+ per region) ── many lobbies each
+```
+
+| Process | Package | Owns | Must not |
+|---|---|---|---|
+| Main server | `packages/main-server` | Lobby list, joining; later matchmaking, custom lobbies, accounts | Carry gameplay traffic or know game rules |
+| Game server | `packages/server` | Lobbies, rounds, the authoritative sim | Touch the database |
+| Client | `packages/game` | Prediction, drawing, menus | Decide outcomes or scores |
+
+Decisions:
+- **One main server for all regions.** Menu latency doesn't matter. Only game servers are regional.
+- **Main server is its own process**, so updating or crashing it never interrupts matches: if it is down, menus fail and games continue.
+- **Many lobbies per game server process**, not one process each. Measured (Ryzen 7700X, no socket cost): a 10-player lobby is 0.4% of a core, 20 lobbies 7.5%; a bare process is ~100 MB. Start with a cap of ~20 lobbies per process, one process per core.
+- **A failing lobby closes alone.** `GameServer` catches errors per lobby. An endless loop still takes the process down; accepted.
+- **A lobby doesn't know where it runs** (no sockets, timers, process or env access), so it can move to its own process or a worker later.
+- **The live lobby list is never stored in the database.** Game servers report it by heartbeat and the main server keeps it in memory, dropping servers that go quiet. After a restart it refills by itself. The database is for what must last: accounts, stats, match results, character choices.
+
+### Joining
+1. `GET /lobbies`, then `POST /lobbies/:id/join` on the main server.
+2. Reply: `{ url, ticket }`, the game server's address and a pass for that lobby.
+3. The client opens `url` and sends `hello { protocol, ticket, name }`.
+
+The client treats the ticket as opaque. Today it is just the lobby id **[built]**. **[launch]** it becomes signed by the main server, short-lived and single-use, and carries account id, lobby, team and loadout, so the game server trusts it without calling anyone.
+
+### How planned features fit
+- **Custom lobby:** main server picks a game server with room, asks it to `openLobby(settings)`, returns a ticket.
+- **Queues (FFA, 1v1, 2v2, 3v3):** main server collects players, opens a lobby for them, gives each a ticket. Team modes need a team per member, a team-aware `GameMode`, and friendly-fire rules in the sim.
+- **Character customization / classes:** choices stored per account, delivered in the ticket, validated by the server, applied through `addPlayer(id, loadout)`. Cosmetics go in the roster; anything affecting play goes in sim state or config.
+- **Results and stats:** the game server reports each finished round to the main server, which writes the database.
+
+## 3. Lobby, round, mode (`packages/server`)
+
+| | Lifetime | Responsibility |
+|---|---|---|
+| `GameServer` | process | Accepts connections, routes a ticket to its lobby, contains failures |
+| `Lobby` | until closed | Members (players and bots), names, phase: `playing` → `intermission` → `playing`… |
+| `Round` | one match | A fresh `Simulation` on one map, plus its `Scoreboard` |
+| `GameMode` | constant | Round length, ranking, winner, optional early end |
+
+- **Rules stay out of the sim.** Scores come from the authoritative `SimEvent`s, so a new mode can't break prediction. If a mode needs a world object that players interact with (a flag, a capture zone), that object belongs in the sim and its scoring here.
+- **Players stay connected between rounds** and keep their player id. Ids are handed out in rotation, so a projectile in flight never belongs to a newcomer.
+- **Every round starts a new sim at tick 0.** Snapshots and inputs carry the round number; anything from another round is ignored.
+- At the end the world freezes, the final standings are sent once, and after the intermission the next round starts (next map in the lobby's list).
+
+FFA rules: 5 minute rounds, 15 s intermission. Rank by kills, then fewest deaths, then most damage; still tied means a draw. Assist: damaged the victim within 10 s before the death, and someone else got the kill. Damage counts health actually removed. Leaving forfeits your score; rejoining starts at zero. Joining mid-round is allowed.
+
+## 4. Protocol (`packages/protocol`)
+
+Binary, for unreliable unordered delivery, even though WebSocket is reliable today. WebTransport later should only mean a new `Connection`.
+
+| Message | Channel | When |
+|---|---|---|
+| `hello` → `welcome` / `reject` | reliable | once |
+| `roster` (ids, names) | reliable | someone joins or leaves |
+| `roundStart` (round, map, mode, sim config + hash, end tick) | reliable | each round, and on joining |
+| `scores` (already ranked) | reliable | on change, at most 4 per second |
+| `roundEnd` (standings with names, winner, ms to next round) | reliable | round over, and on joining in an intermission |
+| `input` (round, last 8 ticks) | unreliable | every tick |
+| `snapshot` (round, tick, state) | unreliable | every tick (`snapshotInterval`) |
+| `ping` / `pong` | unreliable | every second |
+
+Rules:
+- Something shown once or that changes rarely: its own reliable message. Something that changes every tick and matters to gameplay: sim state. Don't put names or scores in snapshots.
+- An unreliable message must be safe to lose, repeat or reorder. New reliable types must be added to `channelOf`.
+- A backed-up socket drops unreliable messages only; if reliable ones pile up too, the client is disconnected.
+- Any wire change bumps `PROTOCOL_VERSION`. Client and server deploy together.
+- Clocks: send the tick or the remaining time once and let the client count down. Never stream a timer.
+
+## 5. Netcode model [built]
+
+**Timing.** 60 Hz sim, fixed step. Tick T applies inputs labelled T and produces state T+1, on both sides. Server snapshots at 60 Hz.
+
+**Own player: predicted.** Inputs apply locally at once and go to the server with the previous 7 repeated, so a lost packet costs nothing. Each snapshot is restored and our unconfirmed inputs replayed on top. Visual error under 64 px is smoothed out over a few frames; larger is a teleport and snaps.
+
+**Clock.** The client runs ahead so inputs arrive just before the server needs them (`targetSlack` ≥ 2 ticks, raised to cover measured jitter, which carries over between rounds) by running up to 10% fast or slow. A missing input repeats the last one. When (re)starting from a snapshot, the lead is the *full* round trip plus slack: the snapshot is already one trip old.
+
+**Remote players: interpolated**, 3 ticks behind the newest snapshot. Never extrapolated: direction changes are too sharp here. Players pass through each other, so remote players can't cause mispredictions of our movement. Keep it that way.
+
+**Projectiles: deterministic, drawn at the present.** They are sim entities launched by the same code on both sides, with identity (owner, spawnTick, slot).
+- Our own appear on the tick we cast; no waiting for the server.
+- Remote ones arrive late, already some way out. They are simulated to the predicted present, so what you dodge is where it really is, and drawn blending from the caster's hand onto the true path.
+
+**Lag compensation: 50% rewind.** Each input says how far in the past its player saw others (`viewDelay`). A projectile stores `rewind = min(viewDelay × 50%, maxRewindTicks)` (cap 8 ticks, 133 ms) at launch and tests hits against targets' position history. Halfway on purpose: shooter and target share the error, so neither has to lead by the full latency nor dies far behind cover. Knockback on the caster is never rewound.
+
+**What the client may show early:**
+
+| Predicted, shown at once | Only from snapshots |
+|---|---|
+| Own movement, own casts, mana, cooldowns | Damage, hits, deaths, respawns, anyone's health |
+| Explosions on terrain | Scores, round start and end |
+
+Showing a kill and taking it back is worse than showing it 50 ms late.
+
+**Events.** Effects and sounds come from `SimEvent`s, de-duplicated by `eventKey` so replayed ticks don't repeat them. Animation is picked from state, not events, so it survives rollback and works for remote players.
+
+## 6. Checklist for every new spell, ability or mechanic
+
+Answer these before writing code; put the answers in the PR or commit.
+
+1. **Is it all in the sim?** Deterministic, integer, state in `SimState`, randomness from `rng.ts`. Timers in ticks, never wall time.
+2. **What does the caster see on the tick they press?** Must be instant and predicted. If the effect depends on another player (hook, stun, swap), the caster sees only a wind-up or projectile until the server confirms.
+3. **What does the target see?** They learn of it one trip late. Anything strong needs a visible warning: a wind-up (`castTicks`) or travel time. Avoid instant hits; if one is needed, give it a wind-up and decide its rewind explicitly.
+4. **Does it move or disable someone else?** Forced movement can't be predicted by the target, so it always causes a correction for them. Prefer one impulse to continuous pulling, and check how it looks at 150 ms.
+5. **Which position does it hit?** Projectiles use the stored rewind. Beams and melee need the same rule. Persistent areas (walls, pools) test the present: people react to them where they are drawn.
+6. **Does it create an entity?** Stable identity from (owner, spawnTick, slot), so prediction and server agree. Bounded lifetime and count per player.
+7. **Does it add state?** Every int per player is sent 60 times a second to everyone. Derive what you can.
+8. **Can a modified client abuse it?** The server must check range, cost, cooldown and target itself. Never add an input that says "I hit X".
+9. **Tested online?** A case in `packages/game/test/online.test.ts` over a simulated network, then played at `?net=sim&rtt=150&jitter=20&loss=5`. Watch mispredictions and correction size in the debug HUD: a steady link should show 0 mispredictions.
+
+## 7. Known gaps
+
+- **[launch] Bandwidth.** Snapshots hold everyone's full state, including 10 ticks of position history: ~56 KB/s per player with 10 players. In order of value: stop sending history (the client only needs its own hits predicted, or can keep its own), then delta snapshots against the last one acknowledged, then lower rates for far-away players. This also decides hosting: choose one with traffic included.
+- **[launch] Signed tickets**, HTTPS/WSS, a real `SERVER_KEY`, limits on connections and joins per address.
+- **[launch] Updates without interrupting games:** a draining game server takes no new lobbies and exits when its last one empties.
+- **[next] Hidden information.** Every client receives every player's exact position and state, so wallhacks are possible. Send less if stealth or fog of war ever matters.
+- **[next] Predicted events that never happened** aren't cancelled (`EventQueue`); rare with the split in section 5.
+- **[next] Reconnecting** to the same score after a dropped connection. Needs the account id from signed tickets.
+- **[next] WebTransport** (`@fails-components/webtransport`; Go or Rust gateway as plan B). WebSocket stalls everything behind one lost packet; this is the biggest win for players on lossy links.

@@ -1,0 +1,198 @@
+import { TICK_RATE, compileMap, hashConfig, readConfig, type MapDef } from '@wiz/sim';
+import {
+  PROTOCOL_VERSION, ProtocolError, decodeServer, encodeClient,
+  type Channel, type ClientMessage, type Connection, type ScoreRow, type ServerMessage, type Standing,
+} from '@wiz/protocol';
+import { OnlineSession, type ServerLink, type SessionTuning } from './OnlineSession.js';
+
+export interface LobbyClientOptions {
+  readonly connection: Connection;
+  /** The pass for a lobby, from the main server. */
+  readonly ticket: string;
+  readonly name: string;
+  readonly resolveMap: (id: string) => MapDef;
+  readonly tuning?: SessionTuning;
+  /** A round can be shown: its session has everything it needs. Called again for every new round. */
+  readonly onRound?: (session: OnlineSession) => void;
+  /** The connection is gone, for whatever reason but our own dispose(). */
+  readonly onClosed?: (reason: string) => void;
+}
+
+export interface RoundResult {
+  /** Null for a draw. */
+  readonly winner: string | null;
+  readonly standings: readonly Standing[];
+}
+
+/**
+ * Our place in a lobby on a game server. Owns the connection, which outlives
+ * rounds: each round gets its own OnlineSession, and names, scores and
+ * results are kept here because they aren't part of the simulation.
+ */
+export class LobbyClient implements ServerLink {
+  phase: 'connecting' | 'joined' | 'closed' = 'connecting';
+  closeReason = '';
+  playerId = -1;
+  /** The latest round. Not drawable until it is `ready`. */
+  session: OnlineSession | null = null;
+  /** Set between rounds. */
+  result: RoundResult | null = null;
+  readonly names = new Map<number, string>();
+  rttMs = 0;
+  bytesIn = 0;
+  bytesOut = 0;
+
+  private readonly conn: Connection;
+  private readonly inbox: Uint8Array[] = [];
+  private rows: readonly ScoreRow[] = [];
+  private endTick = 0;
+  private nextRoundAt = 0;
+  private helloAt = -1;
+  private lastPingAt = -Infinity;
+  private pingId = 0;
+
+  constructor(private readonly options: LobbyClientOptions) {
+    this.conn = options.connection;
+    this.conn.onMessage = (d) => this.inbox.push(d);
+    this.conn.onClose = (reason) => this.closed(reason);
+    this.send({ type: 'hello', protocol: PROTOCOL_VERSION, ticket: options.ticket, name: options.name }, 'reliable');
+  }
+
+  /** Scores of everyone in the lobby, best first: the final ones between rounds. */
+  get standings(): readonly Standing[] {
+    return this.result?.standings ?? this.rows.map((r) => ({ ...r, name: this.names.get(r.playerId) ?? '' }));
+  }
+
+  /** Time left in the round, or until the next one (ms). */
+  timeLeft(now: number): number {
+    if (this.result) return Math.max(0, this.nextRoundAt - now);
+    return (Math.max(0, this.endTick - (this.session?.serverTick ?? 0)) * 1000) / TICK_RATE;
+  }
+
+  /**
+   * Handles what has arrived. The session calls it every frame; call it on a
+   * slow timer too, so messages don't pile up while nothing is drawn
+   * (connecting, or the tab in the background).
+   */
+  pump(now: number): void {
+    if (this.helloAt < 0) this.helloAt = now;
+    for (const data of this.inbox.splice(0)) {
+      this.bytesIn += data.length;
+      let m: ServerMessage;
+      try {
+        m = decodeServer(data);
+      } catch (e) {
+        if (e instanceof ProtocolError) continue;
+        throw e;
+      }
+      if (this.phase === 'closed') return;
+      this.handle(m, now);
+    }
+    if (this.phase === 'joined' && now - this.lastPingAt > 1000) {
+      this.lastPingAt = now;
+      this.send({ type: 'ping', id: this.pingId++, time: now }, 'unreliable');
+    }
+  }
+
+  send(m: ClientMessage, channel: Channel): void {
+    if (!this.conn.open) return;
+    const data = encodeClient(m);
+    this.bytesOut += data.length;
+    this.conn.send(data, channel);
+  }
+
+  /** Leaves the lobby. */
+  dispose(): void {
+    if (this.phase === 'closed') return;
+    this.phase = 'closed'; // first, so onClosed isn't told
+    this.closeReason = 'left';
+    this.conn.close('client left');
+  }
+
+  private handle(m: ServerMessage, now: number): void {
+    switch (m.type) {
+      case 'welcome':
+        if (m.protocol !== PROTOCOL_VERSION) return this.fail(`server protocol ${m.protocol}`);
+        this.playerId = m.playerId;
+        this.rttMs = now - this.helloAt;
+        this.phase = 'joined';
+        break;
+      case 'roster':
+        this.names.clear();
+        for (const p of m.players) this.names.set(p.id, p.name);
+        break;
+      case 'roundStart':
+        this.startRound(m);
+        break;
+      case 'scores':
+        if (m.round === this.session?.round) this.rows = m.rows;
+        break;
+      case 'roundEnd':
+        if (m.round !== this.session?.round) return;
+        this.session.freeze();
+        this.nextRoundAt = now + m.nextRoundMs;
+        this.result = { winner: m.standings.find((s) => s.playerId === m.winnerId)?.name ?? null, standings: m.standings };
+        break;
+      case 'snapshot': {
+        const s = this.session;
+        if (!s || m.round !== s.round) return; // from the last round, or ahead of this one's roundStart
+        const wasReady = s.ready;
+        s.receive(m);
+        if (s.ready && !wasReady) this.options.onRound?.(s);
+        break;
+      }
+      case 'pong': {
+        const rtt = now - m.time;
+        if (rtt >= 0) this.rttMs = this.rttMs ? this.rttMs * 0.8 + rtt * 0.2 : rtt;
+        break;
+      }
+      case 'reject':
+        this.fail(m.reason);
+        break;
+    }
+  }
+
+  private startRound(m: Extract<ServerMessage, { type: 'roundStart' }>): void {
+    let config, map;
+    try {
+      config = readConfig(m.config);
+    } catch (e) {
+      return this.fail(`bad config: ${String(e)}`);
+    }
+    if (hashConfig(config) !== m.configHash) return this.fail('config hash mismatch');
+    try {
+      map = compileMap(this.options.resolveMap(m.mapId));
+    } catch {
+      return this.fail(`unknown map ${m.mapId}`);
+    }
+    this.session = new OnlineSession({
+      link: this, playerId: this.playerId, round: m.round, mapId: m.mapId, map, config, knownJitter: this.session?.stats.slackJitter ?? 0,
+      ...(this.options.tuning ? { tuning: this.options.tuning } : {}),
+    });
+    this.endTick = m.endTick;
+    this.rows = [];
+    this.result = null;
+  }
+
+  private fail(reason: string): void {
+    this.closed(reason);
+    this.conn.close(reason);
+  }
+
+  private closed(reason: string): void {
+    if (this.phase === 'closed') return;
+    // The server says why before hanging up; that may still be waiting to be read.
+    for (const data of this.inbox.splice(0)) {
+      try {
+        const m = decodeServer(data);
+        if (m.type === 'reject') reason = m.reason;
+      } catch {
+        // Garbage at the end of a connection doesn't matter.
+      }
+    }
+    this.phase = 'closed';
+    this.closeReason = reason;
+    this.session?.freeze();
+    this.options.onClosed?.(reason);
+  }
+}
