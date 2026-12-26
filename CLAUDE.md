@@ -27,6 +27,7 @@ Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-
 - Planned: WebTransport transport (start with `@fails-components/webtransport`, Go/Rust gateway as plan B), delta snapshots, `apps/desktop`.
 
 ## Commands
+Short version for the user: `docs/CHEATSHEET.md`. Update it when commands, URL options or keys change.
 - `npm run dev` — client at http://localhost:5173 plus the main server (8786) and a game server (8787). The page opens the menu. URL modes that skip it: `?offline=1` sandbox with tuning panel · `?players=2` local 2P · `?net=sim&rtt=120&jitter=20&loss=5&bots=2` in-page server over a simulated network (`&round=20&break=5` for short rounds) · `?server=ws://localhost:8787` straight to a game server
 - `npm run dev:lan` — same, reachable from other devices on the LAN (PowerShell strips a bare `--`, so use this rather than `npm run dev -- --host`)
 - `npm run dev:client`, `dev:main` — one of the three alone

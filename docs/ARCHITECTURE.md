@@ -137,3 +137,4 @@ Answer these before writing code; put the answers in the PR or commit.
 - **[next] Predicted events that never happened** aren't cancelled (`EventQueue`); rare with the split in section 5.
 - **[next] Reconnecting** to the same score after a dropped connection. Needs the account id from signed tickets.
 - **[next] WebTransport** (`@fails-components/webtransport`; Go or Rust gateway as plan B). WebSocket stalls everything behind one lost packet; this is the biggest win for players on lossy links.
+- **[next] Round start hitch.** Building the level's art freezes the page for ~375 ms as each round begins, so the first inputs are late: 10 to 20 mispredictions in the first second, then 0 (measured at `?net=sim&rtt=150&jitter=20&loss=5`). Fix: build the next level during the intermission (send the next map with `roundEnd`), or reuse the scene when the map doesn't change.

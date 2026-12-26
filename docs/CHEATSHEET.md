@@ -1,0 +1,77 @@
+# Cheat sheet
+
+## Commands (run in the project folder)
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Everything: game, main server, game server |
+| `npm run dev:lan` | Same, and other devices on your network can join at `http://<your-ip>:5173` |
+| `npm run dev:client` | Only the game (enough for the sandbox and simulated server) |
+| `npm run dev:main` | Only the main server (port 8786) |
+| `npm run dev:server` | Only the game server (port 8787) |
+| `npm run check` | Type checks, lint and all tests |
+| `npm run art` | Repack sprites after adding or changing art |
+
+Stop with Ctrl+C.
+
+## Test lobby settings
+
+Set these before the command, in the same PowerShell window:
+
+```powershell
+$env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `BOTS` | 0 | Bots in the test lobby (they wander, never shoot) |
+| `ROUND_SECONDS` | 300 | Match length |
+| `INTERMISSION_SECONDS` | 15 | End screen length |
+| `MAP` | every level in turn | Play only this level, e.g. `level1` |
+| `SNAPSHOT_INTERVAL` | 1 | Server updates every N ticks (1 = 60 per second, 2 = 30) |
+
+They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
+
+## URLs
+
+| URL | What it opens |
+|---|---|
+| http://localhost:5173 | Menu |
+| http://localhost:5173/?offline=1 | Solo sandbox with the tuning panel |
+| http://localhost:5173/?players=2 | Two players on one keyboard |
+| http://localhost:5173/?net=sim&rtt=0&jitter=0&bots=3 | Private match with 3 bots, no lag |
+| http://localhost:5173/?net=sim&rtt=150&jitter=20&loss=5&bots=3 | Same, on a bad connection |
+| http://localhost:5173/?net=sim&bots=3&round=20&break=5 | Same, with 20 s matches and 5 s breaks |
+| http://localhost:5173/?server=ws://localhost:8787 | Straight into the test lobby, no menu |
+| http://localhost:5173/?rtt=150&jitter=20&loss=5 | Menu, then the real lobby with added lag |
+
+`?net=sim` runs its own server inside the page, so it only needs `dev:client`, and nobody else can join.
+
+## URL options (combine with `&`)
+
+| Option | What it does |
+|---|---|
+| `bots=3` | Number of bots. Only with `net=sim`; for the test lobby use `BOTS` |
+| `rtt=150` | Added ping in ms |
+| `jitter=20` | Random variation in ping, ms |
+| `loss=5` | Lost packets, % |
+| `round=20`, `break=5` | Match and end screen length in seconds (`net=sim` only) |
+| `map=level1` | Which level (offline and `net=sim`; alone it opens the sandbox) |
+| `name=moe` | Player name |
+| `auto=1` | Plays for you; `auto=move` never shoots |
+| `gfx=debug` | Hitboxes instead of art |
+
+A second browser window with `?server=ws://localhost:8787&name=dummy&auto=1` gives you an opponent that shoots back.
+Keep it visible: browsers pause hidden and minimized windows.
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| Tab (hold) | Scoreboard |
+| Esc | Leave to the menu |
+| P / N / M | Pause / step one tick / slow motion (sandbox) |
+| R | Reset (sandbox) |
+| H / T / V | Hitboxes / trails / velocity lines |
+| Mouse wheel | Zoom |
+| 1–5 | Level look switches |
