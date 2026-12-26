@@ -4,6 +4,7 @@ import type { CompiledMap } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import type { CharacterDef } from './anim/characters.js';
 import type { Fire } from './Fire.js';
+import { DashTrails } from './players/DashTrails.js';
 import { DebugBodies } from './players/DebugBodies.js';
 import { Nameplates } from './players/Nameplates.js';
 import type { PlayerBodies } from './players/PlayerBodies.js';
@@ -27,6 +28,7 @@ export class WorldRenderer {
   readonly mode: GraphicsMode;
   private readonly terrain: Terrain;
   private readonly bodies: PlayerBodies;
+  private readonly dashTrails: DashTrails;
   private readonly projectiles: ProjectileRenderer;
   private readonly nameplates: Nameplates;
   /** The level in its theme; null in debug mode. */
@@ -47,6 +49,7 @@ export class WorldRenderer {
     const anims = mode === 'sprites' ? createCharacterAnims(scene, character) : null;
     this.bodies = anims ? new SpriteBodies(scene, character, anims) : new DebugBodies(scene);
     this.mode = anims ? 'sprites' : 'debug';
+    this.dashTrails = new DashTrails(scene, this.bodies);
     this.projectiles = new ProjectileRenderer(scene, fire);
     this.nameplates = new Nameplates(scene);
   }
@@ -55,6 +58,7 @@ export class WorldRenderer {
     this.time += frameMs;
     this.terrain.update(view);
     this.bodies.update(view, this.time);
+    this.dashTrails.update(view, frameMs, this.time);
     this.projectiles.update(view, this.time);
     this.nameplates.update(view, this.bodies.height);
   }

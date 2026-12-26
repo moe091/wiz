@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, winnerText } from '../src/ui/format.js';
+import { coolingPct, formatClock, winnerText } from '../src/ui/format.js';
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {
@@ -9,5 +9,11 @@ describe('match UI text', () => {
   it('announces the winner or a draw', () => {
     expect(winnerText('moe')).toBe('moe wins!');
     expect(winnerText(null)).toBe('Draw!');
+  });
+
+  it('shows a cooldown as over only when it is', () => {
+    expect([150, 75, 0, -1].map((left) => coolingPct(left, 150))).toEqual([100, 50, 0, 0]);
+    expect(coolingPct(1, 100_000)).toBeGreaterThan(0);
+    expect(coolingPct(200, 150)).toBe(100); // the cooldown was just shortened (tuning)
   });
 });

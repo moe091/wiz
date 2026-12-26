@@ -38,3 +38,12 @@ export function mapBounds(map: CompiledMap): Rect {
 }
 
 export const PLAYER_COLORS = [0xbf616a, 0x5e81ac, 0xd08770, 0xa3be8c, 0xb48ead, 0xebcb8b, 0x88c0d0, 0x8fbcbb];
+
+/** A stronger version of a colour, for light in it, optionally with its hue shifted (1: all the way round). */
+export function vivid(color: number, hueShift = 0): number {
+  const { h, s } = Phaser.Display.Color.IntegerToColor(color);
+  const hue = (((h + hueShift) % 1) + 1) % 1;
+  return (Phaser.Display.Color.HSVToRGB(hue, Math.min(1, s * 1.5 + 0.15), 1) as Phaser.Types.Display.ColorObject).color!;
+}
+
+export const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;

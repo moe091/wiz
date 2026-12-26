@@ -110,6 +110,12 @@ export class SpriteBodies implements PlayerBodies {
     }
   }
 
+  copy(id: number): Phaser.GameObjects.Image | null {
+    const s = this.bodies.get(id)?.sprite;
+    if (!s?.visible) return null;
+    return this.scene.add.image(s.x, s.y, s.texture.key, s.frame.name).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX);
+  }
+
   private add(id: number, hp: number): Body {
     const d = this.def;
     const sprite = this.scene.add.sprite(0, 0, d.key, `${d.clips.idle.from}/0`).setDepth(10).setScale(d.scale);

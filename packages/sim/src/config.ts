@@ -125,7 +125,7 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   dashAccel: pxPerSec2(12600),
   dashAirAccel: pxPerSec2(4125),
   dashTicks: seconds(0.5),
-  dashCooldownTicks: seconds(1),
+  dashCooldownTicks: seconds(2.5), // from the start of the dash
   dashManaCost: 0,
   dashEndSpeedPct: 100,
 

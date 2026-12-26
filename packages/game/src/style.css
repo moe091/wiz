@@ -28,7 +28,7 @@ html, body {
 }
 
 #help {
-  position: absolute; bottom: 8px; left: 8px; right: 340px; padding: 6px 10px;
+  position: absolute; bottom: 8px; left: 8px; max-width: calc(50% - 80px); box-sizing: border-box; /* clear of the ability bar */ padding: 6px 10px;
   background: var(--panel); border-radius: 6px; color: var(--muted); pointer-events: none;
 }
 #help b { color: var(--text); font-weight: 600; }
@@ -132,3 +132,31 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .score-card .me { background: var(--green-mid); color: var(--gold-light); font-weight: 600; }
 .score-footer { margin: 16px 0 0; text-align: center; color: var(--dim); font-variant-numeric: tabular-nums; }
 .final .score-footer { font-size: 18px; color: var(--ivory); }
+
+.ability-bar { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; }
+.ability {
+  position: relative; box-sizing: border-box; width: 54px; height: 54px; border-radius: 50%; overflow: hidden;
+  color: var(--ivory); background: radial-gradient(circle at 50% 35%, var(--green-mid), var(--green-void) 85%);
+  border: 2px solid #3b4d44; transition: border-color 0.15s, box-shadow 0.25s;
+}
+.ability svg { position: absolute; inset: 5px; }
+/* Covers the top --cooling of the icon, with a soft edge. */
+.ability-shade {
+  position: absolute; inset: 0;
+  background: linear-gradient(to bottom, rgba(2, 8, 6, 0.74) calc(var(--cooling) - 6%), transparent calc(var(--cooling) + 6%));
+}
+.ability.ready {
+  border-color: var(--glow); animation: ability-ready 0.35s ease-out, ability-glow 2.2s ease-in-out 0.35s infinite;
+  box-shadow: 0 0 14px 2px var(--glow), inset 0 0 12px -2px var(--glow);
+}
+.ability.ready .ability-shade { display: none; }
+.ability.ready svg { filter: drop-shadow(0 0 4px var(--glow)); }
+@keyframes ability-ready {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 var(--glow); }
+  45% { transform: scale(1.16); box-shadow: 0 0 34px 10px var(--glow); }
+  100% { transform: scale(1); }
+}
+@keyframes ability-glow {
+  50% { box-shadow: 0 0 22px 5px var(--glow), inset 0 0 14px -1px var(--glow); }
+}
+@media (prefers-reduced-motion: reduce) { .ability.ready { animation: none; } }

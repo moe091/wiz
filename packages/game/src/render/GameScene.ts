@@ -3,7 +3,8 @@ import type { MapEntry } from '@wiz/maps';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import type { Session } from '../core/Session.js';
 import { CameraController } from './CameraController.js';
-import { mapBounds, toPx } from './draw.js';
+import { css, mapBounds, toPx, vivid } from './draw.js';
+import { playerColor } from './players/PlayerBodies.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
 import { Fire } from './Fire.js';
 import type { CharacterDef } from './anim/characters.js';
@@ -112,6 +113,15 @@ export class GameScene extends Phaser.Scene {
       if (d < best) [best, target] = [d, c];
     }
     return { self, target };
+  }
+
+  /** Each local player's dash cooldown (ticks) and colour, for the ability bar. */
+  dashCooldowns(): { left: number; total: number; color: string }[] {
+    const v = this.lastView;
+    return (v?.localPlayerIds ?? []).flatMap((id) => {
+      const p = v!.players.get(id)?.state;
+      return p ? [{ left: p.dashCooldown, total: v!.playerConfig.dashCooldownTicks, color: css(vivid(playerColor(id))) }] : [];
+    });
   }
 
   /**

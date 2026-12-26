@@ -1,3 +1,4 @@
+import type Phaser from 'phaser';
 import type { PlayerState } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import { PLAYER_COLORS } from '../draw.js';
@@ -9,6 +10,8 @@ import { PLAYER_COLORS } from '../draw.js';
  */
 export interface PlayerBodies {
   update(view: RenderView, timeMs: number): void;
+  /** A still copy of a player as last drawn, for the caller to fade and destroy; null if there is nothing to copy. */
+  copy(id: number): Phaser.GameObjects.Image | null;
   /** Height above the feet (px) that the body covers, so bars can sit above it. */
   readonly height: number;
 }

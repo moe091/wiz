@@ -59,3 +59,25 @@ export function blastTexture(scene: Phaser.Scene): string {
     }
   });
 }
+
+/** One upright ray of an aurora: bright low down, thinning out upwards, soft on both sides. */
+export function rayTexture(scene: Phaser.Scene): string {
+  const key = 'ray', w = 64, h = 128;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, w, h, (ctx) => {
+    const up = ctx.createLinearGradient(0, 0, 0, h);
+    up.addColorStop(0, 'rgba(255,255,255,0)');
+    up.addColorStop(0.45, 'rgba(255,255,255,0.4)');
+    up.addColorStop(0.78, 'rgba(255,255,255,1)');
+    up.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = up;
+    ctx.fillRect(0, 0, w, h);
+    const across = ctx.createLinearGradient(0, 0, w, 0);
+    across.addColorStop(0, 'rgba(0,0,0,0)');
+    across.addColorStop(0.5, 'rgba(0,0,0,1)');
+    across.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = across;
+    ctx.fillRect(0, 0, w, h);
+  });
+}

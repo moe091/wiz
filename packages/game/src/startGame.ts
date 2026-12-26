@@ -12,7 +12,7 @@ import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { MatchUi } from './ui/index.js';
+import { AbilityBar, MatchUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -78,6 +78,8 @@ class Stage {
         ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => this.scene?.surroundings(this.aimPlayer) ?? null })]
         : [new KeyboardSource(keyboard, KEYS_SOLO, { device: pointer, bindings: MOUSE_SOLO, origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null })];
     this.inputs = new LocalInputs(sources, [keyboard, pointer]);
+    const abilities = new AbilityBar($('ui'));
+    cleanup.push(everyFrame(() => abilities.update(this.scene?.dashCooldowns() ?? [])), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
       this.game?.destroy(true);
@@ -184,17 +186,19 @@ async function playOnline(
 
 function startMatchUi(lobby: LobbyClient, cleanup: Cleanup, onLeave: () => void): MatchUi {
   const ui = new MatchUi($('ui'), lobby, onLeave);
-  let frame = 0;
-  const draw = (): void => {
-    ui.update(now());
-    frame = requestAnimationFrame(draw);
-  };
-  draw();
-  cleanup.push(() => {
-    cancelAnimationFrame(frame);
-    ui.dispose();
-  });
+  cleanup.push(() => ui.dispose(), everyFrame(() => ui.update(now())));
   return ui;
+}
+
+/** Calls `draw` now and on every frame, until the returned function is called. */
+function everyFrame(draw: () => void): () => void {
+  let frame = 0;
+  const next = (): void => {
+    draw();
+    frame = requestAnimationFrame(next);
+  };
+  next();
+  return () => cancelAnimationFrame(frame);
 }
 
 /** Opens the line to a game server, or to one simulated in this page. */

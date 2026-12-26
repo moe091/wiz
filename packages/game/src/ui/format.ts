@@ -5,3 +5,9 @@ export function formatClock(ms: number): string {
 }
 
 export const winnerText = (winner: string | null): string => (winner === null ? 'Draw!' : `${winner} wins!`);
+
+/** How much of a cooldown is left, 0 (ready) to 100. Never 0 before it is really over. */
+export function coolingPct(left: number, total: number): number {
+  if (left <= 0) return 0;
+  return total <= left ? 100 : Math.max(0.1, Math.round((left / total) * 1000) / 10);
+}

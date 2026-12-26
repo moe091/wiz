@@ -14,6 +14,10 @@ export class DebugBodies implements PlayerBodies {
     this.g = scene.add.graphics().setDepth(10);
   }
 
+  copy(): null {
+    return null; // debug graphics stay plain
+  }
+
   update(view: RenderView, timeMs: number): void {
     const w = toPx(view.playerConfig.width), h = toPx(view.playerConfig.height);
     this.height = h;
