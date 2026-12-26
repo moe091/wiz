@@ -6,7 +6,7 @@ import { CAST_POSE_TICKS, PLAYER_ANIMS, aimFacing, isCasting, pickPlayerLook } f
 
 const cfg = makeConfig();
 const spells = cfg.spells;
-const player = (over: Partial<PlayerState> = {}): PlayerState => ({ ...createPlayer(0, 0, 0, cfg.player.maxMana, cfg.player.maxHp), grounded: 1, ...over });
+const player = (over: Partial<PlayerState> = {}): PlayerState => ({ ...createPlayer(0, 0, 0, cfg.player.maxMana, cfg.player.maxHp, cfg.loadout), grounded: 1, ...over });
 const first = (over: Partial<PlayerState>): string => pickPlayerLook(player(over), cfg.player, spells).anims[0]!;
 
 describe('pickPlayerLook', () => {

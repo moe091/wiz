@@ -1,18 +1,19 @@
 import {
-  DEFAULT_LOOK, DUST_COLORS, LIGHT_SETTINGS, LOOK_OPTIONS, type DustColor, type LevelLook, type LightSetting, type LookOption,
+  DUST_COLORS, LIGHT_SETTINGS, LOOK_OPTIONS, type DustColor, type LevelLook, type LightSetting, type LookOption,
 } from '../render/world/scenery/look.js';
 import { DebugKeys } from './DebugKeys.js';
 
-const STORAGE_KEY = 'wiz.look.v3';
+/** Saved per theme: what suits one may not suit another. */
+const storageKey = (theme: string): string => `wiz.look.v3.${theme}`;
 
 type EditableLook = Record<LookOption, boolean> & { light: Record<LightSetting, number>; dust: DustColor };
 
 const DUST_NAMES = Object.keys(DUST_COLORS) as DustColor[];
 
-function load(): EditableLook {
-  const look = { ...DEFAULT_LOOK, light: { ...DEFAULT_LOOK.light } };
+function load(storage: string, defaults: LevelLook): EditableLook {
+  const look = { ...defaults, light: { ...defaults.light } };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Record<string, unknown>;
+    const saved = JSON.parse(localStorage.getItem(storage) ?? '{}') as Record<string, unknown>;
     for (const { key } of LOOK_OPTIONS) if (typeof saved[key] === 'boolean') look[key] = saved[key];
     look.dust = DUST_NAMES.find((n) => n === saved['dust']) ?? look.dust;
     const light = (saved['light'] ?? {}) as Record<string, unknown>;
@@ -27,12 +28,15 @@ function load(): EditableLook {
 }
 
 /** Switches (checkboxes, and number keys while playing) and light sliders for the level's look. Works online too. */
-export function createLookPanel(root: HTMLElement, onChange: (look: LevelLook) => void): { dispose(): void } {
-  const look = load();
+export function createLookPanel(
+  root: HTMLElement, theme: string, defaults: LevelLook, onChange: (look: LevelLook) => void,
+): { dispose(): void } {
+  const storage = storageKey(theme);
+  const look = load(storage, defaults);
   const keys: Record<string, () => void> = {};
   const apply = (): void => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(look));
+      localStorage.setItem(storage, JSON.stringify(look));
     } catch {
       // storage unavailable: the choice just won't persist
     }
@@ -89,7 +93,7 @@ export function createLookPanel(root: HTMLElement, onChange: (look: LevelLook) =
     const show = (): void => {
       slider.value = String(look.light[key]);
       value.textContent = `${look.light[key]}%`;
-      row.className = look.light[key] === DEFAULT_LOOK.light[key] ? 'row' : 'row changed';
+      row.className = look.light[key] === defaults.light[key] ? 'row' : 'row changed';
     };
     slider.addEventListener('input', () => {
       look.light[key] = slider.valueAsNumber;
@@ -105,7 +109,7 @@ export function createLookPanel(root: HTMLElement, onChange: (look: LevelLook) =
   const reset = document.createElement('button');
   reset.textContent = 'reset light';
   reset.addEventListener('click', () => {
-    Object.assign(look.light, DEFAULT_LOOK.light);
+    Object.assign(look.light, defaults.light);
     rows.forEach((show) => show());
     apply();
     reset.blur();

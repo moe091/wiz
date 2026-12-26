@@ -1,5 +1,5 @@
 import {
-  DEFAULT_PLAYER_CONFIG, FIREBALL, SUBPX, TICK_RATE, px, pxPerSec, pxPerSec2,
+  DEFAULT_PLAYER_CONFIG, FIREBALL, SPELLS, SUBPX, SpellId, TICK_RATE, px, pxPerSec, pxPerSec2,
   type ConfigOverrides, type PlayerConfig, type SpellDef,
 } from '@wiz/sim';
 
@@ -168,7 +168,7 @@ function toConfig(o: Overrides): ConfigOverrides {
       spellChanged = true;
     }
   }
-  return spellChanged ? { player, spells: [{ ...FIREBALL, ...fireball }] } : { player };
+  return spellChanged ? { player, spells: SPELLS.map((s, i) => (i === SpellId.Fireball ? { ...s, ...fireball } : s)) } : { player };
 }
 
 export interface TuningPanel {

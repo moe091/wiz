@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, ONE, cosA, idiv, px, sinA,
+  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, NO_SPELL, ONE, SPELLS, SpellId, cosA, idiv, makeConfig, px, readConfig, sinA, writeConfig,
   type InputFrame, type ProjectileState, type SimEvent, type Simulation,
 } from '../src/index.js';
 import { FLOOR_Y, PLAYER_H, PLAYER_W, flatMap, makeSim, standing } from './fixtures.js';
@@ -52,6 +52,53 @@ describe('casting', () => {
     expect(sim.getPlayer(0)!.mana).toBe(C.maxMana - FIREBALL.manaCost);
     const casts = run(sim, FIREBALL.cooldownTicks * 3).filter((e) => e.type === 'cast' && e.player === 0);
     expect(casts.length).toBe(3); // auto-repeats each time the cooldown ends
+  });
+
+  describe('loadouts', () => {
+    const SLOW = { ...FIREBALL, speed: px(2), manaCost: 700, cooldownTicks: 50 };
+    const twoSpells = { spells: [FIREBALL, SLOW] };
+
+    it('casts whatever each player has equipped in the slot of the button pressed', () => {
+      const sim = makeSim(flatMap([], [standing(200), standing(1200)]), { config: twoSpells });
+      sim.addPlayer(0, [1, 0]);
+      sim.addPlayer(1); // the default loadout
+      run(sim, 2);
+      const events = run(sim, 1, { 0: cast(RIGHT), 1: cast(RIGHT) });
+      expect(events.filter((e) => e.type === 'cast').map((e) => [e.player, e.other])).toEqual([[0, 1], [1, 0]]);
+      expect(sim.state.projectiles.map((q) => [q.owner, q.slot, q.spell])).toEqual([[0, 0, 1], [1, 0, 0]]);
+      expect(sim.getPlayer(0)).toMatchObject({ mana: C.maxMana - SLOW.manaCost, cooldown0: SLOW.cooldownTicks, cooldown1: 0 });
+
+      run(sim, 1, { 0: { ...idle, buttons: Button.Cast2 } }); // the other slot has its own cooldown
+      expect(sim.state.projectiles.at(-1)).toMatchObject({ owner: 0, slot: 1, spell: 0 });
+    });
+
+    it('does nothing for an empty slot', () => {
+      const sim = makeSim(flatMap());
+      sim.addPlayer(0, []);
+      expect(sim.getPlayer(0)).toMatchObject({ spell0: NO_SPELL, spell1: NO_SPELL });
+      expect(run(sim, 5, { 0: { ...idle, buttons: Button.Cast1 | Button.Cast2 } }).some((e) => e.type === 'cast')).toBe(false);
+    });
+
+    it('keeps loadouts across snapshots, death and respawn', () => {
+      const sim = makeSim(flatMap(), { config: { ...twoSpells, player: { respawnTicks: 5 } } });
+      sim.addPlayer(0, [1, 0]);
+      inject(sim, { owner: 9, x: sim.getPlayer(0)!.x + px(10), y: sim.getPlayer(0)!.y + px(10) });
+      (sim.state.players[0] as { hp: number }).hp = 1;
+      expect(run(sim, 20).map((e) => e.type)).toEqual(expect.arrayContaining(['death', 'respawn']));
+      sim.restore(sim.snapshot());
+      expect(sim.getPlayer(0)).toMatchObject({ spell0: 1, spell1: 0 });
+    });
+
+    it('sends the default loadout with the config, and rejects spells that do not exist', () => {
+      const cfg = makeConfig({ ...twoSpells, loadout: [1] });
+      expect(cfg.loadout).toEqual([1, NO_SPELL]);
+      expect(readConfig(writeConfig(cfg))).toEqual(cfg);
+      expect(() => makeConfig({ loadout: [SPELLS.length] })).toThrow();
+      expect(() => makeConfig({ loadout: [0, 0, 0] })).toThrow();
+      expect(() => makeConfig({ spells: [{ ...FIREBALL, kind: 99 }] })).toThrow();
+      expect(() => makeSim(flatMap()).addPlayer(0, [-2])).toThrow();
+      expect(SPELLS[SpellId.Fireball]).toBe(FIREBALL);
+    });
   });
 
   it("changes launch speed with the caster's motion along the aim, but never the angle", () => {

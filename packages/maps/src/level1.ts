@@ -14,7 +14,7 @@ const path = (points: [number, number][], segmentTicks: number[], phase = 0): Pa
 const FLOOR = 1400;
 const PLAYER_H = 36;
 
-/** Movement test course. Coordinates in pixels, floor top at y = 1400. */
+/** Also the movement test course. Coordinates in pixels, floor top at y = 1400. */
 const def: MapEntry['def'] = {
   solids: [
     // Bounds
@@ -96,4 +96,4 @@ const lamps: readonly MapLamp[] = [
   { kind: 'hanging', x: 2850, y: -400, length: 1100 },
 ];
 
-export const playground: MapEntry = { id: 'playground', name: 'Movement playground', def, labels, lamps };
+export const level1: MapEntry = { id: 'level1', name: 'Level 1', theme: 'emerald', def, labels, lamps };

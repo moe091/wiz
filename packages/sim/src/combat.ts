@@ -1,15 +1,14 @@
-import { HISTORY_TICKS, TerrainHit, type SpellDef } from './config.js';
-import { ONE, clamp, idiv, isqrt } from './fixed.js';
-import { CAST_BUTTONS } from './input.js';
-import { emit, placePlayer, spendMana, type StepContext } from './player.js';
+import { HISTORY_TICKS } from './config.js';
+import { idiv, isqrt } from './fixed.js';
+import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
-import { COOLDOWN_FIELDS, type PlayerState, type ProjectileState } from './state.js';
-import { cosA, sinA } from './trig.js';
+import { TerrainHit, type SpellDef } from './spells.js';
+import type { PlayerState, ProjectileState } from './state.js';
 import { NO_ONE_WAY } from './world.js';
 
 /*
- * Spells, projectiles, damage, death and respawn. Runs after movement each
- * step: casting -> projectiles -> history. Everything is integer and in a
+ * Projectiles, damage, death and respawn. Runs after movement each step:
+ * casting (casting.ts) -> projectiles -> history. Everything is integer and in a
  * fixed order (players by id, projectiles by spawn order), so client
  * prediction, server and replays agree exactly.
  */
@@ -80,67 +79,6 @@ function knockback(p: PlayerState, dx: number, dy: number, strength: number): vo
     p.grounded = 0;
     p.coyote = 0;
   }
-}
-
-/** Cooldowns, wind-ups and starting new casts. */
-export function updateCasting(ctx: StepContext, p: PlayerState): void {
-  if (!isAlive(p)) return;
-  for (const f of COOLDOWN_FIELDS) if (p[f] > 0) p[f]--;
-  if (p.castSlot >= 0) {
-    if (--p.castTicks <= 0) {
-      spawnProjectile(ctx, p, p.castSlot);
-      p.castSlot = -1;
-    }
-    return;
-  }
-  const slots = Math.min(ctx.spells.length, COOLDOWN_FIELDS.length);
-  for (let slot = 0; slot < slots; slot++) {
-    const def = ctx.spells[slot]!;
-    const cd = COOLDOWN_FIELDS[slot]!;
-    if (!(p.buttons & CAST_BUTTONS[slot]!) || p[cd] > 0 || p.mana < def.manaCost) continue;
-    spendMana(ctx.cfg, p, def.manaCost);
-    p[cd] = def.cooldownTicks;
-    p.castAim = p.aim;
-    p.castView = p.viewDelay;
-    emit(ctx, 'cast', p.id, slot);
-    if (def.castTicks > 0) {
-      p.castSlot = slot;
-      p.castTicks = def.castTicks;
-    } else {
-      spawnProjectile(ctx, p, slot);
-    }
-    return; // one cast per tick
-  }
-}
-
-/** Faster when moving the way you aim, slower when moving away from it, within minSpeedPct..maxSpeedPct. */
-function launchSpeed(def: SpellDef, p: Readonly<PlayerState>): number {
-  const along = idiv(p.vx * cosA(p.castAim) + p.vy * sinA(p.castAim), ONE);
-  return clamp(
-    def.speed + idiv(along * def.inheritVelocityPct, 100),
-    idiv(def.speed * def.minSpeedPct, 100),
-    idiv(def.speed * def.maxSpeedPct, 100),
-  );
-}
-
-function spawnProjectile(ctx: StepContext, p: PlayerState, slot: number): void {
-  const def = ctx.spells[slot];
-  if (!def) return;
-  const { width, height, rewindPct, maxRewindTicks } = ctx.cfg;
-  const speed = launchSpeed(def, p);
-  ctx.state.projectiles.push({
-    owner: p.id,
-    spawnTick: ctx.tick,
-    slot,
-    spell: slot,
-    // From shoulder height, so level shots clear the ground for a while.
-    x: p.x + (width >> 1),
-    y: p.y + idiv(height, 3),
-    vx: idiv(speed * cosA(p.castAim), ONE),
-    vy: idiv(speed * sinA(p.castAim), ONE),
-    age: 0,
-    rewind: Math.min(idiv(p.castView * rewindPct, 100), maxRewindTicks),
-  });
 }
 
 /** Moves every projectile; removes the ones that hit something or expired. */
@@ -241,7 +179,7 @@ function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: 
  * caster gets the knockback (fireball jumps) but never the damage.
  */
 function explode(ctx: StepContext, q: ProjectileState, def: SpellDef): void {
-  emit(ctx, 'explode', q.owner, q.slot, 0, q.x, q.y);
+  emit(ctx, 'explode', q.owner, q.spell, 0, q.x, q.y);
   const R = def.splashRadius;
   if (R <= 0) return;
   const { width, height } = ctx.cfg;

@@ -1,88 +1,93 @@
 import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
-import { ConditionedConnection, type Connection, type LinkConditions } from '@wiz/protocol';
+import { ConditionedConnection, type Connection } from '@wiz/protocol';
 import { GameLoop, LocalSession, OnlineSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel } from './debug/index.js';
 import {
   AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_SOLO,
   PointerDevice, type InputSource,
 } from './input/index.js';
+import { optionsFromUrl, type GameMode, type GameOptions } from './launch.js';
 import { SimulatedServer, WebSocketConnection } from './net/index.js';
+import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene } from './render/GameScene.js';
+import { THEMES } from './render/world/themes/index.js';
 
 /**
- * Composition root: the only module that knows every layer. Picks the
- * session (offline, simulated server, real server) and input sources from
- * the URL; everything else is the same in every mode.
- *
- *   (none)                          offline, ?players=2 for two on one keyboard
- *   ?net=sim&rtt=120&jitter=20&loss=5&bots=2   in-page server over a simulated bad network
- *   ?server=ws://localhost:8787     real server; add rtt/jitter/loss to simulate a worse link on top
- *   &auto=1                         autopilot plays for you (runs, jumps, shoots); auto=move never shoots
- *   &gfx=debug                      draw exact hitboxes instead of character art
+ * Composition root: the only module that knows every layer. Turns
+ * GameOptions into a running game: picks the session and input sources;
+ * everything else is the same in every mode.
  */
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
-const params = new URLSearchParams(location.search);
-const num = (key: string, fallback: number): number => {
-  const v = Number(params.get(key));
-  return params.has(key) && Number.isFinite(v) ? v : fallback;
-};
 const now = (): number => performance.now();
 
-const online = params.get('net') === 'sim' || params.has('server');
-const auto = params.get('auto');
-const autopilot = auto !== null && auto !== '0' && auto !== 'false';
-/** One-way conditions from ?rtt (ms, round trip), ?jitter (ms) and ?loss (%). */
-const linkConditions = (rtt: number, jitter: number): LinkConditions => ({
-  latencyMs: num('rtt', rtt) / 2,
-  jitterMs: num('jitter', jitter),
-  loss: num('loss', 0) / 100,
-});
-const players = !online && params.get('players') === '2' ? 2 : 1;
+/** A session and the level it plays. */
+interface Playing {
+  readonly session: Session;
+  readonly level: MapEntry;
+}
 
-// Mouse aim needs the player's on-screen position, known once the scene runs.
-let scene: GameScene | null = null;
-let aimPlayer = 0;
+/** Undoes what starting a game set up, newest first. */
+type Cleanup = (() => void)[];
 
-const keyboard = new KeyboardDevice(window);
-const pointer = new PointerDevice($('game'));
-const sources: InputSource[] = players === 2
-  ? [new KeyboardSource(keyboard, KEYS_SHARED_LEFT), new KeyboardSource(keyboard, KEYS_SHARED_RIGHT)]
-  : autopilot
-    ? [new AutopilotSource({ shoot: auto !== 'move', sense: () => scene?.surroundings(aimPlayer) ?? null })]
-    : [new KeyboardSource(keyboard, KEYS_SOLO, { device: pointer, bindings: MOUSE_SOLO, origin: () => scene?.aimOrigin(aimPlayer) ?? null })];
-const inputs = new LocalInputs(sources, [keyboard, pointer]);
-$('help').innerHTML = players === 2 ? HELP_HTML_2P : HELP_HTML;
+/** Starts a game. Resolves, once it is running, to a function that ends it. */
+async function startGame(options: GameOptions): Promise<() => void> {
+  const cleanup: Cleanup = [];
+  const stop = (): void => {
+    for (const f of cleanup.splice(0).reverse()) f();
+  };
+  try {
+    await run(options, cleanup);
+  } catch (e) {
+    stop();
+    throw e;
+  }
+  return stop;
+}
 
-const start = async (): Promise<void> => {
-  const { session, map } = online ? await connectOnline() : startOffline();
-  const loop = new GameLoop(session, inputs, undefined, now);
+async function run({ mode, playerName, graphics, autopilot }: GameOptions, cleanup: Cleanup): Promise<void> {
+  const twoPlayers = mode.kind === 'offline' && mode.players === 2;
+  $('help').innerHTML = twoPlayers ? HELP_HTML_2P : HELP_HTML;
+
+  // Mouse aim needs the player's on-screen position, known once the scene runs.
+  let scene: GameScene | null = null;
+  let aimPlayer = 0;
+  const keyboard = new KeyboardDevice(window), pointer = new PointerDevice($('game'));
+  const sources: InputSource[] = twoPlayers
+    ? [new KeyboardSource(keyboard, KEYS_SHARED_LEFT), new KeyboardSource(keyboard, KEYS_SHARED_RIGHT)]
+    : autopilot !== 'off'
+      ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => scene?.surroundings(aimPlayer) ?? null })]
+      : [new KeyboardSource(keyboard, KEYS_SOLO, { device: pointer, bindings: MOUSE_SOLO, origin: () => scene?.aimOrigin(aimPlayer) ?? null })];
+  const inputs = new LocalInputs(sources, [keyboard, pointer]);
+  cleanup.push(() => inputs.dispose());
+
+  const { session, level } = mode.kind === 'offline' ? startOffline(mode) : await joinMatch(connect(mode, cleanup), playerName);
+  cleanup.push(() => session.dispose());
   aimPlayer = session.localPlayerIds[0] ?? 0;
-  const gfx = params.get('gfx') === 'debug' ? 'debug' : 'sprites';
-  scene = new GameScene(loop, [new DebugTools(session, map.labels, $('hud'))], gfx, map.lamps);
-  const activeScene = scene;
-  const lookPanel = gfx === 'sprites' ? createLookPanel($('look'), (look) => activeScene.setLook(look)) : null;
+
+  const loop = new GameLoop(session, inputs, undefined, now);
+  const gameScene = new GameScene({
+    loop, level, graphics, character: PLAYER_CHARACTER, layers: [new DebugTools(session, level.labels, $('hud'))],
+  });
+  scene = gameScene;
+  if (graphics === 'sprites') {
+    const panel = createLookPanel($('look'), level.theme, THEMES[level.theme].look, (look) => gameScene.setLook(look));
+    cleanup.push(() => panel.dispose());
+  }
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
     backgroundColor: '#1d212b',
     scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-    scene: [scene],
+    scene: [gameScene],
   });
-  if (import.meta.hot) {
-    import.meta.hot.dispose(() => {
-      game.destroy(true);
-      lookPanel?.dispose();
-      session.dispose();
-      inputs.dispose();
-    });
-  }
+  cleanup.push(() => game.destroy(true));
   // Dev-only handle for poking at the running game from the console.
   if (import.meta.env.DEV) Object.assign(window, { wiz: { loop, session, inputs, game } });
-};
+}
 
-function startOffline(): { session: Session; map: MapEntry } {
-  const map = getMap(params.get('map') ?? 'playground');
+function startOffline({ mapId, players }: Extract<GameMode, { kind: 'offline' }>): Playing {
+  const level = getMap(mapId);
   let session: LocalSession | null = null;
   const tuning = createTuningPanel($('panel'), {
     onChange: (overrides) => {
@@ -93,48 +98,51 @@ function startOffline(): { session: Session; map: MapEntry } {
       }
     },
   });
-  session = new LocalSession({ map: map.def, localPlayers: players, config: tuning.overrides });
-  return { session, map };
+  session = new LocalSession({ map: level.def, localPlayers: players, config: tuning.overrides });
+  return { session, level };
 }
 
-async function connectOnline(): Promise<{ session: Session; map: MapEntry }> {
-  $('panel').hidden = true; // config comes from the server online
-  let conn: Connection;
-  const server = params.get('server');
-  if (server) {
-    conn = new WebSocketConnection(server);
-    if (['rtt', 'jitter', 'loss'].some((k) => params.has(k))) {
-      // Simulated latency/jitter/loss on top of the real link, both ways.
-      const lagged = new ConditionedConnection(conn, { up: linkConditions(0, 0), seed: Date.now() | 0 }, now());
-      const timer = setInterval(() => lagged.update(now()), 1);
-      import.meta.hot?.dispose(() => clearInterval(timer));
-      conn = lagged;
-    }
-  } else {
-    const map = getMap(params.get('map') ?? 'playground');
-    const sim = new SimulatedServer({ mapId: map.id, map: map.def, bots: num('bots', 1), conditions: linkConditions(100, 10) });
-    sim.start(now);
-    conn = sim.connect();
-    Object.assign(window, { wizServer: sim });
+/** Opens the line to a server, or to one simulated in this page. */
+function connect(mode: Exclude<GameMode, { kind: 'offline' }>, cleanup: Cleanup): Connection {
+  $('hud').textContent = `connecting to ${mode.kind === 'server' ? mode.url : 'simulated server'}…`;
+  if (mode.kind === 'simulated') {
+    const level = getMap(mode.mapId);
+    const server = new SimulatedServer({ mapId: level.id, map: level.def, bots: mode.bots, conditions: mode.link });
+    server.start(now);
+    cleanup.push(() => server.stop());
+    Object.assign(window, { wizServer: server });
+    return server.connect();
   }
-  const session = new OnlineSession({ connection: conn, resolveMap: (id) => getMap(id).def, name: params.get('name') ?? 'player' });
+  const socket = new WebSocketConnection(mode.url);
+  if (!mode.link) return socket;
+  // Simulated latency/jitter/loss on top of the real link, both ways.
+  const lagged = new ConditionedConnection(socket, { up: mode.link, seed: Date.now() | 0 }, now());
+  const timer = setInterval(() => lagged.update(now()), 1);
+  cleanup.push(() => clearInterval(timer));
+  return lagged;
+}
 
+/** Joins the match at the other end, which says which level it is playing. */
+async function joinMatch(connection: Connection, name: string): Promise<Playing> {
+  $('panel').hidden = true; // config comes from the server online
+  const session = new OnlineSession({ connection, resolveMap: (id) => getMap(id).def, name });
   // Pump until the server has welcomed us and sent the first snapshot.
-  const hud = $('hud');
   await new Promise<void>((resolve, reject) => {
     const poll = (): void => {
       session.pump(now());
       if (session.ready) return resolve();
-      if (session.phase === 'closed') return reject(new Error(session.closeReason));
-      hud.textContent = `connecting to ${server ?? 'simulated server'}…`;
+      if (session.phase === 'closed') return reject(new Error(`could not connect: ${session.closeReason}`));
       setTimeout(poll, 10);
     };
     poll();
-  }).catch((e: unknown) => {
-    hud.textContent = `could not connect: ${e instanceof Error ? e.message : String(e)}`;
-    throw e;
   });
-  return { session, map: getMap(session.mapId) };
+  return { session, level: getMap(session.mapId) };
 }
 
-void start();
+startGame(optionsFromUrl(new URLSearchParams(location.search))).then(
+  (stop) => import.meta.hot?.dispose(stop),
+  (e: unknown) => {
+    $('hud').textContent = e instanceof Error ? e.message : String(e);
+    console.error(e);
+  },
+);

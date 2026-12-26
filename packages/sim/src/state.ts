@@ -1,4 +1,5 @@
 import { HISTORY_TICKS } from './config.js';
+import { NO_SPELL, SPELL_SLOTS, type Loadout } from './spells.js';
 
 /**
  * Everything that changes during a match lives in SimState, and every field
@@ -39,6 +40,9 @@ export interface PlayerState {
   respawnTicks: number;
   /** > 0 right after respawning: immune to damage and knockback. */
   spawnProtect: number;
+  /** SpellId equipped in each slot, or NO_SPELL (see SPELL_SLOTS). */
+  spell0: number;
+  spell1: number;
   /** Spell slot being wound up, or -1. */
   castSlot: number;
   /** Ticks until the wound-up spell is released. */
@@ -69,6 +73,7 @@ export const PLAYER_FIELDS = [
   'dropTicks', 'mana', 'manaDelay', 'dashTicks', 'dashCooldown', 'buttons', 'prevButtons',
   'levitating', 'aim', 'viewDelay', 'hp', 'respawnTicks', 'spawnProtect', 'castSlot', 'castTicks',
   'castAim', 'castView', 'cooldown0', 'cooldown1', 'lastHitBy', 'kills', 'deaths', 'jumped',
+  'spell0', 'spell1',
 ] as const satisfies readonly ScalarKey[];
 
 type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
@@ -76,15 +81,13 @@ type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
 const _allFieldsSerialized: MissingField extends never ? true : MissingField = true;
 void _allFieldsSerialized;
 
-export const COOLDOWN_FIELDS = ['cooldown0', 'cooldown1'] as const;
-
 /** A spell projectile in flight. Center position; square hitbox of the spell's size. */
 export interface ProjectileState {
   owner: number;
   /** Tick the projectile appeared. With owner and slot, a stable identity across client and server. */
   spawnTick: number;
   slot: number;
-  /** Index into config.spells. */
+  /** SpellId. */
   spell: number;
   x: number;
   y: number;
@@ -117,18 +120,21 @@ export interface SimState {
   projectiles: ProjectileState[];
 }
 
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
 const HEADER = 5;
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2;
 
-export function createPlayer(id: number, x: number, y: number, maxMana: number, maxHp: number): PlayerState {
-  return {
+export function createPlayer(id: number, x: number, y: number, maxMana: number, maxHp: number, loadout: Loadout = []): PlayerState {
+  const p: PlayerState = {
     id, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
     dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, buttons: 0, prevButtons: 0,
     levitating: 0, jumped: 0, aim: 0, viewDelay: 0, hp: maxHp, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
     castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, lastHitBy: -1, kills: 0, deaths: 0,
+    spell0: NO_SPELL, spell1: NO_SPELL,
     hx: new Array<number>(HISTORY_TICKS).fill(x), hy: new Array<number>(HISTORY_TICKS).fill(y),
   };
+  SPELL_SLOTS.forEach((s, slot) => (p[s.spell] = loadout[slot] ?? NO_SPELL));
+  return p;
 }
 
 export function writeState(s: Readonly<SimState>): Int32Array {

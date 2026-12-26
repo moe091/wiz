@@ -12,11 +12,15 @@ export interface Visible {
   readonly h: number;
 }
 
-export interface SceneryContext {
+/** The level being drawn. */
+export interface LevelContext {
   readonly scene: Phaser.Scene;
   readonly map: CompiledMap;
-  readonly materials: Materials;
   readonly lamps: readonly MapLamp[];
+}
+
+export interface SceneryContext extends LevelContext {
+  readonly materials: Materials;
 }
 
 /** One piece of level decoration. Purely visual. */

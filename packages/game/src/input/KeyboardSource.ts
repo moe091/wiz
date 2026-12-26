@@ -1,4 +1,4 @@
-import { AIM_STEPS, CAST_BUTTONS, type InputFrame } from '@wiz/sim';
+import { AIM_STEPS, SPELL_SLOTS, type InputFrame } from '@wiz/sim';
 import { ACTIONS, ACTION_BUTTON, type Action, type KeyBindings } from './bindings.js';
 import type { KeyboardDevice } from './devices/KeyboardDevice.js';
 import type { PointerDevice } from './devices/PointerDevice.js';
@@ -48,7 +48,7 @@ export class KeyboardSource implements InputSource {
       const key = this.bindings[a].some((code) => this.device.isHeld(code));
       const click = this.mouse?.bindings[a]?.some((b) => this.mouse!.device.isHeld(b)) ?? false;
       if (key || click) buttons |= ACTION_BUTTON[a];
-      if (CAST_BUTTONS.includes(ACTION_BUTTON[a])) {
+      if (SPELL_SLOTS.some((s) => s.button === ACTION_BUTTON[a])) {
         castByKey ||= key;
         castByMouse ||= click;
       }

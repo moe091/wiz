@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Button, NEUTRAL_INPUT, readState, type InputFrame } from '@wiz/sim';
 import { LoopbackNetwork, PROTOCOL_VERSION, decodeServer, encodeClient, type ServerMessage } from '@wiz/protocol';
-import { playground } from '@wiz/maps';
+import { level1 } from '@wiz/maps';
 import { InputBuffer, Match, wanderBot } from '../src/index.js';
 
 function setup() {
   const net = new LoopbackNetwork(1);
-  const match = new Match({ mapId: playground.id, map: playground.def });
+  const match = new Match({ mapId: level1.id, map: level1.def });
   const join = (name = 'p') => {
     const link = net.connect();
     const got: ServerMessage[] = [];
@@ -46,7 +46,7 @@ describe('Match', () => {
     const wa = a.got[0]!, wb = b.got[0]!;
     if (wa.type !== 'welcome' || wb.type !== 'welcome') throw new Error();
     expect([wa.playerId, wb.playerId]).toEqual([0, 1]);
-    expect(wa.mapId).toBe('playground');
+    expect(wa.mapId).toBe('level1');
   });
 
   it('applies each tick\'s input and reports slack', () => {
@@ -68,7 +68,7 @@ describe('Match', () => {
 
   it('frees the slot on disconnect and rejects when full', () => {
     const net = new LoopbackNetwork();
-    const match = new Match({ mapId: 'x', map: playground.def, maxPlayers: 1 });
+    const match = new Match({ mapId: 'x', map: level1.def, maxPlayers: 1 });
     const one = net.connect(), two = net.connect();
     const msgs: ServerMessage[] = [];
     two.client.onMessage = (d) => msgs.push(decodeServer(d));
@@ -88,7 +88,7 @@ describe('Match', () => {
 
   it('rejects a wrong protocol version', () => {
     const net = new LoopbackNetwork();
-    const match = new Match({ mapId: 'x', map: playground.def });
+    const match = new Match({ mapId: 'x', map: level1.def });
     const l = net.connect();
     match.connect(l.server);
     l.client.send(encodeClient({ type: 'hello', protocol: PROTOCOL_VERSION + 1, name: 'old' }), 'reliable');
@@ -116,9 +116,9 @@ describe('Match', () => {
   });
 
   it('runs bots', () => {
-    const match = new Match({ mapId: 'x', map: playground.def });
+    const match = new Match({ mapId: 'x', map: level1.def });
     const id = match.addBot(wanderBot(1));
     for (let i = 0; i < 120; i++) match.tick();
-    expect(match.sim.getPlayer(id)!.x).not.toBe(playground.def.spawns[0]!.x);
+    expect(match.sim.getPlayer(id)!.x).not.toBe(level1.def.spawns[0]!.x);
   });
 });

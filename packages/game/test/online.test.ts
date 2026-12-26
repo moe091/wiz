@@ -3,7 +3,7 @@ import {
   AIM_STEPS, Button, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, type InputFrame, type SimEvent,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, encodeServer, type LinkConditions } from '@wiz/protocol';
-import { getMap, playground } from '@wiz/maps';
+import { getMap, level1 } from '@wiz/maps';
 import { Match } from '@wiz/server';
 import { FixedStepper, GameLoop, OnlineSession } from '../src/core/index.js';
 
@@ -35,7 +35,7 @@ interface Client {
 /** A match plus clients over a simulated network, all on one fake clock (1 ms resolution). */
 function world(conditions: LinkConditions, clients = 1, seed = 1, scripts: (() => InputFrame)[] = []) {
   const net = new LoopbackNetwork(seed);
-  const match = new Match({ mapId: playground.id, map: playground.def });
+  const match = new Match({ mapId: level1.id, map: level1.def });
   let now = 0;
   const list: Client[] = [];
   for (let i = 0; i < clients; i++) {
@@ -82,7 +82,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeGreaterThan(70);
     expect(session.stats.rttMs).toBeLessThan(110);
     // The server really applied our inputs: the player moved.
-    expect(w.match.sim.getPlayer(0)!.x).not.toBe(playground.def.spawns[0]!.x);
+    expect(w.match.sim.getPlayer(0)!.x).not.toBe(level1.def.spawns[0]!.x);
   });
 
   it('stays in sync through 10% loss and 30 ms jitter', () => {
@@ -164,7 +164,7 @@ describe('OnlineSession over a simulated network', () => {
 
   it('plays over a real link with simulated lag added on top (?server=…&rtt=…)', () => {
     const net = new LoopbackNetwork(); // the "real" link: instant, like a LAN
-    const match = new Match({ mapId: playground.id, map: playground.def });
+    const match = new Match({ mapId: level1.id, map: level1.def });
     const link = net.connect();
     match.connect(link.server);
     let now = 0;
@@ -192,7 +192,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeGreaterThan(115); // 2 × 60 ms, plus jitter
     expect(session.stats.rttMs).toBeLessThan(160);
     expect((session.stats.mispredictions - mis0) / (session.stats.snapshots - snaps0)).toBeLessThan(0.03);
-    expect(match.sim.getPlayer(0)!.x).not.toBe(playground.def.spawns[0]!.x);
+    expect(match.sim.getPlayer(0)!.x).not.toBe(level1.def.spawns[0]!.x);
   });
 
   it('refuses a server whose config does not match its hash', () => {
@@ -201,7 +201,7 @@ describe('OnlineSession over a simulated network', () => {
     const session = new OnlineSession({ connection: link.client, resolveMap: (id) => getMap(id).def });
     const cfg = makeConfig();
     link.server.send(encodeServer({
-      type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 0, mapId: 'playground', snapshotInterval: 1,
+      type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 0, mapId: 'level1', snapshotInterval: 1,
       config: writeConfig(cfg), configHash: hashConfig(cfg) ^ 1,
     }), 'reliable');
     net.update(1);

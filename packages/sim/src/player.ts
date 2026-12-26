@@ -1,9 +1,10 @@
-import { HISTORY_TICKS, type PlayerConfig, type SpellDef } from './config.js';
+import { HISTORY_TICKS, type PlayerConfig } from './config.js';
 import type { SimEvent } from './events.js';
 import { ONE, approach, clamp, idiv, isqrt, sign } from './fixed.js';
 import type { Contact } from './geometry.js';
 import { Button } from './input.js';
 import type { CompiledMap } from './map.js';
+import type { SpellDef } from './spells.js';
 import type { PlayerState, SimState } from './state.js';
 import { cosA, sinA } from './trig.js';
 import { NO_ONE_WAY, type Collider } from './world.js';

@@ -1,4 +1,7 @@
-/** Visual options still being compared. Each can be switched while playing. */
+/**
+ * Adjustable parts of a level's look, switched from the debug panel while
+ * they are being compared. Each theme has its own defaults.
+ */
 export const LOOK_OPTIONS = [
   { key: 'hall', label: 'Arches background (off: old one)' },
   { key: 'pitLight', label: 'Purple light from the pit' },
@@ -34,9 +37,3 @@ export type LookOption = (typeof LOOK_OPTIONS)[number]['key'];
 export type LightSetting = (typeof LIGHT_SETTINGS)[number]['key'];
 export type LightLook = Readonly<Record<LightSetting, number>>;
 export type LevelLook = Readonly<Record<LookOption, boolean>> & { readonly light: LightLook; readonly dust: DustColor };
-
-export const DEFAULT_LOOK: LevelLook = {
-  hall: true, pitLight: true, purple: true, lamps: true,
-  light: { brightness: 85, size: 80, softness: 35, darkness: 65 },
-  dust: 'ember',
-};

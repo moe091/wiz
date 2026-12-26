@@ -1,4 +1,5 @@
-import { isAlive, kill, recordHistory, updateCasting, updateLife, updateProjectiles } from './combat.js';
+import { updateCasting } from './casting.js';
+import { isAlive, kill, recordHistory, updateLife, updateProjectiles } from './combat.js';
 import { makeConfig, type ConfigOverrides, type SimConfig } from './config.js';
 import type { SimEvent } from './events.js';
 import { assertInt } from './fixed.js';
@@ -6,6 +7,7 @@ import { hashInt32 } from './hash.js';
 import { sanitizeInput, type InputFrame } from './input.js';
 import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js';
 import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
+import { normalizeLoadout, type Loadout } from './spells.js';
 import { createPlayer, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
@@ -59,12 +61,14 @@ export class Simulation {
     return this.st.players.find((p) => p.id === id);
   }
 
-  addPlayer(id: number): Readonly<PlayerState> {
+  /** @param loadout spells to equip, by slot; the config's default when omitted */
+  addPlayer(id: number, loadout: Loadout = this.config.loadout): Readonly<PlayerState> {
     assertInt('player id', id);
     if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.map.spawns[id % this.map.spawns.length]!;
-    const p = createPlayer(id, spawn.x, spawn.y, this.config.player.maxMana, this.config.player.maxHp);
+    const { player, spells } = this.config;
+    const p = createPlayer(id, spawn.x, spawn.y, player.maxMana, player.maxHp, normalizeLoadout(loadout, spells.length));
     this.st.players.push(p);
     this.st.players.sort((a, b) => a.id - b.id);
     return p;

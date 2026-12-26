@@ -21,6 +21,7 @@ export interface RenderView {
   readonly solidOffsets: ReadonlyMap<number, Vec>;
   /** Projectiles in flight, centre in pixels. */
   readonly projectiles: readonly ProjectilePose[];
+  /** Every spell, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
 }
 

@@ -1,4 +1,4 @@
-import { AIM_STEPS, COOLDOWN_FIELDS, type PlayerConfig, type PlayerState, type SpellDef } from '@wiz/sim';
+import { AIM_STEPS, SPELL_SLOTS, type PlayerConfig, type PlayerState, type SpellDef } from '@wiz/sim';
 
 /** Everything a character can be shown doing. A character's art covers some of these; the rest fall back. */
 export const PLAYER_ANIMS = ['idle', 'run', 'rise', 'fall', 'dash', 'levitate', 'cast'] as const;
@@ -47,12 +47,10 @@ export function pickPlayerLook(p: Readonly<PlayerState>, cfg: PlayerConfig, spel
 /** Winding up a spell, or just released one. */
 export function isCasting(p: Readonly<PlayerState>, spells: readonly SpellDef[]): boolean {
   if (p.castSlot >= 0) return true;
-  const n = Math.min(spells.length, COOLDOWN_FIELDS.length);
-  for (let i = 0; i < n; i++) {
-    const cd = p[COOLDOWN_FIELDS[i]!];
-    if (cd > 0 && cd > spells[i]!.cooldownTicks - CAST_POSE_TICKS) return true;
-  }
-  return false;
+  return SPELL_SLOTS.some((s) => {
+    const cd = p[s.cooldown], def = spells[p[s.spell]];
+    return def !== undefined && cd > 0 && cd > def.cooldownTicks - CAST_POSE_TICKS;
+  });
 }
 
 /** Right for aims in the right half (0 = right, clockwise), else left. */

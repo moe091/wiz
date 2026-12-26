@@ -1,12 +1,12 @@
 import Phaser from 'phaser';
-import type { MapLamp } from '@wiz/maps';
+import type { MapEntry } from '@wiz/maps';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import { CameraController } from './CameraController.js';
 import { mapBounds, toPx } from './draw.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
-import { PLAYER_CHARACTER } from './anim/characters.js';
+import type { CharacterDef } from './anim/characters.js';
 import { loadCharacter } from './players/SpriteBodies.js';
-import { DEFAULT_LOOK, type LevelLook } from './world/scenery/look.js';
+import type { LevelLook } from './world/scenery/look.js';
 import { WorldRenderer, type GraphicsMode } from './WorldRenderer.js';
 
 /**
@@ -19,6 +19,16 @@ export interface SceneLayer {
   destroy?(): void;
 }
 
+export interface GameSceneOptions {
+  readonly loop: GameLoop;
+  /** The level the loop's session is playing. */
+  readonly level: MapEntry;
+  /** Art for the players. */
+  readonly character: CharacterDef;
+  readonly graphics: GraphicsMode;
+  readonly layers?: readonly SceneLayer[];
+}
+
 /**
  * Thin Phaser adapter: each frame, advance the loop, then hand the result to
  * the world renderer, the camera and any layers.
@@ -28,25 +38,25 @@ export class GameScene extends Phaser.Scene {
   camera!: CameraController;
   effects!: EffectsRenderer;
   private lastView: FrameResult['view'] | null = null;
-  private look: LevelLook = DEFAULT_LOOK;
+  /** Overrides the theme's own look. */
+  private look: LevelLook | null = null;
+  readonly loop: GameLoop;
+  private readonly layers: readonly SceneLayer[];
 
-  constructor(
-    readonly loop: GameLoop,
-    private readonly layers: readonly SceneLayer[] = [],
-    private readonly graphics: GraphicsMode = 'sprites',
-    private readonly lamps: readonly MapLamp[] = [],
-  ) {
+  constructor(private readonly opts: GameSceneOptions) {
     super('game');
+    this.loop = opts.loop;
+    this.layers = opts.layers ?? [];
   }
 
   preload(): void {
-    if (this.graphics === 'sprites') loadCharacter(this, PLAYER_CHARACTER);
+    if (this.opts.graphics === 'sprites') loadCharacter(this, this.opts.character);
   }
 
   create(): void {
-    const map = this.loop.session.map;
-    this.world = new WorldRenderer(this, map, this.graphics, PLAYER_CHARACTER, this.lamps);
-    this.world.setLook(this.look);
+    const map = this.loop.session.map, { level, graphics, character } = this.opts;
+    this.world = new WorldRenderer(this, map, level, graphics, character);
+    if (this.look) this.world.setLook(this.look);
     this.camera = new CameraController(this.cameras.main, mapBounds(map));
     this.effects = new EffectsRenderer(this);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => this.camera.zoomBy(dy > 0 ? 0.9 : 1.1));

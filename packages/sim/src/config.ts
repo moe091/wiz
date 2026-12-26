@@ -1,5 +1,6 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
+import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 
 /**
  * Movement tuning, all integers in world units and ticks. Config is not part
@@ -73,91 +74,19 @@ export interface PlayerConfig {
   readonly maxRewindTicks: number;
 }
 
-/** What a projectile does when it touches terrain. */
-export const TerrainHit = { Vanish: 0, Explode: 1 } as const;
-
-/**
- * A castable spell. Flat and integer-only so it serializes into the config
- * the server sends (and hashes). New spells are mostly new data; behaviour
- * that data can't express gets a new `kind`.
- */
-export interface SpellDef {
-  /** Behaviour family. 0 = projectile. */
-  readonly kind: number;
-  readonly manaCost: number;
-  readonly cooldownTicks: number;
-  /** Startup: ticks between pressing cast and the projectile appearing. */
-  readonly castTicks: number;
-  /** Units/tick at launch. */
-  readonly speed: number;
-  /**
-   * Percentage of the caster's speed along the aim direction added to `speed`
-   * (moving away from the aim subtracts). Only the speed changes: a shot
-   * always leaves exactly where it was aimed. 0: always `speed`.
-   */
-  readonly inheritVelocityPct: number;
-  /** Slowest possible launch, as a percentage of `speed`. At least 1, so a shot can't stall or fly backwards. */
-  readonly minSpeedPct: number;
-  /** Fastest possible launch, as a percentage of `speed`. */
-  readonly maxSpeedPct: number;
-  /** Units/tick per tick, downward. */
-  readonly gravity: number;
-  /** Side of the square hitbox, in units. */
-  readonly size: number;
-  readonly lifetimeTicks: number;
-  readonly directDamage: number;
-  /** Velocity (units/tick) added to a directly hit player, along the projectile's travel. */
-  readonly directKnockback: number;
-  /** TerrainHit value. */
-  readonly onTerrain: number;
-  /** Splash reaches this far (units) from the impact, falling off linearly to 0. */
-  readonly splashRadius: number;
-  /** Splash damage right at the impact. The caster never takes splash damage. */
-  readonly splashDamage: number;
-  /** Knockback (units/tick) right at the impact, away from it. Applies to the caster too. */
-  readonly splashKnockback: number;
-}
-
-export const SPELL_KEYS = [
-  'kind', 'manaCost', 'cooldownTicks', 'castTicks', 'speed', 'gravity', 'size', 'lifetimeTicks',
-  'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
-  'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct',
-] as const satisfies readonly (keyof SpellDef)[];
-
-type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
-const _allSpellKeys: MissingSpellKey extends never ? true : MissingSpellKey = true;
-void _allSpellKeys;
-
-export const FIREBALL: SpellDef = {
-  kind: 0,
-  manaCost: 1500,
-  cooldownTicks: seconds(0.4),
-  castTicks: 0,
-  speed: pxPerSec(750),
-  inheritVelocityPct: 90,
-  minSpeedPct: 80,
-  maxSpeedPct: 180,
-  gravity: pxPerSec2(240),
-  size: px(16),
-  lifetimeTicks: seconds(3),
-  directDamage: 25,
-  directKnockback: pxPerSec(250),
-  onTerrain: TerrainHit.Explode,
-  splashRadius: px(72),
-  splashDamage: 15,
-  splashKnockback: pxPerSec(700),
-};
-
-/** Slot i casts spells[i]. */
-export const DEFAULT_SPELLS: readonly SpellDef[] = [FIREBALL];
-
 /** Position history kept per player for lag compensation (ticks). */
 export const HISTORY_TICKS = 10;
 
 export interface SimConfig {
+  /** Every player's stats, for now: with classes, each player gets its own. */
   readonly player: PlayerConfig;
+  /** Every castable spell, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
+  /** What a player has equipped unless addPlayer says otherwise. One entry per slot. */
+  readonly loadout: Loadout;
 }
+
+export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball];
 
 export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   width: px(20),
@@ -209,11 +138,12 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
 
 export interface ConfigOverrides {
   player?: Partial<PlayerConfig>;
-  /** Replaces the spell list (slot i casts spells[i]). */
+  /** Replaces the spell list (indexed by SpellId). */
   spells?: readonly SpellDef[];
+  loadout?: Loadout;
 }
 
-export const MAX_SPELLS = 8;
+export const MAX_SPELLS = 32;
 
 export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   const player = { ...DEFAULT_PLAYER_CONFIG, ...overrides.player };
@@ -224,17 +154,18 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   if (player.maxRewindTicks < 0 || player.maxRewindTicks >= HISTORY_TICKS) {
     throw new RangeError(`maxRewindTicks must be 0..${HISTORY_TICKS - 1}`);
   }
-  const spells = (overrides.spells ?? DEFAULT_SPELLS).map((s) => ({ ...s }));
+  const spells = (overrides.spells ?? SPELLS).map((s) => ({ ...s }));
   if (spells.length > MAX_SPELLS) throw new RangeError(`at most ${MAX_SPELLS} spells`);
   spells.forEach((s, i) => {
     for (const k of SPELL_KEYS) assertInt(`spells[${i}].${k}`, s[k]);
+    if (!isSpellKind(s.kind)) throw new RangeError(`spells[${i}] has unknown kind ${s.kind}`);
     if (s.size <= 0 || s.size > player.height) throw new RangeError(`spells[${i}].size must be 1..player height`);
     if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`spells[${i}] has invalid radius or lifetime`);
     if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
       throw new RangeError(`spells[${i}] needs 1 <= minSpeedPct <= maxSpeedPct`);
     }
   });
-  return { player, spells };
+  return { player, spells, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
 }
 
 /**
@@ -257,34 +188,34 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 9;
+export const CONFIG_VERSION = 10;
 
-/** Layout: version, player keys, spell count, spells (SPELL_KEYS each). */
+/** Layout: version, player keys, loadout (one per slot), spell count, spells (SPELL_KEYS each). */
 export function writeConfig(cfg: SimConfig): Int32Array {
-  const P = PLAYER_CONFIG_KEYS.length, S = SPELL_KEYS.length;
-  const out = new Int32Array(2 + P + cfg.spells.length * S);
-  out[0] = CONFIG_VERSION;
-  PLAYER_CONFIG_KEYS.forEach((k, i) => (out[1 + i] = cfg.player[k]));
-  out[1 + P] = cfg.spells.length;
-  cfg.spells.forEach((s, j) => SPELL_KEYS.forEach((k, i) => (out[2 + P + j * S + i] = s[k])));
-  return out;
+  return Int32Array.from([
+    CONFIG_VERSION,
+    ...PLAYER_CONFIG_KEYS.map((k) => cfg.player[k]),
+    ...cfg.loadout,
+    cfg.spells.length,
+    ...cfg.spells.flatMap((s) => SPELL_KEYS.map((k) => s[k])),
+  ]);
 }
 
 /** Validates like makeConfig; throws on a version or length mismatch. */
 export function readConfig(data: Int32Array): SimConfig {
-  const P = PLAYER_CONFIG_KEYS.length, S = SPELL_KEYS.length;
   if (data[0] !== CONFIG_VERSION) throw new RangeError(`config version ${data[0]} != ${CONFIG_VERSION}`);
-  const n = data[1 + P] ?? -1;
-  if (n < 0 || n > MAX_SPELLS || data.length !== 2 + P + n * S) throw new RangeError('config length mismatch');
+  const loadoutAt = 1 + PLAYER_CONFIG_KEYS.length, countAt = loadoutAt + SPELL_SLOTS.length, spellsAt = countAt + 1;
+  const n = data[countAt] ?? -1;
+  if (n < 0 || n > MAX_SPELLS || data.length !== spellsAt + n * SPELL_KEYS.length) throw new RangeError('config length mismatch');
   const player: Partial<Record<keyof PlayerConfig, number>> = {};
   PLAYER_CONFIG_KEYS.forEach((k, i) => (player[k] = data[1 + i]!));
   const spells: SpellDef[] = [];
   for (let j = 0; j < n; j++) {
     const s: Partial<Record<keyof SpellDef, number>> = {};
-    SPELL_KEYS.forEach((k, i) => (s[k] = data[2 + P + j * S + i]!));
+    SPELL_KEYS.forEach((k, i) => (s[k] = data[spellsAt + j * SPELL_KEYS.length + i]!));
     spells.push(s as SpellDef);
   }
-  return makeConfig({ player, spells });
+  return makeConfig({ player, spells, loadout: [...data.subarray(loadoutAt, countAt)] });
 }
 
 export function hashConfig(cfg: SimConfig): number {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileMap, SUBPX } from '@wiz/sim';
-import { MAPS, getMap, lampBulb } from '../src/index.js';
+import { DEFAULT_MAP_ID, MAPS, getMap, lampBulb } from '../src/index.js';
 
 describe('maps', () => {
   it.each(MAPS.map((m) => [m.id, m] as const))('%s compiles and has spawns', (_id, m) => {
@@ -29,6 +29,7 @@ describe('maps', () => {
 
   it('has unique ids', () => {
     expect(new Set(MAPS.map((m) => m.id)).size).toBe(MAPS.length);
+    expect(getMap(DEFAULT_MAP_ID).name).toBe('Level 1');
     expect(() => getMap('nope')).toThrow();
   });
 });

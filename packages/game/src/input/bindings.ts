@@ -1,6 +1,9 @@
 import { Button } from '@wiz/sim';
 
-/** Game actions, independent of device. Each maps to one sim button. */
+/**
+ * Game actions, independent of device. Each maps to one sim button. castN
+ * casts whatever spell the player has equipped in slot N, not a fixed spell.
+ */
 export const ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'levitate', 'dash', 'cast1', 'cast2'] as const;
 export type Action = (typeof ACTIONS)[number];
 

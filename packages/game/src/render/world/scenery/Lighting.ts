@@ -5,7 +5,8 @@ import { findPits } from '../../deco/edges.js';
 import { bakeLight, occluder, type Area, type Light, type Occluder } from '../../deco/light.js';
 import type { DecoPalette } from '../../deco/palette.js';
 import { mapBounds, solidPolygon, toPx } from '../../draw.js';
-import { DEFAULT_LOOK, type LightLook } from './look.js';
+import { spellLook } from '../../spellLooks.js';
+import type { LightLook } from './look.js';
 import { glowTexture, hex, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
 
 /** World px per texel of the light map. Coarse on purpose: smoothing it makes shadow edges soft. */
@@ -23,18 +24,20 @@ const PIT = { radius: 500, strength: 0.8 };
 
 /** Above the terrain and its trimmings, below players, spells and effects: those must never be hard to see. */
 const DEPTH = { shade: 4, tint: 5, dynamic: 6 };
-const FIRE = { color: 0xff8a3c, size: 460, alpha: 0.42, fadeMs: 260 };
+/** How long a spell's light lingers where it ended. */
+const SPELL_FADE_MS = 260;
 const PLAYER = { size: 300, alpha: 0.16 };
 
-interface FireLight {
+interface SpellLight {
   readonly image: Phaser.GameObjects.Image;
+  readonly alpha: number;
   left: number;
 }
 
 /**
  * A dark level lit by its lamps. Light and shadow from the ground are worked
  * out once per change of settings into a small light map: one copy multiplies the level (dark where
- * no light reaches), one adds the lamps' colour. Fireballs and players carry
+ * no light reaches), one adds the lamps' colour. Spells and players carry
  * their own light. Moving platforms don't cast shadows.
  */
 export class Lighting implements Switchable {
@@ -42,7 +45,7 @@ export class Lighting implements Switchable {
   private readonly tint: Phaser.Textures.CanvasTexture;
   private readonly statics: (Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle)[] = [];
   private readonly outside: Phaser.GameObjects.Rectangle[] = [];
-  private readonly fires = new Map<string, FireLight>();
+  private readonly spells = new Map<string, SpellLight>();
   private readonly players = new Map<number, Phaser.GameObjects.Image>();
   private readonly area: Area;
   private readonly isSolid: Occluder;
@@ -51,13 +54,12 @@ export class Lighting implements Switchable {
   private readonly palette: DecoPalette;
   private readonly scene: Phaser.Scene;
   private on = true;
-  private look: LightLook = DEFAULT_LOOK.light;
   private withPits = true;
   /** The settings changed since the light map was made. */
   private stale = true;
   private lastMs = 0;
 
-  constructor({ scene, map, materials, lamps }: SceneryContext) {
+  constructor({ scene, map, materials, lamps }: SceneryContext, private look: LightLook) {
     this.scene = scene;
     this.palette = materials.palette;
     const a = (this.area = mapBounds(map));
@@ -96,8 +98,8 @@ export class Lighting implements Switchable {
     this.on = on;
     for (const o of this.statics) o.setVisible(on);
     if (!on) {
-      for (const f of this.fires.values()) f.image.destroy();
-      this.fires.clear();
+      for (const f of this.spells.values()) f.image.destroy();
+      this.spells.clear();
       for (const i of this.players.values()) i.setVisible(false);
     }
   }
@@ -107,7 +109,7 @@ export class Lighting implements Switchable {
     this.lastMs = timeMs;
     if (!this.on) return;
     if (this.stale) this.bake(); // here, so dragging a slider bakes at most once a frame
-    this.updateFires(view, dt, timeMs);
+    this.updateSpells(view, dt, timeMs);
     this.updatePlayers(view);
   }
 
@@ -142,21 +144,24 @@ export class Lighting implements Switchable {
     return this.scene.add.image(0, 0, glowTexture(this.scene)).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.dynamic).setDisplaySize(size, size);
   }
 
-  /** Each fireball lights its surroundings, and leaves a short flash where it ends. */
-  private updateFires(view: RenderView, dt: number, timeMs: number): void {
-    for (const f of this.fires.values()) f.left -= dt;
+  /** Each spell in flight lights its surroundings, and leaves a short flash where it ends. */
+  private updateSpells(view: RenderView, dt: number, timeMs: number): void {
+    for (const f of this.spells.values()) f.left -= dt;
     for (const q of view.projectiles) {
-      let f = this.fires.get(q.key);
-      if (!f) this.fires.set(q.key, (f = { image: this.glow(FIRE.color, FIRE.size), left: 0 }));
-      f.left = FIRE.fadeMs;
-      f.image.setPosition(q.x, q.y).setAlpha(FIRE.alpha * (1 + 0.1 * Math.sin(timeMs / 45 + q.state.spawnTick)));
+      let f = this.spells.get(q.key);
+      if (!f) {
+        const { color, size, alpha } = spellLook(q.state.spell).light;
+        this.spells.set(q.key, (f = { image: this.glow(color, size), alpha, left: 0 }));
+      }
+      f.left = SPELL_FADE_MS;
+      f.image.setPosition(q.x, q.y).setAlpha(f.alpha * (1 + 0.1 * Math.sin(timeMs / 45 + q.state.spawnTick)));
     }
-    for (const [key, f] of this.fires) {
+    for (const [key, f] of this.spells) {
       if (f.left <= 0) {
         f.image.destroy();
-        this.fires.delete(key);
-      } else if (f.left < FIRE.fadeMs) {
-        f.image.setAlpha(FIRE.alpha * 1.5 * (f.left / FIRE.fadeMs));
+        this.spells.delete(key);
+      } else if (f.left < SPELL_FADE_MS) {
+        f.image.setAlpha(f.alpha * 1.5 * (f.left / SPELL_FADE_MS));
       }
     }
   }

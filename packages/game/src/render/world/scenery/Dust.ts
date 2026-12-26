@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { RenderView } from '../../../core/RenderView.js';
 import { occluder, type Occluder } from '../../deco/light.js';
 import { mapBounds, solidPolygon } from '../../draw.js';
-import { DEFAULT_LOOK, DUST_COLORS, type DustColor } from './look.js';
+import { DUST_COLORS, type DustColor } from './look.js';
 import { glowTexture, type Scenery, type SceneryContext, type Visible } from './Scenery.js';
 
 const COUNT = 100;
@@ -28,9 +28,9 @@ export class Dust implements Scenery {
         image: scene.add.image(0, 0, glowTexture(scene)).setDepth(5).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(size, size),
       });
     }
-    this.setColor(DEFAULT_LOOK.dust);
   }
 
+  /** Specks are white until this is called. */
   setColor(color: DustColor): void {
     const tints = DUST_COLORS[color];
     this.specks.forEach((s, i) => s.image.setTint(tints[i % tints.length]!));

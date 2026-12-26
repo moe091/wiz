@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import { toPx } from './draw.js';
+import { spellLook, type SpellLook } from './spellLooks.js';
 
 /**
  * Short-lived visuals driven by sim events: explosions, damage numbers,
@@ -15,7 +16,7 @@ export class EffectsRenderer {
     for (const e of events) {
       switch (e.type) {
         case 'explode':
-          this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0));
+          this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), spellLook(e.other));
           break;
         case 'hit':
           this.floatText(toPx(e.x), toPx(e.y) - 24, `-${e.value}`, '#ff8a65', 14);
@@ -35,12 +36,12 @@ export class EffectsRenderer {
     }
   }
 
-  private explosion(x: number, y: number, radius: number): void {
-    const ring = this.scene.add.circle(x, y, Math.max(6, radius * 0.25), 0xef6c35, 0.55).setDepth(13);
+  private explosion(x: number, y: number, radius: number, { core: coreColor, glow }: SpellLook): void {
+    const ring = this.scene.add.circle(x, y, Math.max(6, radius * 0.25), glow, 0.55).setDepth(13);
     this.scene.tweens.add({
       targets: ring, radius: Math.max(10, radius), alpha: 0, duration: 260, ease: 'Quad.easeOut', onComplete: () => ring.destroy(),
     });
-    const core = this.scene.add.circle(x, y, 9, 0xffd166, 1).setDepth(14);
+    const core = this.scene.add.circle(x, y, 9, coreColor, 1).setDepth(14);
     this.scene.tweens.add({ targets: core, scale: 2.2, alpha: 0, duration: 180, onComplete: () => core.destroy() });
   }
 

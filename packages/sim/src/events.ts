@@ -15,7 +15,7 @@ export interface SimEvent {
   readonly type: SimEventType;
   /** Subject: the jumper, caster, damaged player, the dead. For 'explode', the caster. */
   readonly player: number;
-  /** Counterpart: attacker for 'hit'/'death' (-1 if none), spell slot for 'cast'/'explode', else -1. */
+  /** Counterpart: attacker for 'hit'/'death' (-1 if none), SpellId for 'cast'/'explode', else -1. */
   readonly other: number;
   /** Damage dealt ('hit'), else 0. */
   readonly value: number;

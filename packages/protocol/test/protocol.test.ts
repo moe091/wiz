@@ -26,7 +26,7 @@ describe('codec', () => {
   it('round-trips every server message', () => {
     const cfg = makeConfig();
     const msgs: ServerMessage[] = [
-      { type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 3, mapId: 'playground', snapshotInterval: 1, config: writeConfig(cfg), configHash: hashConfig(cfg) },
+      { type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 3, mapId: 'level1', snapshotInterval: 1, config: writeConfig(cfg), configHash: hashConfig(cfg) },
       { type: 'snapshot', tick: 999, inputAck: 1003, inputSlack: -4, state: snapshotState() },
       { type: 'pong', id: 1, time: 55.5, serverTick: 77 },
       { type: 'reject', reason: 'server full' },

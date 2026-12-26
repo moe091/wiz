@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Button, NEUTRAL_INPUT, SUBPX, px, rect, type InputFrame, type MapDef, type SimEvent } from '@wiz/sim';
-import { playground } from '@wiz/maps';
+import { level1 } from '@wiz/maps';
 import { EventQueue, FixedStepper, GameLoop, LocalSession } from '../src/core/index.js';
 
 const TICK = 1000 / 60;
@@ -59,7 +59,7 @@ const fixedInputs = (frames: InputFrame[]) => ({ sample: () => frames });
 
 describe('LocalSession', () => {
   it('maps local slots to player ids and keeps the previous tick', () => {
-    const s = new LocalSession({ map: playground.def, localPlayers: 2 });
+    const s = new LocalSession({ map: level1.def, localPlayers: 2 });
     expect(s.localPlayerIds).toEqual([0, 1]);
     s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }, NEUTRAL_INPUT]);
     for (let i = 0; i < 30; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }, NEUTRAL_INPUT]);
@@ -71,7 +71,7 @@ describe('LocalSession', () => {
 
   it('is deterministic: two sessions with the same inputs hash the same', () => {
     const run = (): number => {
-      const s = new LocalSession({ map: playground.def, localPlayers: 2, seed: 7 });
+      const s = new LocalSession({ map: level1.def, localPlayers: 2, seed: 7 });
       for (let t = 0; t < 600; t++) {
         const b = (t >> 4) & 0x7f;
         s.tick([{ buttons: b, aim: t & 4095, viewDelay: 0 }, { buttons: b ^ 0x3, aim: 0, viewDelay: 0 }]);
@@ -82,7 +82,7 @@ describe('LocalSession', () => {
   });
 
   it('reconfigures without losing state, and rejects bad config untouched', () => {
-    const s = new LocalSession({ map: playground.def, localPlayers: 1 });
+    const s = new LocalSession({ map: level1.def, localPlayers: 1 });
     for (let i = 0; i < 20; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }]);
     const before = s.hash();
     s.reconfigure({ player: { maxRunSpeed: px(1) } });
@@ -97,7 +97,7 @@ describe('LocalSession', () => {
 describe('GameLoop', () => {
   it('samples input once per tick and interpolates positions', () => {
     let samples = 0;
-    const session = new LocalSession({ map: playground.def, localPlayers: 1 });
+    const session = new LocalSession({ map: level1.def, localPlayers: 1 });
     const loop = new GameLoop(session, { sample: () => (samples++, [{ buttons: Button.Right, aim: 0, viewDelay: 0 }]) });
     for (let i = 0; i < 20; i++) loop.frame(TICK);
     expect(samples).toBe(session.current.tick);

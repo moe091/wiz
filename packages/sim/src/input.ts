@@ -18,7 +18,6 @@ export const Button = {
 } as const;
 
 export const BUTTON_MASK = (1 << 9) - 1;
-export const CAST_BUTTONS: readonly number[] = [Button.Cast1, Button.Cast2];
 
 /** Largest viewDelay a client can claim. The sim caps the actual rewind further (maxRewindTicks). */
 export const MAX_VIEW_DELAY = 255;

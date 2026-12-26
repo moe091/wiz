@@ -1,18 +1,18 @@
 import { WebSocketServer } from 'ws';
 import { TICK_RATE } from '@wiz/sim';
 import { MAX_MESSAGE_BYTES } from '@wiz/protocol';
-import { getMap } from '@wiz/maps';
+import { DEFAULT_MAP_ID, getMap } from '@wiz/maps';
 import { Match } from './Match.js';
 import { wanderBot } from './bots.js';
 import { WsConnection } from './node/WsConnection.js';
 
 /**
  * Node host for one match over WebSocket.
- *   PORT=8787 MAP=playground BOTS=1 SNAPSHOT_INTERVAL=1 npm run dev:server
+ *   PORT=8787 MAP=level1 BOTS=1 SNAPSHOT_INTERVAL=1 npm run dev:server
  */
 const env = (key: string, fallback: string): string => process.env[key] ?? fallback;
 const port = Number(env('PORT', '8787'));
-const map = getMap(env('MAP', 'playground'));
+const map = getMap(env('MAP', DEFAULT_MAP_ID));
 const bots = Number(env('BOTS', '0'));
 const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 

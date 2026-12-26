@@ -1,4 +1,4 @@
-import { Button, SUBPX, TICK_RATE } from '@wiz/sim';
+import { Button, SPELL_SLOTS, SUBPX, TICK_RATE } from '@wiz/sim';
 import type { FrameResult } from '../core/GameLoop.js';
 import { OnlineSession } from '../core/OnlineSession.js';
 import type { GameScene, SceneLayer } from '../render/GameScene.js';
@@ -68,7 +68,9 @@ export class Hud implements SceneLayer {
           `   drop ${p.dropTicks}${p.levitating ? '   LEVITATING' : ''}`,
         `   mana [${'█'.repeat(mana)}${' '.repeat(20 - mana)}] ${p.mana}` + (p.manaDelay > 0 ? `  regen in ${p.manaDelay}` : ''),
         `   hp ${p.hp}/${cfg.maxHp}${p.respawnTicks > 0 ? `   DEAD (respawn in ${p.respawnTicks})` : ''}${p.spawnProtect > 0 ? '   protected' : ''}` +
-          `   K/D ${p.kills}/${p.deaths}   fireball ${p.cooldown0 > 0 ? `cd ${p.cooldown0}` : 'ready'}${p.castSlot >= 0 ? ` casting ${p.castTicks}` : ''}`,
+          `   K/D ${p.kills}/${p.deaths}`,
+        `   ${SPELL_SLOTS.map((s, i) => `slot ${i + 1} ${p[s.spell] < 0 ? 'empty' : p[s.cooldown] > 0 ? `cd ${p[s.cooldown]}` : 'ready'}`).join('   ')}` +
+          (p.castSlot >= 0 ? `   casting ${p.castTicks}` : ''),
       );
     }
     if (this.recent.length) lines.push('', ...this.recent.map((e) => `  ${e}`));
