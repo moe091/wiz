@@ -1,0 +1,6 @@
+{
+  "ssh": "ubuntu@203.0.113.10",
+  "key": "C:/Users/you/.ssh/your-key.pem",
+  "site": "http://203.0.113.10",
+  "game": { "BOTS": 2 }
+}

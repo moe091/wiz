@@ -64,7 +64,7 @@ export default tseslint.config(
   {
     // Node build scripts (e.g. the trig table generator).
     files: ['**/scripts/**/*.mjs'],
-    languageOptions: { globals: { console: 'readonly', URL: 'readonly', process: 'readonly' } },
+    languageOptions: { globals: { console: 'readonly', URL: 'readonly', process: 'readonly', fetch: 'readonly', AbortSignal: 'readonly' } },
   },
   {
     // The only place allowed to touch floats: unit conversion for authoring, and isqrt.

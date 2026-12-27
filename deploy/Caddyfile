@@ -1,0 +1,24 @@
+# The one door to the outside: the page, the main server at /api and the game
+# server at /play. {{ADDRESS}} is filled in by scripts/deploy.mjs. With a domain
+# name there, Caddy gets and renews the HTTPS certificate by itself.
+{
+	admin off
+}
+
+{{ADDRESS}} {
+	encode zstd gzip
+	route {
+		handle_path /api/* {
+			reverse_proxy 127.0.0.1:8786
+		}
+		handle /play {
+			reverse_proxy 127.0.0.1:8787
+		}
+		handle {
+			root * /opt/wiz/current/client
+			# Browsers ask whether a file changed before using their copy, so a refresh always gets the new version.
+			header Cache-Control no-cache
+			file_server
+		}
+	}
+}
