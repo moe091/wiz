@@ -28,9 +28,22 @@ export interface SpawnDef {
   readonly y: number;
 }
 
+/** A box in world units. */
+export interface AreaDef {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
 export interface MapDef {
   readonly solids: readonly SolidDef[];
+  /** Where players come back after dying, and where those without a side start. */
   readonly spawns: readonly SpawnDef[];
+  /** Where each side starts a round together: one group of places per side. */
+  readonly starts?: readonly (readonly SpawnDef[])[];
+  /** The areas sides fight over, for the main mode. */
+  readonly shrines?: readonly AreaDef[];
 }
 
 export interface CompiledPath {
@@ -57,6 +70,8 @@ export interface CompiledMap {
   readonly solids: readonly Solid[];
   readonly staticCount: number;
   readonly spawns: readonly SpawnDef[];
+  readonly starts: readonly (readonly SpawnDef[])[];
+  readonly shrines: readonly AreaDef[];
 }
 
 /** Authoring helper: axis-aligned rectangle in world units. */
@@ -69,9 +84,15 @@ export function rect(
 
 export function compileMap(def: MapDef): CompiledMap {
   if (def.spawns.length === 0) throw new RangeError('map needs at least one spawn');
-  for (const s of def.spawns) {
+  const { spawns, starts = [], shrines = [] } = def;
+  if (starts.some((g) => g.length === 0)) throw new RangeError('a side needs at least one place to start');
+  for (const s of [...spawns, ...starts.flat()]) {
     assertInt('spawn.x', s.x);
     assertInt('spawn.y', s.y);
+  }
+  for (const a of shrines) {
+    for (const k of ['x', 'y', 'w', 'h'] as const) assertInt(`shrine.${k}`, a[k]);
+    if (a.w <= 0 || a.h <= 0) throw new RangeError('a shrine area must have a size');
   }
   const ordered = [...def.solids.filter((s) => !s.path), ...def.solids.filter((s) => s.path)];
   const solids = ordered.map((d, index): Solid => {
@@ -80,7 +101,7 @@ export function compileMap(def: MapDef): CompiledMap {
     if (oneWay && !shape.isBox) throw new RangeError(`one-way solid ${index} must be an axis-aligned box`);
     return { index, shape, oneWay, path: d.path ? compilePath(d.path) : null };
   });
-  return { solids, staticCount: def.solids.filter((s) => !s.path).length, spawns: def.spawns };
+  return { solids, staticCount: def.solids.filter((s) => !s.path).length, spawns, starts, shrines };
 }
 
 function compilePath(p: PathDef): CompiledPath {

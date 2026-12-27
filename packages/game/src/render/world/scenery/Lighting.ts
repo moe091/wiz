@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { lampBulb } from '@wiz/maps';
+import { lampBulb, type LampColor } from '@wiz/maps';
 import type { RenderView } from '../../../core/RenderView.js';
 import { findPits } from '../../deco/edges.js';
 import { bakeLight, occluder, type Area, type Light, type Occluder } from '../../deco/light.js';
@@ -29,6 +29,10 @@ const DEPTH = { shade: 4, tint: 5, dynamic: 6 };
 const SPELL_FADE_MS = 340;
 const PLAYER = { size: 300, alpha: 0.16 };
 
+interface ColoredLight extends Light {
+  readonly color: LampColor;
+}
+
 interface SpellLight {
   readonly image: Phaser.GameObjects.Image;
   readonly alpha: number;
@@ -50,8 +54,8 @@ export class Lighting implements Switchable {
   private readonly players = new Map<number, Phaser.GameObjects.Image>();
   private readonly area: Area;
   private readonly isSolid: Occluder;
-  private readonly lamps: readonly Light[];
-  private readonly pits: readonly Light[];
+  private readonly lamps: readonly ColoredLight[];
+  private readonly pits: readonly ColoredLight[];
   private readonly palette: DecoPalette;
   private readonly scene: Phaser.Scene;
   private on = true;
@@ -66,8 +70,8 @@ export class Lighting implements Switchable {
     const a = (this.area = mapBounds(map));
     const ground = map.solids.filter((s) => !s.path && !s.oneWay).map(solidPolygon);
     this.isSolid = occluder(ground, a);
-    this.lamps = lamps.map((l) => ({ ...lampBulb(l), ...LAMP }));
-    this.pits = findPits(ground).map((p) => ({ x: (p.x0 + p.x1) / 2, y: p.floor - 8, ...PIT }));
+    this.lamps = lamps.map((l) => ({ ...lampBulb(l), ...LAMP, color: l.color ?? 'accent' }));
+    this.pits = findPits(ground).map((p) => ({ x: (p.x0 + p.x1) / 2, y: p.floor - 8, ...PIT, color: 'accent' }));
 
     const layer = (key: string, blend: Phaser.BlendModes, depth: number): Phaser.Textures.CanvasTexture => {
       if (scene.textures.exists(key)) scene.textures.remove(key);
@@ -120,17 +124,22 @@ export class Lighting implements Switchable {
     const ambient = DARKNESS.map((c) => Math.max(0, 1 - (c * darkness) / 100));
     const focus = FOCUS.tight + ((FOCUS.soft - FOCUS.tight) * softness) / 100;
     const lights = (this.withPits ? [...this.lamps, ...this.pits] : this.lamps).map((l) => ({ ...l, radius: (l.radius * size) / 100 }));
-    const { w, h, values } = bakeLight(lights, this.isSolid, this.area, TEXEL);
+    // One map per colour, added up.
+    const maps = [...new Set(lights.map((l) => l.color))].map((color) => {
+      const { red, green, blue } = Phaser.Display.Color.IntegerToColor(hex(this.palette.lamps[color].cast));
+      return { rgb: [red, green, blue], values: bakeLight(lights.filter((l) => l.color === color), this.isSolid, this.area, TEXEL).values };
+    });
+    const { width: w, height: h } = this.shade;
     const shade = new ImageData(w, h), tint = new ImageData(w, h);
-    const color = Phaser.Display.Color.IntegerToColor(hex(this.palette.accent));
-    const rgb = [color.red, color.green, color.blue];
-    for (let i = 0; i < values.length; i++) {
-      const v = 1 - Math.exp(-values[i]! * 1.6 * brightness); // overlapping lamps never blow out
-      const glow = TINT * brightness * Math.pow(Math.min(1, values[i]!), focus);
-      for (let c = 0; c < 3; c++) {
-        shade.data[i * 4 + c] = 255 * (ambient[c]! + (1 - ambient[c]!) * v);
-        tint.data[i * 4 + c] = rgb[c]! * glow;
+    for (let i = 0; i < w * h; i++) {
+      let all = 0;
+      for (const { rgb, values } of maps) {
+        all += values[i]!;
+        const glow = TINT * brightness * Math.pow(Math.min(1, values[i]!), focus);
+        for (let c = 0; c < 3; c++) tint.data[i * 4 + c]! += rgb[c]! * glow;
       }
+      const v = 1 - Math.exp(-all * 1.6 * brightness); // overlapping lamps never blow out
+      for (let c = 0; c < 3; c++) shade.data[i * 4 + c] = 255 * (ambient[c]! + (1 - ambient[c]!) * v);
       shade.data[i * 4 + 3] = tint.data[i * 4 + 3] = 255;
     }
     for (const [t, data] of [[this.shade, shade], [this.tint, tint]] as const) {

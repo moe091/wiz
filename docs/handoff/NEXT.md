@@ -1,13 +1,13 @@
 # Where we are and what is next
 
-Last updated 2026-12-27, when the five-round match with upgrades was built.
+Last updated 2026-12-27, when the level for the main mode was built.
 
 ## Works today
 - Movement: run, jump, levitate (shares mana with spells), dash with a cooldown.
 - Two spells: fireball (left click) and ice spikes (hold right click, draw a line, let go).
-- **Create Match:** a private room with an invite link, sides, formats from 1v1 to 3v3 and 5-way, and bots. The host starts a match of five rounds with team colours and team points, with an upgrade screen before each round (placeholder upgrades) and a results screen at the end. Then everybody returns to the room. These are steps 1 and 2 of the main mode, "Ascendancy" (working title).
+- **Create Match:** a private room with an invite link, sides, formats from 1v1 to 3v3 and 5-way, and bots. The host starts a match of five rounds with team colours and team points, with an upgrade screen before each round (placeholder upgrades) and a results screen at the end. Then everybody returns to the room. These are steps 1 to 3 of the main mode, "Ascendancy" (working title).
 - The test lobby: free-for-all rounds with scoreboard, end screen and intermission. Live rounds are 3 minutes.
-- Two levels. `sanctum` is the one played: 5600 × 2600 px, rooms, an open hall, a vertical shaft, tunnels below and islands above. A first version for testing combat, not final. `level1` is the old movement test course (`MAP=level1`).
+- Three levels. `triad` is the one of the main mode, with three shrine areas (the shrines themselves are not built). `sanctum` is the one of the test lobby: 5600 × 2600 px, rooms, an open hall, a vertical shaft, tunnels below and islands above. A first version for testing combat, not final. `level1` is the old movement test course (`MAP=level1`).
 - Bots (easy, medium, hard) that fill the lobby up to 8 players and leave as people join. They find their way around any level.
 - Menu with a controls list; clock with place and kills; ping; damage numbers for your own hits; red edge pulse when hurt; "You killed" and "Killed by" messages.
 - Deployed with `npm run deploy`. The user plays there, soon with friends.
@@ -15,7 +15,7 @@ Last updated 2026-12-27, when the five-round match with upgrades was built.
 ## Next, in order
 The goal is a first session with friends that makes them want to play again.
 
-1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 and 2 are done; next is step 3, the level with three shrine areas, then the shrines. The specific upgrades are designed together with the user, who has ideas for them: ask, don't invent a set.
+1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 to 3 are done; next is step 4, the shrines and bots that play for them. The specific upgrades are designed together with the user, who has ideas for them: ask, don't invent a set.
 2. **The rest of game feel** (agreed), alongside it:
    - Sound: there is none at all. Casts, explosions, hits dealt and taken, dash, kills, plus a volume setting. Play it from de-duplicated `SimEvent`s, like the effects.
    - A small kill feed.
@@ -30,12 +30,12 @@ The goal is a first session with friends that makes them want to play again.
 - Before real players: the **[launch]** items in `ARCHITECTURE.md` section 7.
 
 ## Open questions for the user
-- Is there a game whose maps it should feel like?
-- Should everyone see the same height of the world? Now a larger window shows more. Suggested: yes, together with the level, since it decides how big rooms should be.
+- None right now.
 
 ## Settled, don't reopen
 - Ice spikes have no limit on hits per cast. All ten landing is rare and should be rewarded.
 - Fireballs push their caster but don't hurt them.
+- Everybody sees equally much of the level, whatever their screen.
 - Players may zoom 40% either way: it is easy to hack in, so everyone gets it.
 - Players pass through each other.
 - The branch is called `master`.

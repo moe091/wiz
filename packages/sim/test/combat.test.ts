@@ -253,6 +253,22 @@ describe('projectiles', () => {
   });
 });
 
+describe('sides at the start', () => {
+  it('begin together, each in a place of its own', () => {
+    const starts = [[standing(100), standing(150)], [standing(600), standing(650)]];
+    const sim = makeSim({ ...flatMap(), starts });
+    const at = (id: number, side?: number): number => sim.addPlayer(id, side === undefined ? {} : { side }).x;
+    expect([at(0, 0), at(1, 1), at(2, 0), at(3, 1)]).toEqual([100, 600, 150, 650].map((x) => standing(x).x));
+    expect(at(4, 2)).toBe(standing(100).x); // more sides than groups
+    expect(at(5)).toBe(standing(100).x); // nobody's side: an ordinary spawn
+  });
+
+  it('fall back to the ordinary spawns', () => {
+    expect(makeSim(flatMap()).addPlayer(0, { side: 1 }).x).toBe(standing(100).x);
+    expect(() => makeSim({ ...flatMap(), starts: [[]] })).toThrow();
+  });
+});
+
 describe('death and respawn', () => {
   it('dies at 0 hp, credits the killer, respawns protected after respawnTicks', () => {
     const sim = duel(150);

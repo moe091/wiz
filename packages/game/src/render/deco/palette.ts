@@ -1,3 +1,5 @@
+import type { LampColor } from '@wiz/maps';
+
 /** Colours of the art-deco level look, as CSS colours. A new colour scheme is a new object. */
 export interface DecoPalette {
   /** Behind everything. */
@@ -17,6 +19,8 @@ export interface DecoPalette {
   readonly accentDark: string;
   readonly accent: string;
   readonly accentLight: string;
+  /** What lamps cast, and how the lamp itself glows. */
+  readonly lamps: Readonly<Record<LampColor, { readonly cast: string; readonly glow: string }>>;
 }
 
 export const EMERALD: DecoPalette = {
@@ -33,4 +37,10 @@ export const EMERALD: DecoPalette = {
   accentDark: '#35186a',
   accent: '#8a46dc',
   accentLight: '#dcbcff',
+  lamps: {
+    accent: { cast: '#8a46dc', glow: '#dcbcff' },
+    ember: { cast: '#d9661f', glow: '#ffcf9a' },
+    ice: { cast: '#1f8fe0', glow: '#b5e2ff' },
+    moon: { cast: '#a9b8a0', glow: '#fff6dc' },
+  },
 };

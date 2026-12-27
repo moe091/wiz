@@ -158,7 +158,7 @@ class Stage {
       this.game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: 'game',
-        backgroundColor: '#1d212b',
+        backgroundColor: '#000', // bars beside the view on very long or tall screens
         scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
         scene: [scene],
       });

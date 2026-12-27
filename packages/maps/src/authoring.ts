@@ -1,4 +1,4 @@
-import { px, rect, type PathDef, type SolidDef, type SpawnDef } from '@wiz/sim';
+import { px, rect, type AreaDef, type PathDef, type SolidDef, type SpawnDef } from '@wiz/sim';
 
 /* Helpers for writing levels in pixels. */
 
@@ -16,6 +16,8 @@ export const path = (points: [number, number][], segmentTicks: number[], phase =
   segmentTicks,
   phase,
 });
+
+export const area = (x: number, y: number, w: number, h: number): AreaDef => ({ x: px(x), y: px(y), w: px(w), h: px(h) });
 
 const PLAYER_H = 36;
 /** Standing on something whose top is at `top`. */

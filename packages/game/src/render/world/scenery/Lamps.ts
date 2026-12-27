@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { LAMP_POST_HEIGHT, lampBulb } from '@wiz/maps';
+import { LAMP_POST_HEIGHT, lampBulb, type LampColor, type MapLamp } from '@wiz/maps';
 import type { RenderView } from '../../../core/RenderView.js';
 import { goldGradient, type Ctx } from '../../deco/materials.js';
 import type { DecoPalette } from '../../deco/palette.js';
@@ -11,6 +11,8 @@ const RES = 4;
 const HEAD = { w: 22, h: 46 };
 const GLASS = { top: 13, bottom: 33, half: 7 };
 
+const colorOf = (l: MapLamp): LampColor => l.color ?? 'accent';
+
 /**
  * The level's lamps: gold posts on the ground, or the same head on a rod from
  * whatever is above. Part of the level (placed in the map), but not solid.
@@ -20,17 +22,17 @@ export class Lamps implements Switchable {
   private readonly glows: Phaser.GameObjects.Image[] = [];
 
   constructor({ scene, lamps, materials: { palette: p } }: SceneryContext) {
-    const head = texture(scene, 'scenery-lamp-head', HEAD.w * RES, HEAD.h * RES, (c) => {
+    const heads = new Map([...new Set(lamps.map(colorOf))].map((color) => [color, texture(scene, `scenery-lamp-head-${color}`, HEAD.w * RES, HEAD.h * RES, (c) => {
       c.scale(RES, RES);
-      paintHead(c, p);
-    });
+      paintHead(c, p, p.lamps[color].cast);
+    })] as const));
     const postH = LAMP_POST_HEIGHT - 10;
     const post = texture(scene, 'scenery-lamp-post', 30 * RES, postH * RES, (c) => {
       c.scale(RES, RES);
       paintPost(c, p, postH);
     });
     for (const lamp of lamps) {
-      const b = lampBulb(lamp);
+      const b = lampBulb(lamp), color = colorOf(lamp);
       if (lamp.kind === 'post') {
         this.objects.push(scene.add.image(lamp.x, lamp.y, post).setOrigin(0.5, 1).setScale(1 / RES).setDepth(3));
       } else {
@@ -41,8 +43,8 @@ export class Lamps implements Switchable {
         );
       }
       // The head shines by itself, so it sits above the level's darkness.
-      this.objects.push(scene.add.image(b.x, b.y, head).setScale(1 / RES).setDepth(7));
-      const glow = scene.add.image(b.x, b.y, glowTexture(scene)).setTint(hex(p.accentLight)).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(46, 62).setDepth(7);
+      this.objects.push(scene.add.image(b.x, b.y, heads.get(color)!).setScale(1 / RES).setDepth(7));
+      const glow = scene.add.image(b.x, b.y, glowTexture(scene)).setTint(hex(p.lamps[color].glow)).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(46, 62).setDepth(7);
       this.glows.push(glow);
       this.objects.push(glow);
     }
@@ -58,12 +60,12 @@ export class Lamps implements Switchable {
 }
 
 /** Stepped caps like a deco skyscraper, above and below a tall glass with gold bars. */
-function paintHead(c: Ctx, p: DecoPalette): void {
+function paintHead(c: Ctx, p: DecoPalette, light: string): void {
   const cx = HEAD.w / 2, { top, bottom, half } = GLASS;
   const glass = c.createLinearGradient(0, top, 0, bottom);
-  glass.addColorStop(0, p.accent);
+  glass.addColorStop(0, light);
   glass.addColorStop(0.5, '#f6ecff');
-  glass.addColorStop(1, p.accent);
+  glass.addColorStop(1, light);
   c.fillStyle = glass;
   c.fillRect(cx - half, top, half * 2, bottom - top);
   c.fillStyle = goldGradient(c, p, 0, 0, HEAD.w, HEAD.h);

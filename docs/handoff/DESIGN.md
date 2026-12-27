@@ -36,7 +36,9 @@ Principles are in `docs/IDEAS.md` under "Level design". Sizes to build with, fro
 
 Practical notes:
 - A level is one file in `packages/maps/src` plus an entry in `MAPS`. Solids are convex polygons and can be one-way or follow a path. Coordinates in px through the helpers in `authoring.ts`, as in `sanctum.ts`.
-- The server plays `DEFAULT_MAP_ID` unless `MAP` names another level or is `all`.
+- The test lobby plays `DEFAULT_MAP_ID` unless `MAP` names another level or is `all`; matches play `DEFAULT_MATCH_MAP_ID` unless `MATCH_MAP` does.
+- A level can also have `starts` (one group of places per side) and `shrines` (the areas of the main mode).
+- Everybody sees equally much of the level, 1600 × 900 px on a 16:9 screen and the same area in other shapes, whatever the size of the window (`render/viewport.ts`).
 - Spawns: at least 400 px apart and safe to stand on for good (tested). Rounds fill them in order, so put neighbours far apart in the list. Have at least as many as expected players.
 - `Hall` lines its backdrop up with the first spawn, so make that one stand on the main floor.
 - **Bots find their way in any level** (`packages/server/src/navigation.ts`), on a 40 px grid and without using moving platforms. So make openings at least 100 px, climbs at most 540 px, and never let a mover be the only way. A test checks that every spawn can reach every other.

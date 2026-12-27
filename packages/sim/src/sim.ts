@@ -5,12 +5,12 @@ import type { SimEvent } from './events.js';
 import { assertInt } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { sanitizeInput, type InputFrame } from './input.js';
-import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js';
+import { compileMap, pathOffset, type CompiledMap, type MapDef, type SpawnDef } from './map.js';
 import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
 import { normalizeBuild, statsOf, type Build } from './upgrades.js';
-import { NO_SIDE, createPlayer, emptyState, readState, writeState, type PlayerState, type SimState } from './state.js';
+import { NO_SIDE, createPlayer, emptyState, isAlly, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
 export interface SimulationOptions {
@@ -77,7 +77,7 @@ export class Simulation {
     assertInt('side', side);
     if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
-    const spawn = this.map.spawns[id % this.map.spawns.length]!;
+    const spawn = this.startOf(id, side);
     const build = normalizeBuild(upgrades, this.config.upgrades.length), { maxMana, maxHp } = statsOf(this.config, { upgrades: build });
     const p = createPlayer(id, spawn.x, spawn.y, maxMana, maxHp, normalizeLoadout(loadout, this.config.spells.length));
     p.side = side;
@@ -85,6 +85,13 @@ export class Simulation {
     this.st.players.push(p);
     this.st.players.sort((a, b) => a.id - b.id);
     return p;
+  }
+
+  /** Beside their side in levels made for it, or else wherever. */
+  private startOf(id: number, side: number): SpawnDef {
+    const { spawns, starts } = this.map, group = side === NO_SIDE ? undefined : starts[side % starts.length];
+    if (!group) return spawns[id % spawns.length]!;
+    return group[this.st.players.filter((p) => isAlly(side, p)).length % group.length]!;
   }
 
   removePlayer(id: number): void {

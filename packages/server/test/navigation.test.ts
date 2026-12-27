@@ -6,9 +6,9 @@ import { fighterBot, navGrid } from '../src/index.js';
 const center = (s: { x: number; y: number }): [number, number] => [s.x / SUBPX + 10, s.y / SUBPX + 18];
 
 describe('navigation', () => {
-  it.each(MAPS.map((m) => [m.id, m] as const))('%s: there is a way from every spawn to every other', (_id, m) => {
+  it.each(MAPS.map((m) => [m.id, m] as const))('%s: there is a way between all places players appear in', (_id, m) => {
     const grid = navGrid(compileMap(m.def), DEFAULT_PLAYER_CONFIG);
-    const cells = m.def.spawns.map((s) => grid.cellAt(...center(s)));
+    const cells = [...m.def.spawns, ...(m.def.starts ?? []).flat()].map((s) => grid.cellAt(...center(s)));
     for (const from of cells) {
       const { cost } = grid.routes(from);
       for (const to of cells) expect(cost[to], `${from} to ${to}`).toBeGreaterThanOrEqual(0);

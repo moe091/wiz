@@ -7,12 +7,19 @@ export interface MapLabel {
   readonly text: string;
 }
 
+/** What a lamp's light is like. The theme decides on the exact colours. */
+export type LampColor = 'accent' | 'ember' | 'ice' | 'moon';
+
 /** A lamp: decoration that lights the level, never solid. Pixels, not sim units. */
-export type MapLamp =
+export type MapLamp = (
   /** Standing on the ground at (x, y). */
   | { readonly kind: 'post'; readonly x: number; readonly y: number }
   /** Hanging `length` px below (x, y), the underside of something. */
-  | { readonly kind: 'hanging'; readonly x: number; readonly y: number; readonly length: number };
+  | { readonly kind: 'hanging'; readonly x: number; readonly y: number; readonly length: number }
+) & {
+  /** Default: the theme's accent colour. */
+  readonly color?: LampColor;
+};
 
 /** Ground to the middle of the light. */
 export const LAMP_POST_HEIGHT = 74;

@@ -3,7 +3,7 @@ import { WebSocketServer } from 'ws';
 import { TICK_RATE } from '@wiz/sim';
 import { GAME_SERVER_PORT, MAIN_SERVER_PORT, MAX_MESSAGE_BYTES, TEST_LOBBY_ID } from '@wiz/protocol';
 import { readOpenTicket } from '@wiz/protocol/tickets';
-import { DEFAULT_MAP_ID, MAPS, getMap } from '@wiz/maps';
+import { DEFAULT_MAP_ID, DEFAULT_MATCH_MAP_ID, MAPS, getMap } from '@wiz/maps';
 import { DEFAULT_BOT_DIFFICULTY, fighterBot, isBotDifficulty } from './bots.js';
 import { DropInLobby } from './DropInLobby.js';
 import { freeForAll, shrineBattle } from './GameMode.js';
@@ -24,6 +24,7 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   BOT_DIFFICULTY     easy, medium or hard (medium)
  *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15: of the test lobby
  *   MATCH_ROUND_SECONDS   of matches that players create (180)
+ *   MATCH_MAP          level of matches among friends (triad)
  *   MATCH_RESULTS_SECONDS  that the results of each of their rounds stay up (10)
  *   DRAFT_SECONDS      to pick upgrades before each of their rounds (30)
  *   MAX_LOBBIES        no more matches are opened beyond this (20)
@@ -42,7 +43,7 @@ const newBot = () => fighterBot(++botSeed, difficulty);
 const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 
 const serverKey = env('SERVER_KEY', 'dev');
-const matchMode = shrineBattle(Number(env('MATCH_ROUND_SECONDS', '180')) * TICK_RATE), matchLevel = getMap(DEFAULT_MAP_ID);
+const matchMode = shrineBattle(Number(env('MATCH_ROUND_SECONDS', '180')) * TICK_RATE), matchLevel = getMap(env('MATCH_MAP', DEFAULT_MATCH_MAP_ID));
 const resultTicks = Number(env('MATCH_RESULTS_SECONDS', '10')) * TICK_RATE;
 const draftTicks = Number(env('DRAFT_SECONDS', '30')) * TICK_RATE;
 

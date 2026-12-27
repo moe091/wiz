@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, FIREBALL, createPlayer, makeConfig, type PlayerState } from '@wiz/sim';
 import atlas from '../public/assets/characters/player.json';
 import { CHARACTERS } from '../src/render/anim/characters.js';
+import { viewport } from '../src/render/viewport.js';
 import { CAST_POSE_TICKS, PLAYER_ANIMS, aimFacing, isCasting, pickPlayerLook } from '../src/render/anim/playerAnim.js';
 
 const cfg = makeConfig();
@@ -57,6 +58,22 @@ describe('pickPlayerLook', () => {
     expect(aimFacing(AIM_STEPS / 2)).toBe(-1);
     expect(aimFacing(AIM_STEPS / 4 + 1)).toBe(-1); // just past straight down
     expect(aimFacing(-1)).toBe(1);
+  });
+});
+
+describe('viewport', () => {
+  it('shows equally much of the level on every screen, without bars on any usual one', () => {
+    for (const [w, h] of [[1280, 720], [1536, 730], [1920, 1080], [1920, 1200], [2560, 1440], [3440, 1440], [3840, 2160], [1024, 768], [1280, 1024]] as const) {
+      const v = viewport(w, h);
+      expect(v).toMatchObject({ x: 0, y: 0, w, h });
+      expect((v.w * v.h) / v.scale ** 2).toBeCloseTo(1600 * 900);
+    }
+  });
+
+  it('puts bars beside extreme shapes instead of showing further one way', () => {
+    expect(viewport(3200, 800)).toMatchObject({ x: 640, y: 0, w: 1920, h: 800 });
+    expect(viewport(500, 1000)).toMatchObject({ x: 0, y: 300, w: 500, h: 400 });
+    expect(viewport(0, 0).scale).toBeGreaterThan(0); // a hidden window
   });
 });
 

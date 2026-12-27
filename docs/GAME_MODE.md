@@ -140,11 +140,17 @@ For when we design them:
 - After the match everybody returns to the room, ready for another. An abandoned match stays for a minute, so that someone who lost the connection finds it again.
 
 ## The level
-A new level made for this mode, smaller than Sanctum.
-- **Three shrine areas**, each a little larger than one screen (about 2000 × 1100 px). The whole area is the zone.
+**Built: Triad** (`packages/maps/src/triad.ts`), 4600 × 2400 px, smaller than Sanctum. The areas form a triangle, each with its own colour of light:
+- **Court** (bottom left, orange): a floor to brawl on, with a gallery above it.
+- **Well** (bottom right, blue): a tower in a basin. Height counts, but on top everybody sees you.
+- **Crown** (top, white): islands without a floor, so being knocked off costs you the shrine.
+- Between them are a crossing in the middle with a lift, a tunnel below, and terraces on the roofs. The first two sides start on the terraces, which mirror each other. The third starts below the crossing, the fourth in the Court and the fifth in the Well.
+
+What such a level needs:
+- **Three shrine areas**, each a little larger than one screen (about 1700 × 1000 px; a screen shows 1600 × 900). The whole area is the zone.
 - Each is **mostly open**, with a few platforms and one or two walls, and can be entered from at least three sides and two heights. Never a closed room.
 - Each looks different enough to name, and is clearly highlighted while active.
-- Getting from one to the next takes about 10 s, so nobody misses a shrine because of where they were.
+- Getting from one to the next takes 5 to 12 s (measured with bots), so nobody misses a shrine because of where they were.
 
 ## What players need to see
 - **Shrine:** where the next one is and when it opens, who is ahead, how many are inside, and an arrow when it is off screen.
@@ -189,8 +195,8 @@ The rules in `ARCHITECTURE.md` apply, including the checklist in section 6.
 Each step ends in something to play.
 
 1. **Rooms and sides. Built.** Create a match, share the link, pick sides, add bots, start. Team colours, no damage to your own side, points for kills and damage.
-2. **The whole match. Built.** Five rounds on Sanctum, the match score, and the upgrade screen before each with the placeholder upgrades. Everybody has their own stats. Not in yet: rarity, the option that fits your build, and respawns that get slower.
-3. **The level with its three shrine areas,** and places for each side to start together.
+2. **The whole match. Built.** Five rounds, the match score, and the upgrade screen before each with the placeholder upgrades. Everybody has their own stats. Not in yet: rarity, the option that fits your build, and respawns that get slower.
+3. **The level with its three shrine areas,** and places for each side to start together. **Built.** The areas are in the map (`shrines`), but nothing uses them yet.
 4. **Shrines,** and bots that play for them. *Test with friends: is fighting over a shrine fun?*
 5. **Real upgrades:** spell slots, spells, equipment and talents, designed together. *Test: do people ask for another match?*
 6. **Shrine rewards:** equipment and side buffs, using the same system.
