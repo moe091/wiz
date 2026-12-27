@@ -1,6 +1,6 @@
 import {
   MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, SpellKind, TICK_RATE, copyState, cosA, emptyState, pathOffset,
-  readState, sinA, strokeDrops, dropDelay, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
+  readState, sinA, statsOf, strokeDrops, dropDelay, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
   type SimEvent, type SimState,
 } from '@wiz/sim';
 import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
@@ -252,7 +252,7 @@ export class OnlineSession implements Session {
     }
 
     return {
-      map, playerConfig: cfg, spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
+      map, playerConfig: cfg, statsOf: (p) => statsOf(this.config, p), spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
       solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
       strokes: strokePoses(this.prev, sim.state, alpha, spells), names: this.link.names,
     };

@@ -1,5 +1,5 @@
-import { MAX_PLAYER_ID, TICK_RATE, hashConfig, writeConfig, type InputFrame, type PlayerConfig, type Simulation } from '@wiz/sim';
-import { MAX_NAME_LENGTH, PROTOCOL_VERSION, type ClientMessage, type LobbyListing, type RoomCommand, type ServerMessage } from '@wiz/protocol';
+import { MAX_PLAYER_ID, NO_SIDE, TICK_RATE, hashConfig, writeConfig, type Build, type InputFrame, type PlayerConfig, type Simulation } from '@wiz/sim';
+import { MAX_NAME_LENGTH, PROTOCOL_VERSION, type ClientMessage, type LobbyListing, type NextPhase, type RoomCommand, type ServerMessage } from '@wiz/protocol';
 import type { ClientLink } from './ClientLink.js';
 import type { GameMode } from './GameMode.js';
 import { InputBuffer } from './InputBuffer.js';
@@ -21,6 +21,20 @@ export interface LobbyOptions {
 
 /** Decides player `id`'s input for the next tick. Must not change the simulation. */
 export type Bot = (sim: Simulation, id: number) => InputFrame;
+
+/** What a member brings into a round. */
+export interface PlayerSetup {
+  /** NO_SIDE when there are none. */
+  readonly side: number;
+  readonly upgrades: Build;
+}
+const NO_SETUP: PlayerSetup = { side: NO_SIDE, upgrades: [] };
+
+/** What follows a round, and the map it will be on. */
+export interface AfterRound {
+  readonly next: NextPhase;
+  readonly mapId: string;
+}
 
 export interface Member {
   readonly id: number;
@@ -86,17 +100,17 @@ export abstract class Lobby {
   protected abstract admit(link: ClientLink, name: string): Member | null;
   /** Decides what becomes of someone who has gone: remove() or replace(). */
   protected abstract release(m: Member): void;
-  /** What will follow the round that just ended. */
-  protected abstract afterRound(): { readonly next: 'round' | 'room'; readonly mapId: string };
+  /** The round has just ended: counts it, and says what will follow. */
+  protected abstract afterRound(): AfterRound;
   /** The results have been up long enough: do what afterRound() said. */
   protected abstract proceed(): void;
 
   /** Tells a newcomer what is going on besides the round. */
   protected greet?(m: Member): void;
-  /** Handles a request from someone in the room, for lobbies that have one. */
+  /** Handles a request, for lobbies that take any. */
   protected command?(m: Member, c: RoomCommand): void;
-  /** The side a member plays for, for lobbies with sides. */
-  protected sideOf?(id: number): number;
+  /** A member's side and upgrades, for lobbies that have them. */
+  protected setupOf?(id: number): PlayerSetup;
 
   /** Takes over a client that has said hello, or turns it away. */
   join(link: ClientLink, wantedName: string): void {
@@ -154,7 +168,7 @@ export abstract class Lobby {
     const m: Member = { id: this.takeId(), name, link, bot, inputs: new InputBuffer(this.opts.maxInputLead), slack: 0 };
     beforeRound?.(m.id);
     this.members.set(m.id, m);
-    this.round?.addPlayer(m.id, this.sideOf?.(m.id));
+    this.round?.addPlayer(m.id, this.setup(m.id));
     return m;
   }
 
@@ -184,7 +198,7 @@ export abstract class Lobby {
     for (const m of this.members.values()) {
       m.inputs = new InputBuffer(this.opts.maxInputLead);
       m.slack = 0;
-      this.round.addPlayer(m.id, this.sideOf?.(m.id));
+      this.round.addPlayer(m.id, this.setup(m.id));
     }
     for (const m of this.members.values()) this.sendRound(m);
   }
@@ -196,13 +210,14 @@ export abstract class Lobby {
   }
 
   protected broadcastRoster(): void {
-    this.broadcast({
-      type: 'roster', players: [...this.members.values()].map(({ id, name, bot }) => ({ id, name, side: this.sideOf?.(id) ?? -1, bot: bot !== null })),
+    this.tell({
+      type: 'roster', players: [...this.members.values()].map(({ id, name, bot }) => ({ id, name, bot: bot !== null, ...this.setup(id) })),
     });
   }
 
-  protected broadcast(msg: ServerMessage): void {
-    for (const m of this.members.values()) m.link?.send(msg, 'reliable');
+  /** To one member, or to all. */
+  protected tell(msg: ServerMessage, to?: Member): void {
+    for (const m of to ? [to] : this.members.values()) m.link?.send(msg, 'reliable');
   }
 
   /** "Bot 1", or the first number nobody has. */
@@ -211,6 +226,10 @@ export abstract class Lobby {
     let n = 1;
     while (taken.has(`Bot ${n}`)) n++;
     return `Bot ${n}`;
+  }
+
+  private setup(id: number): PlayerSetup {
+    return this.setupOf?.(id) ?? NO_SETUP;
   }
 
   private leave(m: Member): void {
@@ -246,7 +265,7 @@ export abstract class Lobby {
       standings: round.ranked().map((s) => ({ ...s, name: names.get(s.playerId) ?? '' })), sides: round.sides(),
     } as const;
     this.intermission = { ticksLeft: intermissionTicks, result };
-    this.broadcast(result);
+    this.tell(result);
   }
 
   /** Everything one player needs to start playing (or watching) the current round, if there is one. */
@@ -273,7 +292,7 @@ export abstract class Lobby {
 
   private broadcastScores(round: Round): void {
     round.scoreboard.changed = false;
-    this.broadcast({ type: 'scores', round: round.number, rows: round.ranked(), sides: round.sides() });
+    this.tell({ type: 'scores', round: round.number, rows: round.ranked(), sides: round.sides() });
   }
 
   /**

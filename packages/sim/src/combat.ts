@@ -4,6 +4,7 @@ import type { SpawnDef } from './map.js';
 import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
 import { TerrainHit, type SpellDef } from './spells.js';
+import { HP_FRACTIONS } from './upgrades.js';
 import { NO_SIDE, isAlly, type PlayerState, type ProjectileState } from './state.js';
 import { NO_ONE_WAY } from './world.js';
 
@@ -49,26 +50,41 @@ function pickSpawn(ctx: StepContext, p: PlayerState): SpawnDef {
   return best;
 }
 
-/** Death timer, respawn and spawn protection. Returns false while the player is dead (skip movement). */
+/** Adds to (or takes from) a living player's health, in HP_FRACTIONS of a point. Never above the maximum. */
+function changeHp(ctx: StepContext, p: PlayerState, by: number): void {
+  const all = Math.max(0, Math.min(ctx.statsOf(p).maxHp * HP_FRACTIONS, p.hp * HP_FRACTIONS + p.hpFrac + by));
+  p.hp = idiv(all, HP_FRACTIONS);
+  p.hpFrac = all - p.hp * HP_FRACTIONS;
+}
+
+/** Regeneration, death timer, respawn and spawn protection. Returns false while the player is dead (skip movement). */
 export function updateLife(ctx: StepContext, p: PlayerState): boolean {
   if (p.spawnProtect > 0) p.spawnProtect--;
-  if (p.respawnTicks === 0) return true;
+  const stats = ctx.statsOf(p);
+  if (p.respawnTicks === 0) {
+    if (stats.hpRegenPerTick > 0) changeHp(ctx, p, stats.hpRegenPerTick);
+    return true;
+  }
   if (--p.respawnTicks > 0) return false;
   const s = pickSpawn(ctx, p);
   placePlayer(ctx, p, s.x, s.y);
-  p.hp = ctx.cfg.maxHp;
-  p.mana = ctx.cfg.maxMana;
+  p.hp = stats.maxHp;
+  p.hpFrac = 0;
+  p.mana = stats.maxMana;
   p.manaDelay = 0;
-  p.spawnProtect = ctx.cfg.spawnProtectTicks;
+  p.spawnProtect = stats.spawnProtectTicks;
   emit(ctx, 'respawn', p.id);
   return true;
 }
 
 export function applyDamage(ctx: StepContext, target: PlayerState, amount: number, attacker: number): void {
   if (amount <= 0 || !isVulnerable(target)) return;
-  const dealt = Math.min(amount, target.hp); // overkill doesn't count, in damage numbers or scores
-  target.hp -= dealt;
+  const before = target.hp;
+  changeHp(ctx, target, -idiv(amount * ctx.statsOf(target).damageTakenPermille * HP_FRACTIONS, 1000));
+  const dealt = before - target.hp; // whole points, and overkill doesn't count, in damage numbers or scores
   target.lastHitBy = attacker;
+  const by = ctx.state.players.find((p) => p.id === attacker);
+  if (by && by !== target && isAlive(by)) changeHp(ctx, by, idiv(dealt * ctx.statsOf(by).lifestealPct * HP_FRACTIONS, 100));
   const { width, height } = ctx.cfg;
   emit(ctx, 'hit', target.id, attacker, dealt, target.x + (width >> 1), target.y + (height >> 1));
   if (target.hp <= 0) kill(ctx, target, attacker);
@@ -77,8 +93,9 @@ export function applyDamage(ctx: StepContext, target: PlayerState, amount: numbe
 export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
   if (!isAlive(p)) return;
   p.hp = 0;
+  p.hpFrac = 0;
   p.lastHitBy = attacker; // clients read the killer from it: nobody, when crushed
-  p.respawnTicks = Math.max(1, ctx.cfg.respawnTicks);
+  p.respawnTicks = Math.max(1, ctx.statsOf(p).respawnTicks);
   p.deaths++;
   p.vx = p.vy = 0;
   p.dashTicks = 0;

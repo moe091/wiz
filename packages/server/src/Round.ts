@@ -1,4 +1,4 @@
-import { Simulation, compileMap, type CompiledMap, type InputFrame, type MapDef, type PlayerConfig } from '@wiz/sim';
+import { NO_SIDE, Simulation, compileMap, type CompiledMap, type InputFrame, type MapDef, type PlayerConfig, type PlayerOptions } from '@wiz/sim';
 import type { ScoreRow, SideScore, Winner } from '@wiz/protocol';
 import type { GameMode } from './GameMode.js';
 import { Scoreboard } from './Scoreboard.js';
@@ -49,10 +49,9 @@ export class Round {
     return this.sim.tick >= this.endTick || (this.mode.isDecided?.(this.ranked()) ?? false);
   }
 
-  /** @param side -1 when there are none */
-  addPlayer(id: number, side = -1): void {
-    this.sim.addPlayer(id, side >= 0 ? { side } : {});
-    this.scoreboard.add(id, side);
+  addPlayer(id: number, setup: PlayerOptions = {}): void {
+    this.sim.addPlayer(id, setup);
+    this.scoreboard.add(id, setup.side ?? NO_SIDE);
   }
 
   removePlayer(id: number): void {

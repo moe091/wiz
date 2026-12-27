@@ -1,5 +1,5 @@
 /**
- * What a room can be set up as, and what the people in it can ask for. Shared
+ * What a room can be set up as, and what the people in it can ask for, there and during the match. Shared
  * so that the client offers exactly what the server accepts. The rules are in
  * the server's Room; see docs/GAME_MODE.md.
  */
@@ -29,4 +29,6 @@ export type RoomCommand =
   | { readonly kind: 'format'; readonly format: RoomFormat }
   | { readonly kind: 'addBot'; readonly side: number }
   | { readonly kind: 'removeBot'; readonly playerId: number }
-  | { readonly kind: 'start' };
+  | { readonly kind: 'start' }
+  /** During a match: takes one of the options of a draft. `offer` is the number of the offer it is from. */
+  | { readonly kind: 'pick'; readonly offer: number; readonly option: number };

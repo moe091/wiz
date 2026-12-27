@@ -64,7 +64,7 @@ export function isCastable(k: Readonly<StrokeState>, age: number, def: SpellDef)
 }
 
 function cast(ctx: StepContext, p: PlayerState, k: StrokeState, def: SpellDef): boolean {
-  spendMana(ctx.cfg, p, def.manaCost);
+  spendMana(ctx.statsOf(p), p, def.manaCost);
   p[SPELL_SLOTS[k.slot]!.cooldown] = def.cooldownTicks;
   p.castAim = p.aim;
   k.castTick = ctx.tick;

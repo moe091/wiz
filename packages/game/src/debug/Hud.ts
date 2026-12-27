@@ -54,10 +54,10 @@ export class Hud implements SceneLayer {
       lines.push(`input p${id} ${held}   aim ${f?.aim ?? 0}`);
     });
 
-    const cfg = view.playerConfig;
     for (const id of view.localPlayerIds) {
       const p = view.players.get(id)?.state;
       if (!p) continue;
+      const cfg = view.statsOf(p);
       const mana = Math.round((p.mana / cfg.maxMana) * 20);
       lines.push(
         '',

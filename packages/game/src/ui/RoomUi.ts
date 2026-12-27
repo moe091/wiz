@@ -4,7 +4,7 @@ import { modeName, sideCss, sideLook } from '../core/modes.js';
 import { el } from './dom.js';
 import { formatName } from './format.js';
 
-export type RoomInfo = Pick<LobbyClient, 'playerId' | 'room' | 'roster' | 'command'>;
+export type RoomInfo = Pick<LobbyClient, 'matchEnd' | 'playerId' | 'room' | 'roster' | 'command'>;
 
 export interface RoomUiOptions {
   /** The address that brings friends here, if there is one. */
@@ -14,7 +14,7 @@ export interface RoomUiOptions {
 
 /**
  * The room before and between matches: who is on which side, and for the host
- * the controls to set it up and start. Shows itself while there is a room.
+ * the controls to set it up and start. Shows itself while there is a room, once the last match has been looked at.
  * Every click is only a request; what is shown is what the server says.
  */
 export class RoomUi {
@@ -29,8 +29,8 @@ export class RoomUi {
   }
 
   update(): void {
-    const { room, roster, playerId } = this.info;
-    this.root.hidden = !room;
+    const { room, roster, playerId, matchEnd } = this.info;
+    this.root.hidden = !room || matchEnd !== null;
     if (!room) return;
     const key = JSON.stringify([room, roster, playerId]);
     if (key === this.shown) return;

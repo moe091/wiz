@@ -7,3 +7,4 @@ export * from './LocalSession.js';
 export * from './RenderView.js';
 export * from './OnlineSession.js';
 export * from './Session.js';
+export * from './upgrades.js';

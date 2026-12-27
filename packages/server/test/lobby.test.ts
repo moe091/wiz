@@ -119,7 +119,7 @@ describe('joining', () => {
     expect(a.got.slice(0, 5).map((m) => m.type)).toEqual(['welcome', 'roster', 'roundStart', 'scores', 'snapshot']);
     expect([a.last('welcome').playerId, b.last('welcome').playerId]).toEqual([0, 1]);
     expect(a.last('roundStart')).toMatchObject({ round: 1, mapId: 'level1', modeId: 'ffa', endTick: 5 * 60 * 60 });
-    expect(a.last('roster').players).toEqual([{ id: 0, name: 'a', side: -1, bot: false }, { id: 1, name: 'b', side: -1, bot: false }]); // told about b too
+    expect(a.last('roster').players).toEqual([{ id: 0, name: 'a', side: -1, bot: false, upgrades: [] }, { id: 1, name: 'b', side: -1, bot: false, upgrades: [] }]); // told about b too
   });
 
   it('tells players with the same or no name apart', () => {

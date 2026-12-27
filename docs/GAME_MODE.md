@@ -20,7 +20,7 @@ This is the smallest version that can tell us whether the idea is fun. The rules
 | Round | 3 min |
 | Break: results, then upgrades | 10 s + 30 s |
 | … five rounds, four breaks | about 18 min in all |
-| Final results, then back to the room | |
+| Final results, then back to the room | as long as you like |
 
 ## Sides
 - A match has 2 to 5 sides with 1 to 3 players each, at most 6 players: 1v1, 2v2, 3v3, 2v2v2, or 3 to 5 players each on their own.
@@ -75,7 +75,8 @@ You respawn after a wait that grows evenly from 4 s at the start of the round to
 
 ### Winning the match
 Round wins are worth **1, 1, 2, 2 and 3**. The side with the most wins the match, so comebacks stay possible and finished builds matter most.
-- The match ends early once nobody can catch the leader.
+- The match ends early once nobody can catch the leader: after round 4 at the soonest, with a lead of 4 or more and only 3 points left to win.
+- At the end a screen shows who won, how each round went, and everybody's totals and builds. It stays until you close it; the room is behind it.
 - If it is level at the end, team points from all rounds decide.
 
 ## Builds
@@ -115,7 +116,7 @@ An option can be anything:
 **Small rules**
 - A new spell with all five slots full replaces one you choose. New equipment replaces what is in its slot.
 - You are never offered something you can't use, such as an improvement to a spell you don't have.
-- When time runs out, a random option is picked for you.
+- When time runs out, a random option is picked for you. Once everybody has picked, the round starts after 2 s.
 - The scoreboard shows everybody's build, so you can see what you are up against.
 
 ### Placeholders
@@ -176,9 +177,9 @@ The rules in `ARCHITECTURE.md` apply, including the checklist in section 6.
 | Sides | Sim | Decides who can be hurt and who counts in a zone, so it is sim state |
 | Shrine | Sim | Timers, active area and progress. The client shows progress and claims only from snapshots, because it can't know where others really are |
 | Team points, round winner | Game server | From sim events, like today's `Scoreboard` |
-| Match: rounds won, builds, breaks | Game server | In `MatchLobby`, with the rules in small classes of their own like `Room`. A `Round` stays one fresh sim |
-| Upgrade options and picks | Game server | It rolls the options and checks each pick. Clients only send "option 2" |
-| Builds during a round | Sim | Each player needs their own stats instead of the shared `PlayerConfig`. Equipment and buffs change mid-round, so they must be state. Store small ids and derive the stats |
+| Match: rounds won, builds, breaks | Game server | Built: `MatchLobby` goes from phase to phase, `MatchScore` and `Drafts` hold the rules. A `Round` stays one fresh sim |
+| Upgrade options and picks | Game server | Built: `Drafts` rolls the options and checks each pick. Clients only send "option 2" |
+| Builds during a round | Sim | Built for upgrades: the state holds their ids and `statsOf` derives the stats. Equipment and buffs change mid-round, so they go the same way |
 | Rooms | Main server and game server | Built: `Room` (who sits where), `MatchLobby`, signed tickets. See `ARCHITECTURE.md`, sections 2 and 3 |
 | Bots | Game server | Must go for shrines, leave teammates alone, use any spell they are given and pick upgrades |
 
@@ -187,8 +188,8 @@ The rules in `ARCHITECTURE.md` apply, including the checklist in section 6.
 ## Building it
 Each step ends in something to play.
 
-1. **Rooms and sides. Built.** Create a match, share the link, pick sides, add bots, start. Team colours, no damage to your own side, points for kills and damage. For now a match is one round on Sanctum, then back to the room.
-2. **The whole match:** five rounds, the match score, and the upgrade screen before each with the placeholder upgrades. Needs stats per player in the sim.
+1. **Rooms and sides. Built.** Create a match, share the link, pick sides, add bots, start. Team colours, no damage to your own side, points for kills and damage.
+2. **The whole match. Built.** Five rounds on Sanctum, the match score, and the upgrade screen before each with the placeholder upgrades. Everybody has their own stats. Not in yet: rarity, the option that fits your build, and respawns that get slower.
 3. **The level with its three shrine areas,** and places for each side to start together.
 4. **Shrines,** and bots that play for them. *Test with friends: is fighting over a shrine fun?*
 5. **Real upgrades:** spell slots, spells, equipment and talents, designed together. *Test: do people ask for another match?*
@@ -197,7 +198,7 @@ Each step ends in something to play.
 If a test fails, change the rules before adding content.
 
 ## Still open
-- **Player score:** what earns it, separately from team points. Needed for step 2, with something simple at first. It should reward time spent in the zone and helping teammates, not only kills.
+- **Player score:** what earns it, separately from team points. For now 5 per kill, 3 per assist and 1 per 20 damage, and every 15 is one more option (about 1 or 2 kills). It should reward time spent in the zone and helping teammates, not only kills.
 - **Does playing well snowball?** Up to 8 options against 3 is a real advantage, and so is shrine equipment. If leaders run away with matches, narrow the range first, then reduce the equipment.
 - **Are the zones the right size?** If players can hide in a corner of a zone and still count, make it smaller than the area around it.
 - **Should a contested shrine extend the round?** Not for now.

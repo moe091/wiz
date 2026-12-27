@@ -9,6 +9,7 @@ import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js'
 import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
+import { normalizeBuild, statsOf, type Build } from './upgrades.js';
 import { NO_SIDE, createPlayer, emptyState, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
@@ -24,6 +25,8 @@ export interface PlayerOptions {
   readonly loadout?: Loadout;
   /** 0 or more; default: nobody's ally. */
   readonly side?: number;
+  /** Default: none. */
+  readonly upgrades?: Build;
 }
 
 /**
@@ -51,7 +54,7 @@ export class Simulation {
     this.st = emptyState(seed | 0);
     this.collider.setTick(0);
     this.ctx = {
-      map: this.map, collider: this.collider, cfg: this.config.player, spells: this.config.spells,
+      map: this.map, collider: this.collider, cfg: this.config.player, statsOf: (p) => statsOf(this.config, p), spells: this.config.spells,
       events: this.events, tick: 0, state: this.st,
     };
   }
@@ -69,15 +72,16 @@ export class Simulation {
     return this.st.players.find((p) => p.id === id);
   }
 
-  addPlayer(id: number, { loadout = this.config.loadout, side = NO_SIDE }: PlayerOptions = {}): Readonly<PlayerState> {
+  addPlayer(id: number, { loadout = this.config.loadout, side = NO_SIDE, upgrades = [] }: PlayerOptions = {}): Readonly<PlayerState> {
     assertInt('player id', id);
     assertInt('side', side);
     if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.map.spawns[id % this.map.spawns.length]!;
-    const { player, spells } = this.config;
-    const p = createPlayer(id, spawn.x, spawn.y, player.maxMana, player.maxHp, normalizeLoadout(loadout, spells.length));
+    const build = normalizeBuild(upgrades, this.config.upgrades.length), { maxMana, maxHp } = statsOf(this.config, { upgrades: build });
+    const p = createPlayer(id, spawn.x, spawn.y, maxMana, maxHp, normalizeLoadout(loadout, this.config.spells.length));
     p.side = side;
+    p.upgrades = build;
     this.st.players.push(p);
     this.st.players.sort((a, b) => a.id - b.id);
     return p;

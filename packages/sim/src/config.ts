@@ -1,6 +1,7 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
+import { MAX_STAT_CHANGES, UPGRADES, checkUpgrades, type StatChange, type UpgradeDef } from './upgrades.js';
 
 /**
  * Movement tuning, all integers in world units and ticks. Config is not part
@@ -68,6 +69,12 @@ export interface PlayerConfig {
   readonly dashEndSpeedPct: number;
 
   readonly maxHp: number;
+  /** Health regained every tick, in HP_FRACTIONS of a point. */
+  readonly hpRegenPerTick: number;
+  /** Share of incoming damage that gets through, in thousandths. */
+  readonly damageTakenPermille: number;
+  /** Health regained, as a percentage of the damage dealt. */
+  readonly lifestealPct: number;
   /** Ticks dead before respawning. */
   readonly respawnTicks: number;
   /** Ticks after respawning during which the player takes no damage or knockback. */
@@ -83,10 +90,12 @@ export interface PlayerConfig {
 export const HISTORY_TICKS = 10;
 
 export interface SimConfig {
-  /** Every player's stats, for now: with classes, each player gets its own. */
+  /** What every player starts from. Upgrades change it for each of them: statsOf(). */
   readonly player: PlayerConfig;
   /** Every castable spell, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
+  /** Every upgrade there is, indexed by UpgradeId. */
+  readonly upgrades: readonly UpgradeDef[];
   /** What a player has equipped unless addPlayer says otherwise. One entry per slot. */
   readonly loadout: Loadout;
 }
@@ -140,6 +149,9 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   dashEndSpeedPct: 100,
 
   maxHp: 100,
+  hpRegenPerTick: 0,
+  damageTakenPermille: 1000,
+  lifestealPct: 0,
   respawnTicks: seconds(3),
   spawnProtectTicks: seconds(1),
   maxRewindTicks: 8,
@@ -149,6 +161,8 @@ export interface ConfigOverrides {
   player?: Partial<PlayerConfig>;
   /** Replaces the spell list (indexed by SpellId). */
   spells?: readonly SpellDef[];
+  /** Replaces the upgrade list (indexed by UpgradeId). */
+  upgrades?: readonly UpgradeDef[];
   loadout?: Loadout;
 }
 
@@ -189,7 +203,9 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
       }
     }
   });
-  return { player, spells, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
+  const upgrades = (overrides.upgrades ?? UPGRADES).map((u) => u.map((c) => ({ ...c })));
+  checkUpgrades(upgrades);
+  return { player, spells, upgrades, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
 }
 
 /**
@@ -205,6 +221,7 @@ export const PLAYER_CONFIG_KEYS = [
   'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashEndSpeedPct',
   'maxHp', 'respawnTicks', 'spawnProtectTicks', 'maxRewindTicks', 'dashAccel', 'dashTurn',
   'dashAirAccel', 'levitateRiseDrag', 'levitateDrag', 'jumpHoldFromVy',
+  'hpRegenPerTick', 'damageTakenPermille', 'lifestealPct',
 ] as const satisfies readonly (keyof PlayerConfig)[];
 
 type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[number]>;
@@ -212,9 +229,13 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 15;
+export const CONFIG_VERSION = 16;
 
-/** Layout: version, player keys, loadout (one per slot), spell count, spells (SPELL_KEYS each). */
+/**
+ * Layout: version, player keys, loadout (one per slot), spell count, spells
+ * (SPELL_KEYS each), upgrade count, upgrades (number of changes, then stat,
+ * pct and add of each).
+ */
 export function writeConfig(cfg: SimConfig): Int32Array {
   return Int32Array.from([
     CONFIG_VERSION,
@@ -222,6 +243,8 @@ export function writeConfig(cfg: SimConfig): Int32Array {
     ...cfg.loadout,
     cfg.spells.length,
     ...cfg.spells.flatMap((s) => SPELL_KEYS.map((k) => s[k])),
+    cfg.upgrades.length,
+    ...cfg.upgrades.flatMap((u) => [u.length, ...u.flatMap((c) => [PLAYER_CONFIG_KEYS.indexOf(c.stat), c.pct, c.add])]),
   ]);
 }
 
@@ -230,7 +253,7 @@ export function readConfig(data: Int32Array): SimConfig {
   if (data[0] !== CONFIG_VERSION) throw new RangeError(`config version ${data[0]} != ${CONFIG_VERSION}`);
   const loadoutAt = 1 + PLAYER_CONFIG_KEYS.length, countAt = loadoutAt + SPELL_SLOTS.length, spellsAt = countAt + 1;
   const n = data[countAt] ?? -1;
-  if (n < 0 || n > MAX_SPELLS || data.length !== spellsAt + n * SPELL_KEYS.length) throw new RangeError('config length mismatch');
+  if (n < 0 || n > MAX_SPELLS || data.length <= spellsAt + n * SPELL_KEYS.length) throw new RangeError('config length mismatch');
   const player: Partial<Record<keyof PlayerConfig, number>> = {};
   PLAYER_CONFIG_KEYS.forEach((k, i) => (player[k] = data[1 + i]!));
   const spells: SpellDef[] = [];
@@ -239,7 +262,27 @@ export function readConfig(data: Int32Array): SimConfig {
     SPELL_KEYS.forEach((k, i) => (s[k] = data[spellsAt + j * SPELL_KEYS.length + i]!));
     spells.push(s as SpellDef);
   }
-  return makeConfig({ player, spells, loadout: [...data.subarray(loadoutAt, countAt)] });
+  return makeConfig({ player, spells, upgrades: readUpgrades(data, spellsAt + n * SPELL_KEYS.length), loadout: [...data.subarray(loadoutAt, countAt)] });
+}
+
+/** The rest of the data, from `at` on. makeConfig checks what the numbers mean. */
+function readUpgrades(data: Int32Array, at: number): UpgradeDef[] {
+  const next = (max: number): number => {
+    const v = data[at++] ?? -1;
+    if (v < 0 || v > max) throw new RangeError('malformed upgrades in config');
+    return v;
+  };
+  const upgrades: UpgradeDef[] = [];
+  for (let left = next(data.length); left > 0; left--) {
+    const changes: StatChange[] = [];
+    for (let k = next(MAX_STAT_CHANGES); k > 0; k--) {
+      const stat = PLAYER_CONFIG_KEYS[next(PLAYER_CONFIG_KEYS.length - 1)]!;
+      changes.push({ stat, pct: data[at++]!, add: data[at++]! });
+    }
+    upgrades.push(changes);
+  }
+  if (at !== data.length) throw new RangeError('config length mismatch');
+  return upgrades;
 }
 
 export function hashConfig(cfg: SimConfig): number {

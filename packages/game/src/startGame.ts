@@ -13,7 +13,7 @@ import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene, type SceneLayer } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { AbilityBar, HurtPulse, KillBanner, MatchUi, RoomUi } from './ui/index.js';
+import { AbilityBar, DraftUi, HurtPulse, KillBanner, MatchEndUi, MatchUi, RoomUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -105,7 +105,8 @@ class Stage {
       create: () => {},
       update: ({ view, events }, frameMs) => {
         const taken = events.reduce((sum, e) => sum + (e.type === 'hit' && view.localPlayerIds.includes(e.player) ? e.value : 0), 0);
-        this.hurt.update(taken / view.playerConfig.maxHp, frameMs);
+        const me = view.players.get(this.aimPlayer)?.state;
+        this.hurt.update(me ? taken / view.statsOf(me).maxHp : 0, frameMs);
         const name = (id: number): string => view.names.get(id) ?? `Player ${id + 1}`;
         for (const e of events) {
           if (e.type !== 'death') continue;
@@ -185,17 +186,16 @@ function startOffline({ mapId, players }: Extract<GameMode, { kind: 'offline' }>
   stage.show(session, level);
 }
 
-/** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once there is a round or a room to show. */
+/** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once there is something to show. */
 async function playOnline(
   mode: Exclude<GameMode, { kind: 'offline' }>, botDifficulty: BotDifficulty, name: string, stage: Stage, cleanup: Cleanup, onExit: (reason: string | null) => void,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    let ui: MatchUi | null = null;
     let left = false;
     cleanup.push(() => (left = true));
-    // After the end screen or the room has had a frame to appear over the old level.
+    // After the screen that says so has had a frame to appear over the old level.
     const prepare = (mapId: string): void => void setTimeout(() => {
-      if (!left && (lobby.result || lobby.room)) stage.prepare(getMap(mapId)); // unless the round has started already
+      if (!left && !lobby.playing) stage.prepare(getMap(mapId)); // unless the round has started already
     }, 100);
     const lobby = new LobbyClient({
       connection: connect(mode, botDifficulty, cleanup),
@@ -203,15 +203,14 @@ async function playOnline(
       name,
       resolveMap: (id) => getMap(id).def,
       onNextMap: prepare,
-      onRoom: (room) => {
-        prepare(room.mapId);
+      onWaiting: (mapId) => {
+        prepare(mapId);
         resolve();
       },
       // Outside the current frame: the scene it replaces may be the one drawing right now.
       onRound: (session) => setTimeout(() => {
         if (left) return;
         stage.show(session, getMap(session.mapId));
-        ui ??= startMatchUi(lobby, cleanup, () => onExit(null));
         resolve();
       }, 0),
       onClosed: (reason) => {
@@ -220,20 +219,22 @@ async function playOnline(
       },
     });
     cleanup.push(() => lobby.dispose());
-    const room = new RoomUi($('ui'), lobby, { invite: mode.kind === 'server' ? mode.invite : null, onLeave: () => onExit(null) });
-    cleanup.push(() => room.dispose(), everyFrame(() => room.update()));
+    // Each shows itself when it is its turn.
+    const leave = (): void => onExit(null), parent = $('ui');
+    const match = new MatchUi(parent, lobby, leave), draft = new DraftUi(parent, lobby), end = new MatchEndUi(parent, lobby);
+    const room = new RoomUi(parent, lobby, { invite: mode.kind === 'server' ? mode.invite : null, onLeave: leave });
+    cleanup.push(() => [match, draft, end, room].forEach((ui) => ui.dispose()), everyFrame(() => {
+      match.update(now());
+      draft.update(now());
+      end.update();
+      room.update();
+    }));
     if (import.meta.env.DEV) Object.assign(window, { wizLobby: lobby });
     // Also runs before the first frame and while the tab is hidden; see LobbyClient.pump.
     lobby.pump(now());
     const timer = setInterval(() => lobby.pump(now()), 100);
     cleanup.push(() => clearInterval(timer));
   });
-}
-
-function startMatchUi(lobby: LobbyClient, cleanup: Cleanup, onLeave: () => void): MatchUi {
-  const ui = new MatchUi($('ui'), lobby, onLeave);
-  cleanup.push(() => ui.dispose(), everyFrame(() => ui.update(now())));
-  return ui;
 }
 
 /** Calls `draw` now and on every frame, until the returned function is called. */

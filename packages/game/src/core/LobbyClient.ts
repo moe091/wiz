@@ -1,7 +1,7 @@
 import { TICK_RATE, compileMap, hashConfig, readConfig, type MapDef } from '@wiz/sim';
 import {
   PROTOCOL_VERSION, ProtocolError, decodeServer, encodeClient,
-  type Channel, type ClientMessage, type Connection, type RoomCommand, type RoomFormat, type RosterEntry, type ScoreRow, type ServerMessage,
+  type Channel, type ClientMessage, type Connection, type DraftOffer, type NextPhase, type RoomCommand, type RoomFormat, type RosterEntry, type ScoreRow, type ServerMessage,
   type SideScore, type Standing,
 } from '@wiz/protocol';
 import { OnlineSession, type ServerLink, type SessionTuning } from './OnlineSession.js';
@@ -22,8 +22,8 @@ export interface LobbyClientOptions {
   readonly onNextMap?: (mapId: string) => void;
   /** A round can be shown: its session has everything it needs. Called again for every new round. */
   readonly onRound?: (session: OnlineSession) => void;
-  /** We are in the room, before or after a match. Called each time we enter it. */
-  readonly onRoom?: (room: Room) => void;
+  /** No round is going on: we are in the room, or picking upgrades. Called each time we get there. */
+  readonly onWaiting?: (mapId: string) => void;
   /** The connection is gone, for whatever reason but our own dispose(). */
   readonly onClosed?: (reason: string) => void;
 }
@@ -33,7 +33,7 @@ export interface RoundResult {
   readonly winner: string | null;
   /** The side that won, or -1. */
   readonly winnerSide: number;
-  readonly next: 'round' | 'room';
+  readonly next: NextPhase;
   readonly standings: readonly Standing[];
 }
 
@@ -43,6 +43,30 @@ export interface Room {
   readonly mapId: string;
   readonly hostId: number;
   readonly format: RoomFormat;
+}
+
+/** The match that is going on, over all its rounds. */
+export interface MatchState {
+  readonly mapId: string;
+  /** Rounds finished so far. */
+  readonly played: number;
+  /** What winning each round is worth. */
+  readonly roundPoints: readonly number[];
+  readonly over: boolean;
+  /** Once it is over: the side that won, or -1. */
+  readonly winner: number;
+  /** Points in the match, best first. */
+  readonly sides: readonly SideScore[];
+}
+
+/** A match that is over. */
+export type MatchEnd = Omit<Extract<ServerMessage, { type: 'matchEnd' }>, 'type'>;
+
+export interface Draft {
+  /** Players who still have to pick. */
+  readonly waiting: readonly number[];
+  /** What we can pick from, until we are done. */
+  readonly offer: DraftOffer | null;
 }
 
 /**
@@ -60,6 +84,12 @@ export class LobbyClient implements ServerLink {
   result: RoundResult | null = null;
   /** Set while no match is going on, in a lobby that has a room. */
   room: Room | null = null;
+  /** Set during a match of several rounds. */
+  match: MatchState | null = null;
+  /** Set while upgrades are being picked. */
+  draft: Draft | null = null;
+  /** Set after a match, until the player has seen enough of it (or the next one starts). */
+  matchEnd: MatchEnd | null = null;
   roster: readonly RosterEntry[] = [];
   /** Team points, best first. Empty when there are no sides. */
   sides: readonly SideScore[] = [];
@@ -93,14 +123,23 @@ export class LobbyClient implements ServerLink {
     return this.result?.standings ?? this.rows.map((r) => ({ ...r, name: this.names.get(r.playerId) ?? '' }));
   }
 
-  /** Asks for a change to the room. If the server agrees, the new room follows. */
+  /** A round is being played right now. */
+  get playing(): boolean {
+    return this.session?.ready === true && !this.result && !this.room && !this.draft;
+  }
+
+  dismissMatchEnd(): void {
+    this.matchEnd = null;
+  }
+
+  /** Asks for a change to the room, or picks an upgrade. If the server agrees, the new state of things follows. */
   command(command: RoomCommand): void {
     this.send({ type: 'command', command }, 'reliable');
   }
 
-  /** Time left in the round, or in showing its results (ms). */
+  /** Time left in the round, in showing its results, or to pick upgrades (ms). */
   timeLeft(now: number): number {
-    if (this.result) return Math.max(0, this.nextAt - now);
+    if (this.result || this.draft) return Math.max(0, this.nextAt - now);
     return (Math.max(0, this.endTick - (this.session?.serverTick ?? 0)) * 1000) / TICK_RATE;
   }
 
@@ -165,9 +204,26 @@ export class LobbyClient implements ServerLink {
       case 'room': {
         const entered = this.room === null;
         this.room = m;
-        this.result = null;
+        this.result = this.match = this.draft = null;
         this.session?.freeze();
-        if (entered) this.options.onRoom?.(m);
+        if (entered) this.options.onWaiting?.(m.mapId);
+        break;
+      }
+      case 'matchEnd':
+        this.matchEnd = m;
+        break;
+      case 'match':
+        this.room = this.matchEnd = null;
+        this.modeId = m.modeId;
+        this.match = m;
+        break;
+      case 'draft': {
+        const entered = this.draft === null;
+        this.draft = m;
+        this.result = null;
+        this.nextAt = now + m.msLeft;
+        this.session?.freeze();
+        if (entered && this.match) this.options.onWaiting?.(this.match.mapId);
         break;
       }
       case 'roundStart':
@@ -233,8 +289,7 @@ export class LobbyClient implements ServerLink {
     this.modeId = m.modeId;
     this.rows = [];
     this.sides = [];
-    this.result = null;
-    this.room = null;
+    this.result = this.room = this.draft = null;
   }
 
   private fail(reason: string): void {

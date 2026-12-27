@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NEUTRAL_INPUT, TICK_RATE } from '@wiz/sim';
 import { LoopbackNetwork, PROTOCOL_VERSION, ROOM_FORMATS, decodeServer, encodeClient, type RoomCommand, type ServerMessage } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
-import { GameServer, MatchLobby, Room, shrineBattle } from '../src/index.js';
+import { GameServer, MATCH_RULES, MatchLobby, Room, shrineBattle, type MatchRules } from '../src/index.js';
 
 type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
@@ -72,13 +72,14 @@ describe('Room', () => {
   });
 });
 
-function setup({ roundTicks = 600, maxLobbies = 5 } = {}) {
+/** By default a match of one round, after a draft of 10 ticks. */
+function setup({ roundTicks = 600, maxLobbies = 5, rules = {} as Partial<MatchRules> } = {}) {
   const net = new LoopbackNetwork(1);
   const errors: unknown[] = [];
   const server = new GameServer({
     onError: (e) => errors.push(e), maxLobbies,
     openByTicket: (t) => t.startsWith('open:') ? {
-      id: t.slice(5), create: () => new MatchLobby({ id: t.slice(5), name: 'M', mode: shrineBattle(roundTicks), level: level1, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 60 }),
+      id: t.slice(5), create: () => new MatchLobby({ id: t.slice(5), name: 'M', mode: shrineBattle(roundTicks), level: level1, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 60, rules: { roundPoints: [1], draftTicks: 10, ...rules } }),
     } : null,
   });
   const join = (name: string, ticket = 'm') => {
@@ -150,6 +151,7 @@ describe('a match among friends', () => {
     const a = join('a', 'open:m'), b = join('b');
     a.ask({ kind: 'addBot', side: 0 });
     a.ask({ kind: 'start' });
+    run(10);
     expect(b.last('roundStart')).toMatchObject({ round: 1, modeId: 'shrines' });
     expect(lobby().round!.sim.state.players.map((p) => p.side)).toEqual([0, 1, 0]);
     a.ask({ kind: 'side', side: 1 }); // too late
@@ -158,12 +160,15 @@ describe('a match among friends', () => {
       { type: 'hit', player: 0, other: 1, value: 45, tick: 1, x: 0, y: 0 }, { type: 'death', player: 0, other: 1, value: 0, tick: 1, x: 0, y: 0 },
     ]);
     run(100);
+    expect(b.last('match')).toMatchObject({ played: 1, over: true, winner: 1, sides: [{ side: 1, points: 1 }, { side: 0, points: 0 }] });
     expect(b.last('roundEnd')).toMatchObject({ winner: { playerId: -1, side: 1 }, next: 'room', nextMs: 1000, sides: [{ side: 1, points: 7 }, { side: 0, points: 0 }] });
     const rooms = a.all('room').length;
     run(60);
     expect(a.all('room')).toHaveLength(rooms + 1);
     expect(a.seats()).toEqual(['a@0', 'b@1', 'Bot 1@0']);
+    expect(a.last('roster').players.every((p) => p.upgrades.length === 0)).toBe(true);
     a.ask({ kind: 'start' });
+    run(10);
     expect(b.last('roundStart').round).toBe(2);
   });
 
@@ -172,7 +177,7 @@ describe('a match among friends', () => {
     const a = join('a', 'open:m'), b = join('b');
     a.ask({ kind: 'format', format: { sides: 2, sideSize: 1 } });
     a.ask({ kind: 'start' });
-    run(10);
+    run(20);
     const p = lobby().round!.sim.getPlayer(1)!;
     b.leave();
     run(10);
@@ -199,5 +204,100 @@ describe('a match among friends', () => {
     expect(server.lobby('m')).toBeDefined();
     run(11 * TICK_RATE);
     expect(server.lobby('m')).toBeUndefined();
+  });
+
+  it('plays five rounds with a draft before each, and builds that grow', () => {
+    const { join, run, lobby } = setup({ roundTicks: 50, rules: { ...MATCH_RULES, draftTicks: 300 } });
+    const a = join('a', 'open:m'), b = join('b');
+    a.ask({ kind: 'start' });
+    expect(a.all('roundStart')).toHaveLength(0);
+    for (let round = 1; round <= 4; round++) {
+      expect(a.last('match')).toMatchObject({ played: round - 1, over: false, roundPoints: [1, 1, 2, 2, 3] });
+      for (const [who, id] of [[a, 0], [b, 1]] as const) {
+        expect(who.last('draft').offer).toMatchObject({ number: 2 * round - 2, picksLeft: 2 });
+        for (let i = 0; i < 2; i++) {
+          const { number, options } = who.last('draft').offer!;
+          expect(new Set(options).size).toBe(3);
+          who.ask({ kind: 'pick', offer: number, option: 1 });
+          who.ask({ kind: 'pick', offer: number, option: 1 }); // a double click takes only one
+          expect(who.last('roster').players[id]!.upgrades.at(-1)).toBe(options[1]);
+        }
+        expect(who.last('draft').offer).toBeNull();
+      }
+      expect(a.last('draft').msLeft).toBe(2000); // nobody left to wait for
+      run(120);
+      expect(a.all('roundStart')).toHaveLength(round);
+      expect(lobby().round!.sim.state.players.map((p) => p.upgrades.length)).toEqual([2 * round, 2 * round]);
+      lobby().round!.scoreboard.apply([{ type: 'death', player: 1, other: 0, value: 0, tick: 1, x: 0, y: 0 }]);
+      run(50);
+      const over = round === 4; // 1 + 1 + 2 + 2 points, with 3 left
+      expect(a.last('roundEnd')).toMatchObject({ winner: { side: 0 }, next: over ? 'room' : 'draft' });
+      expect(a.last('match')).toMatchObject({ over, winner: over ? 0 : -1 });
+      run(60);
+    }
+    // The whole match to look back at, and then the room.
+    expect(a.got.slice(-3).map((m) => m.type)).toEqual(['matchEnd', 'roster', 'room']);
+    const end = a.last('matchEnd');
+    expect(end).toMatchObject({ winner: 0, roundPoints: [1, 1, 2, 2, 3], sides: [{ side: 0, points: 6 }, { side: 1, points: 0 }] });
+    expect(end.rounds.map((r) => r.winner)).toEqual([0, 0, 0, 0]);
+    expect(end.rounds[0]!.sides[0]).toEqual({ side: 0, points: 5 });
+    expect(end.standings).toMatchObject([{ name: 'a', side: 0, kills: 4, deaths: 0 }, { name: 'b', side: 1, kills: 0, deaths: 4 }]);
+    expect(end.standings.map((s) => s.upgrades.length)).toEqual([8, 8]);
+  });
+
+  it('picks for those who don\'t, and for bots at once', () => {
+    const { join, run, lobby } = setup({ rules: { draftTicks: 100 } });
+    const a = join('a', 'open:m');
+    a.ask({ kind: 'addBot', side: 1 });
+    a.ask({ kind: 'start' });
+    expect(a.last('draft')).toMatchObject({ msLeft: 1667, waiting: [0] });
+    expect(a.last('roster').players.map((p) => p.upgrades.length)).toEqual([0, 2]);
+    run(100);
+    expect(lobby().round!.sim.state.players.map((p) => p.upgrades.length)).toEqual([2, 2]);
+    expect(a.last('roster').players.map((p) => p.upgrades.length)).toEqual([2, 2]);
+  });
+
+  it('keeps going when people come and go during a draft', () => {
+    const { join, run, lobby, errors } = setup({ rules: { draftTicks: 100, roundPoints: [1, 1] }, roundTicks: 20 });
+    const a = join('a', 'open:m'), b = join('b');
+    a.ask({ kind: 'start' });
+    b.leave();
+    expect(a.last('draft').waiting).toEqual([0]);
+    expect(a.last('roster').players[1]).toMatchObject({ bot: true });
+    const c = join('c'); // a free place on side 0 or 1, and time to pick
+    expect(c.last('match').played).toBe(0);
+    expect(c.last('draft').offer!.picksLeft).toBe(2);
+    run(100 + 20 + 60);
+    const d = join('d'); // in the second draft: has what the others got in the first
+    const mine = d.last('roster').players.find((p) => p.name === 'd')!;
+    expect(mine.upgrades).toHaveLength(2);
+    expect(d.last('draft').offer).toMatchObject({ number: 2, picksLeft: 2 });
+    run(100);
+    expect(lobby().round!.sim.state.players.map((p) => p.upgrades.length)).toEqual([4, 4, 4, 4]);
+    expect(errors).toEqual([]);
+  });
+
+  it('offers more to those who played well', () => {
+    const { join, run, lobby } = setup({ rules: { draftTicks: 5, roundPoints: [1, 1] }, roundTicks: 20 });
+    const a = join('a', 'open:m'), b = join('b');
+    a.ask({ kind: 'start' });
+    run(5);
+    lobby().round!.scoreboard.apply([{ type: 'hit', player: 1, other: 0, value: 600, tick: 1, x: 0, y: 0 }]); // 30 points
+    run(20 + 60);
+    expect([a, b].map((x) => x.last('draft').offer!.options.length)).toEqual([5, 3]);
+  });
+
+  it('ignores picks that make no sense', () => {
+    const { join, run, errors } = setup({ rules: { draftTicks: 100 } });
+    const a = join('a', 'open:m');
+    a.ask({ kind: 'pick', offer: 0, option: 0 }); // in the room
+    a.ask({ kind: 'addBot', side: 1 });
+    a.ask({ kind: 'start' });
+    for (const [offer, option] of [[0, 3], [0, 255], [1, 0]] as const) a.ask({ kind: 'pick', offer, option });
+    expect(a.last('roster').players[0]!.upgrades).toEqual([]);
+    run(100);
+    a.ask({ kind: 'pick', offer: 2, option: 0 }); // the round has started
+    expect(a.last('roster').players[0]!.upgrades).toHaveLength(2);
+    expect(errors).toEqual([]);
   });
 });

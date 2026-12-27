@@ -2,12 +2,14 @@ import type { LobbyClient } from '../core/LobbyClient.js';
 import { modeName, sideCss, sideLook } from '../core/modes.js';
 import { el } from './dom.js';
 import { escLeavesFullscreen } from './fullscreen.js';
-import { formatClock, ordinal, pingQuality, placeOf, winnerText } from './format.js';
+import { formatClock, ordinal, pingQuality, placeOf, roundResultText, winnerText } from './format.js';
+import { matchScore } from './matchScore.js';
+import { scoreHead, scoreRows } from './scoreTable.js';
 
 /** What the match UI shows. LobbyClient is one. */
-export type MatchInfo = Pick<LobbyClient, 'modeId' | 'playerId' | 'result' | 'room' | 'roster' | 'rttMs' | 'sides' | 'standings' | 'timeLeft'>;
+export type MatchInfo = Pick<LobbyClient, 'draft' | 'match' | 'modeId' | 'playerId' | 'playing' | 'result' | 'roster' | 'rttMs' | 'sides' | 'standings' | 'timeLeft'>;
 
-const COLUMNS = ['Player', 'Kills', 'Deaths', 'Assists', 'Damage'];
+const NEXT_TEXT = { round: 'Next match starting', room: 'Final results', draft: 'New upgrades' } as const;
 
 /**
  * The round clock between your place and your kills (or your side's points and
@@ -17,23 +19,26 @@ const COLUMNS = ['Player', 'Kills', 'Deaths', 'Assists', 'Damage'];
  */
 export class MatchUi {
   private readonly clock = el('div', 'match-clock');
+  /** In a match of several rounds: which one this is, and the score so far. */
+  private readonly round = el('div', 'match-round');
   private readonly place = el('b');
   private readonly of = el('small');
   private readonly kills = el('b');
   private readonly killsLabel = el('small');
   private readonly placeBox = el('div', 'match-stat', this.place, this.of);
-  private readonly top = el('div', 'match-top', this.placeBox, this.clock, el('div', 'match-stat', this.kills, this.killsLabel));
+  private readonly top = el('div', 'match-top', this.placeBox, this.clock, el('div', 'match-stat', this.kills, this.killsLabel), this.round);
   private readonly ping = el('div', 'match-ping');
   private readonly title = el('h2');
+  private readonly score = el('p', 'score-match');
   private readonly body = el('tbody');
   private readonly footer = el('p', 'score-footer');
   private readonly board: HTMLElement;
   private tabHeld = false;
   private shownRows = '';
+  private shownMatch = '';
 
   constructor(root: HTMLElement, private readonly info: MatchInfo, private readonly onLeave: () => void) {
-    const head = el('tr', '', ...COLUMNS.map((c) => el('th', '', c)));
-    this.board = el('div', 'score-screen', el('div', 'score-card', this.title, el('table', '', el('thead', '', head), this.body), this.footer));
+    this.board = el('div', 'score-screen', el('div', 'score-card', this.title, this.score, el('table', '', scoreHead(), this.body), this.footer));
     this.board.hidden = true;
     root.append(this.top, this.ping, this.board);
     window.addEventListener('keydown', this.onKeyDown);
@@ -42,25 +47,31 @@ export class MatchUi {
   }
 
   update(now: number): void {
-    const { result, room } = this.info;
+    const { result, playing, match } = this.info;
     const left = this.info.timeLeft(now);
-    this.top.hidden = result !== null || room !== null;
+    this.top.hidden = !playing;
     setText(this.clock, formatClock(left));
     this.clock.classList.toggle('ending', left <= 10_000);
 
     if (this.info.sides.length > 0) this.showSides();
     else this.showPlace();
 
+    this.showRound();
+
     const ms = Math.round(this.info.rttMs);
     setText(this.ping, `${ms} ms`);
     this.ping.dataset.quality = pingQuality(ms);
 
-    this.board.hidden = room !== null || (!result && !this.tabHeld);
+    this.ping.hidden = !this.inMatch;
+
+    this.board.hidden = !result && !(playing && this.tabHeld);
     if (this.board.hidden) return;
     this.board.classList.toggle('final', result !== null);
-    setText(this.title, result ? winnerText(result.winnerSide >= 0 ? sideLook(result.winnerSide).name : result.winner) : modeName(this.info.modeId));
-    this.title.style.color = result && result.winnerSide >= 0 ? sideCss(result.winnerSide) : '';
-    setText(this.footer, result ? `${result.next === 'room' ? 'Back to the room' : 'Next match starting'} in ${Math.ceil(left / 1000)}` : 'Esc: leave the match');
+    const side = result?.winnerSide ?? -1;
+    const winner = side >= 0 ? sideLook(side).name : (result?.winner ?? null);
+    setText(this.title, !result ? modeName(this.info.modeId) : match ? roundResultText(match.played, winner) : winnerText(winner));
+    this.title.style.color = side >= 0 ? sideCss(side) : '';
+    setText(this.footer, result ? `${NEXT_TEXT[result.next]} in ${Math.ceil(left / 1000)}` : 'Esc: leave the match');
     this.showRows();
   }
 
@@ -71,6 +82,23 @@ export class MatchUi {
     this.top.remove();
     this.ping.remove();
     this.board.remove();
+  }
+
+  /** Not in the room, nor still on the way in. */
+  private get inMatch(): boolean {
+    return this.info.playing || this.info.result !== null || this.info.draft !== null;
+  }
+
+  /** Under the clock, and with the results. */
+  private showRound(): void {
+    const { match, result } = this.info;
+    const key = JSON.stringify([match, result !== null]);
+    if (key === this.shownMatch) return;
+    this.shownMatch = key;
+    const line = (withNames: boolean): (Node | string)[] =>
+      match ? [`Round ${match.played + (result ? 0 : 1)} of ${match.roundPoints.length}`, el('span', '', 'Match ', matchScore(match, withNames))] : [];
+    this.round.replaceChildren(...line(false));
+    this.score.replaceChildren(...line(true));
   }
 
   private showPlace(): void {
@@ -101,19 +129,13 @@ export class MatchUi {
     const key = JSON.stringify([standings, sides, roster]);
     if (key === this.shownRows) return;
     this.shownRows = key;
-    const row = (r: (typeof standings)[number]): HTMLElement => el('tr', r.playerId === playerId ? 'me' : '',
-      ...[r.name, r.kills, r.deaths, r.assists, r.damage].map((v) => el('td', '', String(v))));
-    const sideOf = new Map(roster.map((p) => [p.id, p.side]));
-    this.body.replaceChildren(...(sides.length === 0 ? standings.map(row) : sides.flatMap(({ side, points }) => {
-      const head = el('tr', 'side', el('td', '', sideLook(side).name), el('td', '', `${points} points`));
-      (head.lastElementChild as HTMLTableCellElement).colSpan = COLUMNS.length - 1;
-      head.style.color = sideCss(side);
-      return [head, ...standings.filter((r) => sideOf.get(r.playerId) === side).map(row)];
-    })));
+    const players = new Map(roster.map((p) => [p.id, p]));
+    const rows = standings.map((s) => ({ ...s, side: players.get(s.playerId)?.side ?? -1, upgrades: players.get(s.playerId)?.upgrades ?? [] }));
+    this.body.replaceChildren(...scoreRows(rows, sides, playerId));
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (this.info.room) return; // it has its own controls
+    if (!this.inMatch) return; // the room has its own controls
     if (e.code === 'Tab') {
       e.preventDefault(); // or it would move the focus around the page
       this.tabHeld = true;

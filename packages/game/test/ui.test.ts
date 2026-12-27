@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { coolingPct, fadeHurt, formatClock, formatName, hurtBy, ordinal, pingQuality, placeOf, winnerText } from '../src/ui/format.js';
+import { UPGRADES } from '@wiz/sim';
+import { describeBuild, upgradeLook } from '../src/core/upgrades.js';
+import { coolingPct, earlyEndText, fadeHurt, formatClock, formatName, hurtBy, matchResultText, ordinal, pingQuality, placeOf, roundResultText, waitingText, winnerText } from '../src/ui/format.js';
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {
@@ -15,6 +17,25 @@ describe('match UI text', () => {
 
   it('names the formats of a match', () => {
     expect([[2, 1], [2, 3], [3, 2], [4, 1]].map(([sides, sideSize]) => formatName({ sides: sides!, sideSize: sideSize! }))).toEqual(['1v1', '3v3', '2v2v2', '4-way duel']);
+  });
+
+  it('says who won a round and the match', () => {
+    expect([roundResultText(2, 'Crimson'), roundResultText(2, null)]).toEqual(['Crimson wins round 2', 'Nobody wins round 2']);
+    expect([matchResultText('Azure'), matchResultText(null)]).toEqual(['Azure wins the match!', 'The match is a draw!']);
+    expect(earlyEndText(5, 5)).toBe('');
+    expect(earlyEndText(4, 5)).toMatch(/after 4 of 5/);
+  });
+
+  it('names who we are waiting for', () => {
+    expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map((n) => waitingText(n))).toEqual([
+      'The round is about to start.', 'Waiting for a.', 'Waiting for a and b.', 'Waiting for a, b and c.',
+    ]);
+  });
+
+  it('describes a build, and every upgrade there is', () => {
+    expect(describeBuild([0, 2, 0])).toBe('Swiftness ×2, Vitality');
+    expect(describeBuild([])).toBe('');
+    for (const id of UPGRADES.keys()) expect(upgradeLook(id).text).not.toBe('');
   });
 
   it('rates the ping', () => {

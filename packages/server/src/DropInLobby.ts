@@ -1,7 +1,7 @@
 import type { LobbyListing } from '@wiz/protocol';
 import type { ClientLink } from './ClientLink.js';
 import type { GameMode } from './GameMode.js';
-import { Lobby, type Bot, type LobbyOptions, type Member } from './Lobby.js';
+import { Lobby, type AfterRound, type Bot, type LobbyOptions, type Member } from './Lobby.js';
 import type { Level, Round } from './Round.js';
 
 export interface DropInLobbySettings extends LobbyOptions {
@@ -54,7 +54,7 @@ export class DropInLobby extends Lobby {
     this.fillUp();
   }
 
-  protected afterRound(): { readonly next: 'round'; readonly mapId: string } {
+  protected afterRound(): AfterRound {
     return { next: 'round', mapId: this.levelOf(this.nextNumber).id };
   }
 

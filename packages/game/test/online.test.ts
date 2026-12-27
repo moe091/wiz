@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, type InputFrame, type SimEvent,
+  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, type InputFrame, type SimEvent,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -469,10 +469,10 @@ describe('a match with a room', () => {
   it('goes from the room into a round without mispredictions among allies, and back to the room', () => {
     const net = new LoopbackNetwork(1), server = new GameServer();
     const match = server.openLobby(() => new MatchLobby({
-      id: 'm', name: 'M', mode: shrineBattle(600), level: arena, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 30,
+      id: 'm', name: 'M', mode: shrineBattle(600), level: arena, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 30, rules: { roundPoints: [1, 1], draftTicks: 120 },
     }));
     let now = 0;
-    const rooms: string[] = [];
+    const waits: string[] = [];
     const clients = ['a', 'b'].map((name, i) => {
       const link = net.connect({ latencyMs: 40, jitterMs: 0, loss: 0 });
       server.connect(link.server);
@@ -480,7 +480,7 @@ describe('a match with a room', () => {
       // Allies throwing fireballs through each other: the most there is to get wrong.
       const next = script(i);
       const lobby = new LobbyClient({
-        connection: link.client, ticket: 'm', name, resolveMap: () => arena.def, onRoom: (room) => rooms.push(`${name} ${room.modeId}`),
+        connection: link.client, ticket: 'm', name, resolveMap: () => arena.def, onWaiting: (mapId) => waits.push(`${name} ${mapId}`),
         onRound: (session) => (loop = new GameLoop(session, { sample: () => [next()] }, new FixedStepper(), () => now)),
       });
       return { lobby, frame: () => (loop ? void loop.frame(FRAME) : lobby.pump(now)) };
@@ -498,23 +498,41 @@ describe('a match with a room', () => {
     };
     const [a, b] = clients as [(typeof clients)[0], (typeof clients)[0]];
     run(300);
-    expect(rooms.sort()).toEqual(['a shrines', 'b shrines']);
+    expect(waits.sort()).toEqual(['a level1', 'b level1']);
+    expect(a.lobby.room!.modeId).toBe('shrines');
     expect(a.lobby.session).toBeNull();
     b.lobby.command({ kind: 'side', side: 0 });
     a.lobby.command({ kind: 'addBot', side: 1 });
     run(300);
     expect(b.lobby.roster.map((p) => [p.name, p.side, p.bot])).toEqual([['a', 0, false], ['b', 0, false], ['Bot 1', 1, true]]);
     a.lobby.command({ kind: 'start' });
-    run(5000);
-    expect(a.lobby.room).toBeNull();
+    run(300);
+    expect(a.lobby).toMatchObject({ room: null, playing: false, match: { played: 0, roundPoints: [1, 1] }, draft: { waiting: [0, 1], offer: { picksLeft: 2 } } });
+    // A run speed that the client has to predict with too.
+    const swift = server.lobby('m') as unknown as { match: { drafts: { builds: Map<number, number[]>; turns: Map<number, unknown> } } };
+    swift.match.drafts.turns.clear();
+    swift.match.drafts.builds.set(0, [UpgradeId.Swiftness, UpgradeId.Quickstep, UpgradeId.Renewal]);
+    run(6500);
+    expect(a.lobby).toMatchObject({ playing: true, draft: null });
+    expect(b.lobby.roster[0]!.upgrades).toHaveLength(3);
+    expect(a.lobby.session!.view(1).statsOf(a.lobby.session!.view(1).players.get(0)!.state).maxRunSpeed).toBeGreaterThan(a.lobby.session!.playerConfig.maxRunSpeed);
     expect(a.lobby.session!.view(1).players.get(1)!.state.side).toBe(0);
     expect(match.round!.sim.state.players.slice(0, 2).every((p) => p.hp === 100 || p.lastHitBy > 1)).toBe(true);
     for (const c of clients) expect(c.lobby.session!.stats.mispredictions).toBeLessThanOrEqual(3); // while the clock settles
-    run(5500);
-    expect(a.lobby.result).toMatchObject({ next: 'room', winner: null });
+    run(5400);
+    expect(a.lobby).toMatchObject({ playing: false, result: { next: 'draft', winner: null }, match: { played: 1, over: false } });
     run(800);
-    expect(a.lobby.result).toBeNull();
-    expect(a.lobby.room).toMatchObject({ hostId: 0 });
-    expect(rooms).toHaveLength(4);
+    expect(a.lobby).toMatchObject({ result: null, draft: { offer: { picksLeft: 2 } } });
+    expect(waits).toHaveLength(6);
+    run(2000 + 10000);
+    expect(a.lobby).toMatchObject({ result: { next: 'room' }, match: { played: 2, over: true } });
+    run(800);
+    expect(a.lobby).toMatchObject({ result: null, match: null, draft: null, room: { hostId: 0 }, matchEnd: { roundPoints: [1, 1] } });
+    expect(a.lobby.matchEnd!.rounds).toHaveLength(2);
+    expect(a.lobby.matchEnd!.standings.map((s) => s.name).sort()).toEqual(['Bot 1', 'a', 'b']);
+    a.lobby.command({ kind: 'start' });
+    run(300);
+    expect(a.lobby.matchEnd).toBeNull(); // the next match has started
+    expect(waits).toHaveLength(10); // the room twice and three drafts, for each of the two
   });
 });

@@ -1,6 +1,6 @@
 import {
-  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
-  type SimState, type SpellDef,
+  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, statsOf, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
+  type SimConfig, type SimState, type SpellDef,
 } from '@wiz/sim';
 
 /**
@@ -11,7 +11,10 @@ import {
  */
 export interface RenderView {
   readonly map: CompiledMap;
+  /** What all players share, such as their size. */
   readonly playerConfig: PlayerConfig;
+  /** One player's own stats, upgrades included. */
+  readonly statsOf: (p: Readonly<PlayerState>) => PlayerConfig;
   readonly localPlayerIds: readonly number[];
   /** Tick of the newest state shown (the predicted tick online). */
   readonly tick: number;
@@ -154,17 +157,17 @@ const NO_NAMES: ReadonlyMap<number, string> = new Map();
 /** View of a single simulation stepping from `previous` to `current`. */
 export function buildRenderView(
   map: CompiledMap,
-  playerConfig: PlayerConfig,
-  spells: readonly SpellDef[],
+  config: SimConfig,
   localPlayerIds: readonly number[],
   previous: Readonly<SimState>,
   current: Readonly<SimState>,
   alpha: number,
 ): RenderView {
   const players = new Map<number, PlayerPose>();
+  const { player: playerConfig, spells } = config;
   interpolatePlayers(previous, current, alpha, playerConfig, players);
   return {
-    map, playerConfig, spells, localPlayerIds, tick: current.tick, players,
+    map, playerConfig, statsOf: (p) => statsOf(config, p), spells, localPlayerIds, tick: current.tick, players,
     solidOffsets: platformOffsets(map, current.tick, alpha),
     projectiles: interpolateProjectiles(previous, current, alpha, spells),
     strokes: strokePoses(previous, current, alpha, spells),

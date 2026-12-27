@@ -12,7 +12,9 @@ import { NO_ONE_WAY, type Collider } from './world.js';
 export interface StepContext {
   readonly map: CompiledMap;
   readonly collider: Collider;
+  /** What all players share: body size and the like. For one player's own stats, use statsOf. */
   readonly cfg: PlayerConfig;
+  readonly statsOf: (p: Readonly<PlayerState>) => PlayerConfig;
   readonly spells: readonly SpellDef[];
   readonly events: SimEvent[];
   /** Tick being produced by the current step. */
@@ -242,7 +244,7 @@ function steerDash(cfg: PlayerConfig, p: PlayerState, dashSpeed: number, dirX: n
 }
 
 export function updatePlayer(ctx: StepContext, p: PlayerState): void {
-  const cfg = ctx.cfg;
+  const cfg = ctx.statsOf(p);
   const b = p.buttons;
   const pressed = b & ~p.prevButtons;
   p.prevButtons = b;

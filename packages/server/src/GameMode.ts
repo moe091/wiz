@@ -21,6 +21,8 @@ export interface GameMode {
   compare(a: ScoreRow, b: ScoreRow): number;
   /** Set when sides play each other: what a side's deeds are worth. The one with the most points wins, not a player. */
   teamPoints?(side: SideTotals): number;
+  /** How well someone played: earns them more upgrades to choose from. */
+  playerScore?(row: ScoreRow): number;
   /** Ends the round before time runs out (score limits, last one standing). */
   isDecided?(ranked: readonly ScoreRow[]): boolean;
 }
@@ -32,7 +34,7 @@ export function freeForAll(roundTicks = 5 * 60 * TICK_RATE): GameMode {
   return { id: 'ffa', roundTicks, compare: byKills };
 }
 
-const POINTS_PER_KILL = 5, DAMAGE_PER_POINT = 20;
+const POINTS_PER_KILL = 5, POINTS_PER_ASSIST = 3, DAMAGE_PER_POINT = 20;
 
 /** The main mode, docs/GAME_MODE.md. So far only the fighting: the shrines are still to come. */
 export function shrineBattle(roundTicks = 3 * 60 * TICK_RATE): GameMode {
@@ -41,5 +43,6 @@ export function shrineBattle(roundTicks = 3 * 60 * TICK_RATE): GameMode {
     roundTicks,
     compare: byKills,
     teamPoints: ({ kills, damage }) => kills * POINTS_PER_KILL + Math.floor(damage / DAMAGE_PER_POINT),
+    playerScore: ({ kills, assists, damage }) => kills * POINTS_PER_KILL + assists * POINTS_PER_ASSIST + Math.floor(damage / DAMAGE_PER_POINT),
   };
 }

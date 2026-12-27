@@ -1,4 +1,5 @@
 import { HISTORY_TICKS } from './config.js';
+import type { Build } from './upgrades.js';
 import { NO_SPELL, SPELL_SLOTS, type Loadout } from './spells.js';
 
 /**
@@ -41,6 +42,8 @@ export interface PlayerState {
   pointY: number;
 
   hp: number;
+  /** The part of a point of health on top of hp, in HP_FRACTIONS. */
+  hpFrac: number;
   /** > 0 while dead: ticks until respawn. */
   respawnTicks: number;
   /** > 0 right after respawning: immune to damage and knockback. */
@@ -67,6 +70,9 @@ export interface PlayerState {
   kills: number;
   deaths: number;
 
+  /** Upgrades picked so far: they decide the player's stats (statsOf). Replaced, never changed in place. */
+  upgrades: Build;
+
   /**
    * Positions over the last HISTORY_TICKS ticks, written at index tick %
    * HISTORY_TICKS. Lag compensation checks hits against these.
@@ -75,7 +81,7 @@ export interface PlayerState {
   hy: number[];
 }
 
-type ScalarKey = Exclude<keyof PlayerState, 'hx' | 'hy'>;
+type ScalarKey = Exclude<keyof PlayerState, 'hx' | 'hy' | 'upgrades'>;
 
 /** Serialization order. Append only; bump STATE_VERSION on any change. */
 export const PLAYER_FIELDS = [
@@ -84,7 +90,7 @@ export const PLAYER_FIELDS = [
   'levitating', 'aim', 'viewDelay', 'hp', 'respawnTicks', 'spawnProtect', 'castSlot', 'castTicks',
   'castAim', 'castView', 'cooldown0', 'cooldown1', 'lastHitBy', 'kills', 'deaths', 'jumped',
   'spell0', 'spell1', 'pointX', 'pointY', 'castLock',
-  'slowTicks', 'slowPct', 'side',
+  'slowTicks', 'slowPct', 'side', 'hpFrac',
 ] as const satisfies readonly ScalarKey[];
 
 type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
@@ -164,17 +170,18 @@ export interface SimState {
 
 export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [] });
 
-export const STATE_VERSION = 8;
+export const STATE_VERSION = 9;
 const HEADER = 6;
-const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2;
+/** Without the upgrades themselves, but with how many there are. */
+const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 1;
 
 export function createPlayer(id: number, x: number, y: number, maxMana: number, maxHp: number, loadout: Loadout = []): PlayerState {
   const p: PlayerState = {
     id, side: NO_SIDE, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
     dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, buttons: 0, prevButtons: 0,
-    levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, slowTicks: 0, slowPct: 0, hp: maxHp, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
+    levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, slowTicks: 0, slowPct: 0, hp: maxHp, hpFrac: 0, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
     castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, lastHitBy: -1, kills: 0, deaths: 0,
-    spell0: NO_SPELL, spell1: NO_SPELL,
+    spell0: NO_SPELL, spell1: NO_SPELL, upgrades: [],
     hx: new Array<number>(HISTORY_TICKS).fill(x), hy: new Array<number>(HISTORY_TICKS).fill(y),
   };
   SPELL_SLOTS.forEach((s, slot) => (p[s.spell] = loadout[slot] ?? NO_SPELL));
@@ -183,6 +190,7 @@ export function createPlayer(id: number, x: number, y: number, maxMana: number, 
 
 export function writeState(s: Readonly<SimState>): Int32Array {
   let size = HEADER + s.players.length * PLAYER_INTS + s.projectiles.length * PROJECTILE_FIELDS.length;
+  for (const p of s.players) size += p.upgrades.length;
   for (const k of s.strokes) size += STROKE_FIELDS.length + 1 + k.points.length;
   const out = new Int32Array(size);
   out[0] = STATE_VERSION;
@@ -196,6 +204,8 @@ export function writeState(s: Readonly<SimState>): Int32Array {
     for (const f of PLAYER_FIELDS) out[o++] = p[f];
     for (let i = 0; i < HISTORY_TICKS; i++) out[o++] = p.hx[i]!;
     for (let i = 0; i < HISTORY_TICKS; i++) out[o++] = p.hy[i]!;
+    out[o++] = p.upgrades.length;
+    for (const id of p.upgrades) out[o++] = id;
   }
   for (const q of s.projectiles) for (const f of PROJECTILE_FIELDS) out[o++] = q[f];
   for (const k of s.strokes) {
@@ -218,8 +228,14 @@ export function readState(data: Int32Array): SimState {
     for (const f of PLAYER_FIELDS) p[f] = data[o++]!;
     for (let k = 0; k < HISTORY_TICKS; k++) p.hx.push(data[o++]!);
     for (let k = 0; k < HISTORY_TICKS; k++) p.hy.push(data[o++]!);
+    const n = data[o++]!;
+    if (!(n >= 0 && o + n <= data.length)) throw new RangeError('snapshot length mismatch');
+    p.upgrades = [...data.subarray(o, o + n)];
+    o += n;
     players.push(p);
   }
+  // The rest can still be too short, now that the upgrades are read.
+  if (o + nq * PROJECTILE_FIELDS.length > data.length) throw new RangeError('snapshot length mismatch');
   const projectiles: ProjectileState[] = [];
   for (let i = 0; i < nq; i++) {
     const q = {} as ProjectileState;
@@ -255,6 +271,7 @@ export function copyState(src: Readonly<SimState>, dst: SimState = emptyState())
       dst.players.push(to);
     }
     for (const f of PLAYER_FIELDS) to[f] = from[f];
+    to.upgrades = from.upgrades;
     to.hx.length = to.hy.length = 0;
     to.hx.push(...from.hx);
     to.hy.push(...from.hy);

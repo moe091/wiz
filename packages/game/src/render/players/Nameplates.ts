@@ -39,14 +39,15 @@ export class Nameplates {
       g.lineBetween(cx + Math.cos(a) * 16, cy + Math.sin(a) * 16, cx + Math.cos(a) * 24, cy + Math.sin(a) * 24);
 
       // Health over mana.
+      const { maxHp, maxMana } = view.statsOf(p);
       const bw = Math.max(w + 12, 32), bx = cx - bw / 2, by = feet - top - 13;
-      const hpFrac = Math.max(0, p.hp) / cfg.maxHp;
+      const hpFrac = Math.max(0, p.hp) / maxHp;
       g.fillStyle(0x000000, 0.5);
       g.fillRect(bx, by, bw, 9);
       g.fillStyle(hpFrac > 0.35 ? COLORS.hp : COLORS.hpLow, 1);
       g.fillRect(bx, by, bw * hpFrac, 4);
       g.fillStyle(COLORS.mana, 1);
-      g.fillRect(bx, by + 5, bw * (p.mana / cfg.maxMana), 3);
+      g.fillRect(bx, by + 5, bw * (p.mana / maxMana), 3);
 
       const name = view.names.get(id);
       if (name) this.nameText(id, name).setColor(p.side === NO_SIDE ? NAME_COLOR : css(playerColor(p))).setPosition(cx, by - 2).setVisible(true);

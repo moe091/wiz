@@ -57,7 +57,7 @@ export class LocalSession implements Session {
   }
 
   view(alpha: number): RenderView {
-    return buildRenderView(this.compiled, this.playerConfig, this.sim.config.spells, this.localPlayerIds, this.prev, this.sim.state, alpha);
+    return buildRenderView(this.compiled, this.sim.config, this.localPlayerIds, this.prev, this.sim.state, alpha);
   }
 
   tick(inputs: readonly InputFrame[]): void {

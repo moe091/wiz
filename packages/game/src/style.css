@@ -164,10 +164,38 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .room-actions .menu-button { min-width: 150px; margin: 0; }
 .room :is(input, button):focus-visible { outline: 2px solid var(--gold-light); outline-offset: 2px; }
 
+/* Picking upgrades. Laid out like the room. */
+.draft-content { display: grid; gap: 14px; width: 100%; justify-items: center; text-align: center; }
+.draft-round { color: var(--dim); }
+.draft-score { font-size: 22px; font-variant-numeric: tabular-nums; }
+.draft-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: 100%; margin: 6px 0 14px; }
+.draft-option {
+  flex: 0 1 200px; display: grid; grid-template-rows: auto auto 1fr auto; gap: 6px; justify-items: center; min-height: 150px; padding: 14px;
+  font: inherit; color: var(--ivory); background: rgba(4, 16, 12, 0.75); border: 1px solid var(--green-bright); border-radius: 4px;
+}
+.draft-option:is(:hover, :focus-visible) { border-color: var(--gold-light); background: var(--green-mid); outline: none; }
+.draft-option.taken { border-color: var(--gold-light); background: var(--green-bright); }
+.draft-option b { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 400; color: var(--gold-light); }
+.draft-option small { min-height: 1.4em; color: var(--dim); }
+.draft-option kbd { font: inherit; font-size: 13px; padding: 0 8px; color: var(--dim); border: 1px solid #1b4236; border-radius: 3px; }
+.draft-builds { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; width: 100%; text-align: left; }
+.draft-builds li { display: block; padding: 4px 0 6px; }
+.draft-builds li div { display: flex; justify-content: space-between; gap: 8px; }
+.draft-builds li p { font-size: 13px; font-weight: 400; color: var(--dim); }
+
+/* The end of a match. Laid out like the room, with the tables of the scoreboard. */
+.match-end .score-card { width: min(720px, 100%); max-height: none; }
+.match-end .menu-button { min-width: 200px; margin: 0; }
+.round-table th small { display: block; font-size: 12px; }
+.round-table td:first-child { color: var(--side); font-weight: 600; }
+.round-table td { color: var(--dim); }
+.round-table .won { color: var(--side); font-weight: 700; }
+.round-table .total { color: var(--ivory); font-size: 20px; font-weight: 700; }
+
 /* Equal sides, so the clock stays in the middle whatever is next to it. */
 .match-top {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px 14px;
 }
 .match-stat { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000; }
 .match-stat:first-child { justify-content: flex-end; }
@@ -180,6 +208,9 @@ body:not(.in-game) :is(#left, #help) { display: none; }
   background: rgba(4, 16, 12, 0.8); border-bottom: 2px solid var(--gold); border-radius: 3px;
 }
 .match-clock.ending { color: #ff9d8a; }
+
+.match-round { grid-column: 1 / -1; justify-self: center; display: flex; gap: 10px; color: var(--dim); font-size: 13px; text-shadow: 0 1px 3px #000; }
+.match-score { font-variant-numeric: tabular-nums; }
 
 .match-ping {
   position: absolute; top: 10px; left: 12px; display: flex; align-items: center; gap: 6px;
@@ -198,6 +229,9 @@ body:not(.clean-view) .match-ping { display: none; } /* the debug HUD is there, 
 }
 .score-card h2 { font-size: 24px; text-align: center; margin-bottom: 12px; overflow-wrap: anywhere; }
 .final .score-card h2 { font-size: 40px; line-height: 1.15; margin-bottom: 18px; }
+.score-match { display: flex; justify-content: center; gap: 16px; margin: 0 0 14px; color: var(--dim); }
+.score-match:empty { display: none; }
+.score-card td small { display: block; font-size: 12px; font-weight: 400; color: var(--dim); }
 .score-card table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .score-card th { font-size: 13px; font-weight: 400; color: var(--dim); }
 .score-card :is(th, td) { padding: 6px 8px; text-align: right; }

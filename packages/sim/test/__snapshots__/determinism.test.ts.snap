@@ -2,17 +2,17 @@
 
 exports[`determinism > matches the golden replay (fails when sim behaviour changes) 1`] = `
 [
-  "ac5eaf6a",
-  "dade8b61",
-  "57f4677",
-  "a402c0f0",
-  "4dbf1898",
-  "f4b2a93f",
-  "e616c20b",
-  "5e0fd6b0",
-  "45a2e3bf",
-  "d30cf8ba",
-  "973d15f6",
-  "edd441c9",
+  "2ddfa267",
+  "9af723c4",
+  "d69096a",
+  "fc6f83a5",
+  "78ff55ed",
+  "68ea5412",
+  "6ab065de",
+  "2073f5d5",
+  "9c0cd546",
+  "65d5f9c3",
+  "bb5166e3",
+  "e6d91ea4",
 ]
 `;

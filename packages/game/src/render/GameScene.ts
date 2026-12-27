@@ -120,7 +120,7 @@ export class GameScene extends Phaser.Scene {
       if (!p) return [];
       const seconds = (ticks: number): number => Math.ceil(ticks / TICK_RATE);
       const dash: Ability = {
-        icon: 'dash', left: p.dashCooldown, total: v!.playerConfig.dashCooldownTicks, seconds: seconds(p.dashCooldown), color: css(vivid(playerColor(p))),
+        icon: 'dash', left: p.dashCooldown, total: v!.statsOf(p).dashCooldownTicks, seconds: seconds(p.dashCooldown), color: css(vivid(playerColor(p))),
       };
       return [dash, ...SPELL_SLOTS.flatMap((s): Ability[] => {
         const def = v!.spells[p[s.spell]], look = spellLook(p[s.spell]);

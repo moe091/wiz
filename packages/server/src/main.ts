@@ -24,6 +24,8 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   BOT_DIFFICULTY     easy, medium or hard (medium)
  *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15: of the test lobby
  *   MATCH_ROUND_SECONDS   of matches that players create (180)
+ *   MATCH_RESULTS_SECONDS  that the results of each of their rounds stay up (10)
+ *   DRAFT_SECONDS      to pick upgrades before each of their rounds (30)
  *   MAX_LOBBIES        no more matches are opened beyond this (20)
  *   SNAPSHOT_INTERVAL  ticks between snapshots (1)
  */
@@ -41,6 +43,8 @@ const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 
 const serverKey = env('SERVER_KEY', 'dev');
 const matchMode = shrineBattle(Number(env('MATCH_ROUND_SECONDS', '180')) * TICK_RATE), matchLevel = getMap(DEFAULT_MAP_ID);
+const resultTicks = Number(env('MATCH_RESULTS_SECONDS', '10')) * TICK_RATE;
+const draftTicks = Number(env('DRAFT_SECONDS', '30')) * TICK_RATE;
 
 const server = new GameServer({
   onError: (e, lobbyId) => console.error(`[server] ${lobbyId ? `lobby "${lobbyId}" failed and was restarted` : 'error in a client message'}:`, e),
@@ -48,7 +52,7 @@ const server = new GameServer({
   openByTicket: (ticket) => {
     const id = readOpenTicket(serverKey, ticket);
     return id === null ? null : {
-      id, create: () => new MatchLobby({ id, name: 'Match', mode: matchMode, level: matchLevel, newBot, snapshotInterval, seed: Date.now() | 0, intermissionTicks: 10 * TICK_RATE }),
+      id, create: () => new MatchLobby({ id, name: 'Match', mode: matchMode, level: matchLevel, newBot, snapshotInterval, seed: Date.now() | 0, intermissionTicks: resultTicks, rules: { draftTicks } }),
     };
   },
 });
@@ -90,7 +94,7 @@ setInterval(() => {
     const clients = lobby?.clientStats() ?? [];
     if (!lobby || clients.length === 0) continue;
     const who = clients.map((c) => `${c.name}#${c.id} slack ${c.slack} missed ${c.missed}`).join(', ');
-    const at = lobby.round ? `round ${lobby.round.number} tick ${lobby.round.sim.tick}` : 'in the room';
+    const at = lobby.round ? `round ${lobby.round.number} tick ${lobby.round.sim.tick}` : 'between rounds';
     console.log(`[server] ${id} ${at} out ${(s.bytesOut / 1024).toFixed(0)} KB in ${(s.bytesIn / 1024).toFixed(0)} KB ${who}`);
   }
 }, 5000).unref();

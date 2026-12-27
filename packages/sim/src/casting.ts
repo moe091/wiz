@@ -41,7 +41,7 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
       beginStroke(ctx, p, slot);
       continue; // paid for once it is drawn; meanwhile the other slots work as usual
     }
-    spendMana(ctx.cfg, p, def.manaCost);
+    spendMana(ctx.statsOf(p), p, def.manaCost);
     p[s.cooldown] = def.cooldownTicks;
     p.castAim = p.aim;
     p.castView = p.viewDelay;

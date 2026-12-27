@@ -8,6 +8,21 @@ export function formatClock(ms: number): string {
 
 export const winnerText = (winner: string | null): string => (winner === null ? 'Draw!' : `${winner} wins!`);
 
+/** The heading once a round of a match is over. */
+export const roundResultText = (round: number, winner: string | null): string => `${winner ?? 'Nobody'} wins round ${round}`;
+
+export const matchResultText = (winner: string | null): string => (winner === null ? 'The match is a draw!' : `${winner} wins the match!`);
+
+/** Why there were fewer rounds than planned, or nothing if there weren't. */
+export const earlyEndText = (played: number, planned: number): string =>
+  played < planned ? `Over after ${played} of ${planned} rounds: the lead could no longer be caught.` : '';
+
+/** Who we are waiting for. */
+export function waitingText(names: readonly string[]): string {
+  if (names.length === 0) return 'The round is about to start.';
+  return `Waiting for ${names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`}.`;
+}
+
 /** "2v2", "2v2v2", or "4-way duel" when everybody is on their own. */
 export const formatName = ({ sides, sideSize }: RoomFormat): string =>
   sideSize === 1 && sides > 2 ? `${sides}-way duel` : Array<number>(sides).fill(sideSize).join('v');

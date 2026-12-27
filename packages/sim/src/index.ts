@@ -8,6 +8,7 @@ export * from './map.js';
 export * from './rng.js';
 export * from './sim.js';
 export * from './spells.js';
+export * from './upgrades.js';
 export * from './strokes.js';
 export * from './state.js';
 export { Collider, NO_ONE_WAY } from './world.js';

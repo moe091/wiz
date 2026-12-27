@@ -57,12 +57,13 @@ The client treats the ticket as opaque. For a lobby that is running it is just t
 | `GameServer` | process | Accepts connections, routes a ticket to its lobby, contains failures |
 | `Lobby` | until closed | Members (players and bots), their connections and names, and running one round and its results. Two kinds decide the rest: |
 | – `DropInLobby` | always | The test lobby. Round after round, people come and go, `fill` bots make up the numbers |
-| – `MatchLobby` | until empty for a minute | A match among friends: room → match → room. `Room` holds who is on which side, the format and the host |
+| – `MatchLobby` | until empty for a minute | A match among friends: room → (draft → round → results) × 5 → room. `Room` holds who is on which side, the format and the host; `MatchScore` what each round is worth and whether anybody can still catch up; `Drafts` everybody's upgrades and what they can pick from |
 | `Round` | one round | A fresh `Simulation` on one map, plus its `Scoreboard` |
 | `GameMode` | constant | Round length, ranking, winner, optional early end |
 
 - **Rules stay out of the sim.** Scores come from the authoritative `SimEvent`s, so a new mode can't break prediction. If a mode needs a world object that players interact with (a flag, a capture zone), that object belongs in the sim and its scoring here.
 - **Sides are in the sim** (`PlayerState.side`), since they decide who a spell can hurt and that is predicted. What a side's kills and damage are worth is the mode's (`teamPoints`).
+- **Upgrades are ids in the sim state** (`PlayerState.upgrades`), data in the config (`UPGRADES`), and `statsOf` derives a player's stats from the two. So prediction, rollback and joining late need nothing extra, and the server decides what an upgrade is worth. Health has a fractional part (`hpFrac`), or small percentages would be rounded away.
 - **A place in a match outlives its player.** When someone leaves, a bot gets the same player id, body and score; whoever joins takes over a bot the same way. In a drop-in lobby players simply appear and disappear.
 - **Players stay connected between rounds** and keep their player id. Ids are handed out in rotation, so a projectile in flight never belongs to a newcomer.
 - **Players who disappear are removed.** The page hangs up when it is left. A connection can also die without notice, so the server drops one that sends nothing for 10 s, or no inputs for 60 s of play (a hidden tab).
@@ -78,9 +79,12 @@ Binary, for unreliable unordered delivery, even though WebSocket is reliable tod
 | Message | Channel | When |
 |---|---|---|
 | `hello` → `welcome` / `reject` | reliable | once |
-| `command` (pick a side; for the host: format, bots, start) | reliable | a click in the room |
-| `room` (host, format, mode, map) | reliable | on entering the room and on changes; `roundStart` leaves it |
-| `roster` (ids, names, sides, bots) | reliable | someone joins, leaves or changes sides |
+| `command` (pick a side or an upgrade; for the host: format, bots, start) | reliable | a click. A pick names the offer it is from, so a double click takes one |
+| `room` (host, format, mode, map) | reliable | on entering the room and on changes; `match` or `roundStart` leaves it |
+| `match` (rounds played, what each is worth, points per side, winner) | reliable | when a match starts, after every round |
+| `matchEnd` (winner, every round's score, totals and builds) | reliable | after the last round's results, before `room`. Clients keep showing it until it is closed |
+| `draft` (your options, who still has to pick, time left) | reliable | when a draft starts and on every pick; each player gets their own |
+| `roster` (ids, names, sides, bots, upgrades) | reliable | someone joins, leaves, changes sides or picks an upgrade |
 | `roundStart` (round, map, mode, sim config + hash, end tick) | reliable | each round, and on joining |
 | `scores` (already ranked, and team points) | reliable | on change, at most 4 per second |
 | `roundEnd` (standings with names, winning player or side, what follows and in how many ms, next map) | reliable | round over, and on joining in an intermission |

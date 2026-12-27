@@ -1,11 +1,11 @@
 # Where we are and what is next
 
-Last updated 2026-12-27, when rooms and sides were built.
+Last updated 2026-12-27, when the five-round match with upgrades was built.
 
 ## Works today
 - Movement: run, jump, levitate (shares mana with spells), dash with a cooldown.
 - Two spells: fireball (left click) and ice spikes (hold right click, draw a line, let go).
-- **Create Match:** a private room with an invite link, sides, formats from 1v1 to 3v3 and 5-way, and bots. The host starts a round with team colours and team points, then everybody returns to the room. This is step 1 of the main mode, "Ascendancy" (working title).
+- **Create Match:** a private room with an invite link, sides, formats from 1v1 to 3v3 and 5-way, and bots. The host starts a match of five rounds with team colours and team points, with an upgrade screen before each round (placeholder upgrades) and a results screen at the end. Then everybody returns to the room. These are steps 1 and 2 of the main mode, "Ascendancy" (working title).
 - The test lobby: free-for-all rounds with scoreboard, end screen and intermission. Live rounds are 3 minutes.
 - Two levels. `sanctum` is the one played: 5600 × 2600 px, rooms, an open hall, a vertical shaft, tunnels below and islands above. A first version for testing combat, not final. `level1` is the old movement test course (`MAP=level1`).
 - Bots (easy, medium, hard) that fill the lobby up to 8 players and leave as people join. They find their way around any level.
@@ -15,7 +15,7 @@ Last updated 2026-12-27, when rooms and sides were built.
 ## Next, in order
 The goal is a first session with friends that makes them want to play again.
 
-1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Step 1 is done; next is step 2, five rounds with the upgrade screen. The specific upgrades are designed together with the user, who has ideas for them: ask, don't invent a set.
+1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 and 2 are done; next is step 3, the level with three shrine areas, then the shrines. The specific upgrades are designed together with the user, who has ideas for them: ask, don't invent a set.
 2. **The rest of game feel** (agreed), alongside it:
    - Sound: there is none at all. Casts, explosions, hits dealt and taken, dash, kills, plus a volume setting. Play it from de-duplicated `SimEvent`s, like the effects.
    - A small kill feed.

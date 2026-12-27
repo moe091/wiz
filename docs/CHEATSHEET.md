@@ -30,6 +30,8 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 | `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
 | `ROUND_SECONDS` | 300 | Match length in the test lobby, in seconds |
 | `MATCH_ROUND_SECONDS` | 180 | Round length in matches made with Create Match |
+| `MATCH_RESULTS_SECONDS` | 10 | How long the results of each of those rounds stay up |
+| `DRAFT_SECONDS` | 30 | Time to pick upgrades before each of those rounds |
 | `MAX_LOBBIES` | 20 | How many matches can run at the same time |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
 | `MAP` | `sanctum` | Which level: `sanctum`, `level1` (the old test course), or `all` to play them in turn |
