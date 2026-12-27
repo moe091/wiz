@@ -2,10 +2,11 @@ import { MAX_NAME_LENGTH, TEST_LOBBY_ID } from '@wiz/protocol';
 import { optionsFromUrl, type GameMode } from './launch.js';
 import { MainServerClient, mainServerUrl } from './net/index.js';
 import { startGame } from './startGame.js';
-import { showMenu } from './ui/index.js';
+import { initFullscreen, showMenu } from './ui/index.js';
 
 /** Entry point: the menu, and going between it and a game. */
 const ui = document.getElementById('ui')!;
+initFullscreen();
 // A built page has no debug UI unless the deploy config asks for it, and then starts with it hidden.
 const build = { debug: import.meta.env.DEV || import.meta.env.VITE_DEBUG === 'true', clean: import.meta.env.PROD };
 const { settings, mode, link, playerName } = optionsFromUrl(new URLSearchParams(location.search), build);

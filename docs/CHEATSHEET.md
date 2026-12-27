@@ -77,7 +77,8 @@ Keep it visible: browsers pause hidden and minimized windows.
 | Left click | Fireball, at the mouse |
 | Right click + drag | Ice spikes: draw a line and let go (hold for at least 0.2 s), they fall from ten points along it |
 | Tab (hold) | Scoreboard |
-| Esc | Leave to the menu |
+| Esc | Leave to the menu. In full screen, the first press only leaves full screen |
+| Alt+Enter | Full screen on or off (also a button in the menu) |
 | U | Hide or show all debug UI. While hidden, the debug keys below are off, so you can't hit one by accident |
 | P / N / M | Pause / step one tick / slow motion (sandbox) |
 | R | Reset (sandbox) |

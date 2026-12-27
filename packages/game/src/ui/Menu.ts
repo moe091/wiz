@@ -1,4 +1,5 @@
 import { el } from './dom.js';
+import { FULLSCREEN_HOTKEY, canFullscreen, isFullscreen, toggleFullscreen } from './fullscreen.js';
 
 export interface MenuOptions {
   readonly name: string;
@@ -21,7 +22,8 @@ const CONTROLS: readonly (readonly [keys: readonly string[], action: string, hin
   [['Left click'], 'Fireball', 'Aim at your feet to blast yourself up'],
   [['Right click'], 'Ice spikes', 'Hold, draw a line above someone, let go'],
   [['Tab'], 'Scores'],
-  [['Esc'], 'Leave the match'],
+  [['Esc'], 'Leave the match', 'In full screen, press it twice'],
+  [FULLSCREEN_HOTKEY.split('+'), 'Full screen'],
 ];
 
 function controls(): HTMLElement {
@@ -54,6 +56,14 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
     b.title = 'Not available yet';
     return b;
   });
+  const full = el('button', 'menu-button');
+  full.type = 'button';
+  full.hidden = !canFullscreen();
+  full.addEventListener('click', toggleFullscreen);
+  const labelFull = (): void => full.replaceChildren(isFullscreen() ? 'Leave Full Screen' : 'Full Screen');
+  labelFull();
+  document.addEventListener('fullscreenchange', labelFull);
+
   const message = el('p', 'menu-message', o.message ?? '');
   message.setAttribute('role', 'status');
 
@@ -61,7 +71,7 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
     el('h1', '', 'WIZ'),
     el('p', 'menu-version', 'DEVELOPMENT VERSION'),
     el('label', 'menu-field', 'Name', name),
-    join, ...later, message,
+    join, full, ...later, message,
   );
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -77,5 +87,8 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
   const menu = el('div', 'menu', el('div', 'menu-columns', form, controls()));
   root.append(menu);
   name.focus();
-  return () => menu.remove();
+  return () => {
+    document.removeEventListener('fullscreenchange', labelFull);
+    menu.remove();
+  };
 }

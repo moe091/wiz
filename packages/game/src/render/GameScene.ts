@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
-import { SPELL_SLOTS } from '@wiz/sim';
+import { SPELL_SLOTS, TICK_RATE } from '@wiz/sim';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import type { RenderView } from '../core/RenderView.js';
 import type { Session } from '../core/Session.js';
@@ -20,6 +20,8 @@ export interface Ability {
   readonly icon: 'dash' | 'spikes';
   readonly left: number;
   readonly total: number;
+  /** What is left in whole seconds, rounded up. */
+  readonly seconds: number;
   /** CSS colour. */
   readonly color: string;
 }
@@ -116,10 +118,15 @@ export class GameScene extends Phaser.Scene {
     return (v?.localPlayerIds ?? []).flatMap((id): Ability[] => {
       const p = v!.players.get(id)?.state;
       if (!p) return [];
-      const dash: Ability = { icon: 'dash', left: p.dashCooldown, total: v!.playerConfig.dashCooldownTicks, color: css(vivid(playerColor(id))) };
+      const seconds = (ticks: number): number => Math.ceil(ticks / TICK_RATE);
+      const dash: Ability = {
+        icon: 'dash', left: p.dashCooldown, total: v!.playerConfig.dashCooldownTicks, seconds: seconds(p.dashCooldown), color: css(vivid(playerColor(id))),
+      };
       return [dash, ...SPELL_SLOTS.flatMap((s): Ability[] => {
         const def = v!.spells[p[s.spell]], look = spellLook(p[s.spell]);
-        return def && look.icon ? [{ icon: look.icon, left: p[s.cooldown], total: def.cooldownTicks, color: css(look.glow) }] : [];
+        return def && look.icon ? [{
+          icon: look.icon, left: p[s.cooldown], total: def.cooldownTicks, seconds: seconds(p[s.cooldown]), color: css(look.glow),
+        }] : [];
       })];
     });
   }

@@ -1,5 +1,6 @@
 import type { LobbyClient } from '../core/LobbyClient.js';
 import { el } from './dom.js';
+import { escLeavesFullscreen } from './fullscreen.js';
 import { formatClock, ordinal, pingQuality, placeOf, winnerText } from './format.js';
 
 /** What the match UI shows. LobbyClient is one. */
@@ -87,7 +88,7 @@ export class MatchUi {
     if (e.code === 'Tab') {
       e.preventDefault(); // or it would move the focus around the page
       this.tabHeld = true;
-    } else if (e.code === 'Escape') {
+    } else if (e.code === 'Escape' && !escLeavesFullscreen()) {
       this.onLeave();
     }
   };
