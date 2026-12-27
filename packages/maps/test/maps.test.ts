@@ -43,7 +43,7 @@ describe('maps', () => {
 
   it('has unique ids', () => {
     expect(new Set(MAPS.map((m) => m.id)).size).toBe(MAPS.length);
-    expect(getMap(DEFAULT_MAP_ID).name).toBe('Level 1');
+    expect(getMap(DEFAULT_MAP_ID).name).toBe('Sanctum');
     expect(() => getMap('nope')).toThrow();
   });
 });

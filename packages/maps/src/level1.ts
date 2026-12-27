@@ -1,20 +1,7 @@
-import { px, rect, type PathDef, type SolidDef } from '@wiz/sim';
+import { path, poly, r, spawn } from './authoring.js';
 import type { MapEntry, MapLabel, MapLamp } from './types.js';
 
-/** Authoring helpers in pixels. */
-const r = (x: number, y: number, w: number, h: number, opts: { oneWay?: boolean; path?: PathDef } = {}): SolidDef =>
-  rect(px(x), px(y), px(w), px(h), opts);
-const poly = (...pts: number[]): SolidDef => ({ verts: pts.map(px) });
-const path = (points: [number, number][], segmentTicks: number[], phase = 0): PathDef => ({
-  points: points.map(([x, y]) => [px(x), px(y)] as const),
-  segmentTicks,
-  phase,
-});
-
 const FLOOR = 1400;
-const PLAYER_H = 36;
-/** Standing on something whose top is at `top`. */
-const spawn = (x: number, top: number): MapEntry['def']['spawns'][number] => ({ x: px(x), y: px(top - PLAYER_H) });
 
 /** Also the movement test course. Coordinates in pixels, floor top at y = 1400. */
 const def: MapEntry['def'] = {

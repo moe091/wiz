@@ -25,12 +25,12 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 
 | Setting | Default | What it does |
 |---|---|---|
-| `MIN_PLAYERS` | 3 | Bots fill the test lobby up to this many while anybody plays, and leave as people join. 0: never |
+| `MIN_PLAYERS` | 8 | Bots fill the test lobby up to this many while anybody plays, and leave as people join. 0: never |
 | `BOTS` | 0 | Bots that are always in the test lobby |
 | `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
 | `ROUND_SECONDS` | 300 | Match length in seconds |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
-| `MAP` | every level in turn | Play only this level, e.g. `level1` |
+| `MAP` | `sanctum` | Which level: `sanctum`, `level1` (the old test course), or `all` to play them in turn |
 | `SNAPSHOT_INTERVAL` | 1 | Server updates every N ticks (1 = 60 per second, 2 = 30) |
 
 They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
@@ -61,7 +61,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | `jitter=20` | Random variation in ping, ms |
 | `loss=5` | Lost packets, % |
 | `round=20`, `break=5` | Match and end screen length in seconds (`net=sim` only) |
-| `map=level1` | Which level (offline and `net=sim`; alone it opens the sandbox) |
+| `map=level1` | Which level, `sanctum` by default (offline and `net=sim`; alone it opens the sandbox) |
 | `name=moe` | Player name |
 | `auto=1` | Plays for you; `auto=move` never shoots |
 | `clean=1`, `clean=0` | Without or with debug UI. Local default: with. Deployed: only if `"debug": true` in `deploy/config.json`, and hidden until you add `?clean=0` or press U. Works with every URL here |

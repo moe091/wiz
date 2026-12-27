@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
-import { senseFor, type BotDifficulty, type BotSense } from '@wiz/server';
+import { pathfinder, senseFor, type BotDifficulty, type BotSense } from '@wiz/server';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
 import {
@@ -68,6 +68,8 @@ class Stage {
   private readonly hurt: HurtPulse;
   private readonly banner: KillBanner;
   private aimPlayer = 0;
+  /** The autopilot's way around the level. */
+  private readonly finds = pathfinder(Date.now() | 0);
 
   constructor(private readonly options: GameOptions, cleanup: Cleanup) {
     const { mode, autopilot, botDifficulty, cleanView } = options;
@@ -118,7 +120,9 @@ class Stage {
   /** What the autopilot goes by. */
   private sense(): BotSense | null {
     const view = this.scene?.view;
-    return view ? senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig) : null;
+    if (!view || !this.scene) return null;
+    const nav = this.finds(this.scene.loop.session.map, view.playerConfig);
+    return senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig, nav);
   }
 
   /** Builds a level ahead of time, showing it empty. That freezes the page for a moment, so do it when nobody is playing. */

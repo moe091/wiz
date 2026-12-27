@@ -3,5 +3,5 @@
   "key": "C:/Users/you/.ssh/your-key.pem",
   "site": "http://203.0.113.10",
   "debug": false,
-  "game": { "MIN_PLAYERS": 3, "BOT_DIFFICULTY": "medium", "ROUND_SECONDS": 180 }
+  "game": { "MIN_PLAYERS": 8, "BOT_DIFFICULTY": "medium", "ROUND_SECONDS": 180 }
 }

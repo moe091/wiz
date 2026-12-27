@@ -1,20 +1,20 @@
 # Where we are and what is next
 
-Last updated 2026-12-27, at the commit that added this file.
+Last updated 2026-12-27, at the commit that added the level Sanctum.
 
 ## Works today
 - Movement: run, jump, levitate (shares mana with spells), dash with a cooldown.
 - Two spells: fireball (left click) and ice spikes (hold right click, draw a line, let go).
 - Free-for-all rounds with scoreboard, end screen and intermission. Live rounds are 3 minutes.
-- One level, `level1`. It is really the movement test course: long, mostly flat.
-- Bots (easy, medium, hard) that fill the lobby up to 3 players and leave as people join.
+- Two levels. `sanctum` is the one played: 5600 × 2600 px, rooms, an open hall, a vertical shaft, tunnels below and islands above. A first version for testing combat, not final. `level1` is the old movement test course (`MAP=level1`).
+- Bots (easy, medium, hard) that fill the lobby up to 8 players and leave as people join. They find their way around any level.
 - Menu with a controls list; clock with place and kills; ping; damage numbers for your own hits; red edge pulse when hurt; "You killed" and "Killed by" messages.
 - Deployed with `npm run deploy`. The user plays there, soon with friends.
 
 ## Next, in order
 The goal is a first session with friends that makes them want to play again.
 
-1. **A new level** (the user's stated next step). Bigger, more vertical, with open areas and tight ones. Plain shapes first, played and adjusted, then decorated. See "Levels" in `DESIGN.md`.
+1. **Adjust Sanctum** from the user's playtests.
 2. **The rest of game feel** (agreed):
    - Sound: there is none at all. Casts, explosions, hits dealt and taken, dash, kills, plus a volume setting. Play it from de-duplicated `SimEvent`s, like the effects.
    - A small kill feed.
@@ -29,7 +29,6 @@ The goal is a first session with friends that makes them want to play again.
 - Before real players: the **[launch]** items in `ARCHITECTURE.md` section 7.
 
 ## Open questions for the user
-- How many players should the new level suit? Suggested: 4 to 8.
 - Is there a game whose maps it should feel like?
 - Should everyone see the same height of the world? Now a larger window shows more. Suggested: yes, together with the level, since it decides how big rooms should be.
 

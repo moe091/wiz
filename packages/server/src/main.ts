@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { TICK_RATE } from '@wiz/sim';
 import { GAME_SERVER_PORT, MAIN_SERVER_PORT, MAX_MESSAGE_BYTES, TEST_LOBBY_ID } from '@wiz/protocol';
-import { MAPS, getMap } from '@wiz/maps';
+import { DEFAULT_MAP_ID, MAPS, getMap } from '@wiz/maps';
 import { DEFAULT_BOT_DIFFICULTY, fighterBot, isBotDifficulty } from './bots.js';
 import { freeForAll } from './GameMode.js';
 import { GameServer } from './GameServer.js';
@@ -15,8 +15,8 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   MAIN_URL           main server to report to (http://localhost:8786); "off" to run alone
  *   PUBLIC_URL         ws(s):// address players reach us at; unset: the main server's own host
  *   SERVER_KEY         shared with the main server
- *   MAP                play only this level; unset: every level in turn
- *   MIN_PLAYERS        bots fill the test lobby up to this many while anybody plays (3); 0: never
+ *   MAP                level to play, or all: every level in turn (sanctum)
+ *   MIN_PLAYERS        bots fill the test lobby up to this many while anybody plays (8); 0: never
  *   BOTS               bots that are always in the test lobby (0)
  *   BOT_DIFFICULTY     easy, medium or hard (medium)
  *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15
@@ -26,8 +26,8 @@ const env = (key: string, fallback: string): string => process.env[key] ?? fallb
 const port = Number(env('PORT', String(GAME_SERVER_PORT)));
 const mainUrl = env('MAIN_URL', `http://localhost:${MAIN_SERVER_PORT}`);
 const publicUrl = process.env.PUBLIC_URL ?? null;
-const levels = process.env.MAP ? [getMap(process.env.MAP)] : MAPS;
-const bots = Number(env('BOTS', '0')), minPlayers = Number(env('MIN_PLAYERS', '3'));
+const mapId = env('MAP', DEFAULT_MAP_ID), levels = mapId === 'all' ? MAPS : [getMap(mapId)];
+const bots = Number(env('BOTS', '0')), minPlayers = Number(env('MIN_PLAYERS', '8'));
 const difficulty = env('BOT_DIFFICULTY', DEFAULT_BOT_DIFFICULTY);
 if (!isBotDifficulty(difficulty)) throw new Error(`BOT_DIFFICULTY can't be "${difficulty}": use easy, medium or hard`);
 let botSeed = 0;

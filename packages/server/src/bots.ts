@@ -1,5 +1,6 @@
-import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, type InputFrame, type PlayerConfig, type PlayerState } from '@wiz/sim';
+import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState } from '@wiz/sim';
 import type { Bot } from './Lobby.js';
+import { Navigator, navGrid, type Heading } from './navigation.js';
 
 /** What a bot knows, in px and px/tick. */
 export interface BotSense {
@@ -12,25 +13,40 @@ export interface BotSense {
     readonly canDash: boolean;
     /** Ice spikes are equipped, ready and affordable. */
     readonly canSpike: boolean;
+    /** What it stands on, if anything. Drop through a ledge with Down and Jump. */
+    readonly ground?: 'solid' | 'ledge' | null;
+    /** There is a drop to its left or right. */
+    readonly drop?: { readonly left: boolean; readonly right: boolean };
   };
   /** The centre of the nearest opponent that can be hurt, or null. */
   readonly target: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number } | null;
+  /** Something solid is between it and the target. */
+  readonly hidden?: boolean;
+  /** The way to the target. Without one it goes straight for it. */
+  readonly route?: Heading | null;
 }
 
-/** Player `id`'s view of the others; null while it is dead or gone. */
-export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, cfg: PlayerConfig): BotSense | null {
+/** Player `id`'s view of the others; null while it is dead or gone. With a navigator it also knows the way to them. */
+export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, cfg: PlayerConfig, nav?: Navigator): BotSense | null {
   const all = [...players], me = all.find((p) => p.id === id);
   if (!me || me.respawnTicks > 0) return null;
   const x = (me.x + cfg.width / 2) / SUBPX, y = (me.y + cfg.height / 3) / SUBPX;
+  const seen = (p: Readonly<PlayerState>): NonNullable<BotSense['target']> =>
+    ({ x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX, vx: p.vx / SUBPX, vy: p.vy / SUBPX });
+  const canSpike = me.spell1 === SpellId.IceSpikes && me.cooldown1 === 0 && me.mana >= ICE_SPIKES.manaCost;
+  const ground = me.grounded ? (nav?.map.solids[me.groundId]?.oneWay ? 'ledge' : 'solid') : null;
+  const my = (me.y + cfg.height / 2) / SUBPX;
+  const drop = nav && ground ? { left: nav.grid.dropAhead(x, my, -1), right: nav.grid.dropAhead(x, my, 1) } : { left: false, right: false };
+  const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, canSpike, ground, drop } as const;
+  const others = all.filter((p) => p.id !== id && p.respawnTicks === 0 && p.spawnProtect === 0);
+  const plan = nav?.plan(me, others, cfg);
+  if (plan) return { self, target: seen(plan.target), hidden: !plan.visible, route: plan.heading };
   let target: BotSense['target'] = null, nearest = Infinity;
-  for (const p of all) {
-    if (p.id === id || p.respawnTicks > 0 || p.spawnProtect > 0) continue;
-    const t = { x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX, vx: p.vx / SUBPX, vy: p.vy / SUBPX };
-    const d = Math.hypot(t.x - x, t.y - y);
+  for (const p of others) {
+    const t = seen(p), d = Math.hypot(t.x - x, t.y - y);
     if (d < nearest) [nearest, target] = [d, t];
   }
-  const canSpike = me.spell1 === SpellId.IceSpikes && me.cooldown1 === 0 && me.mana >= ICE_SPIKES.manaCost;
-  return { self: { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, canSpike }, target };
+  return { self, target };
 }
 
 export const BOT_DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
@@ -79,6 +95,10 @@ export interface BotOptions {
 const NEAR = 140, FAR = 380;
 /** Doesn't shoot further than this (px). */
 const RANGE = 700;
+/** Follows its route until it is this close to a target it can see (px). */
+const ENGAGE = 600;
+/** Gives a route this long (ticks) without getting anywhere. */
+const PATIENCE = 100;
 /** Ice spikes are drawn this far above the target (px). */
 const SPIKE_HEIGHT = 85;
 /** Ticks a spike takes to fall that far. */
@@ -89,9 +109,10 @@ const CLIMB = 110;
 /**
  * Plays a simple opponent: keeps its distance, hops, dashes, flies up to
  * targets above it, climbs out of pits, leads its shots, and draws ice spikes
- * along the way it expects its target to go. Knows nothing
- * about the level; it notices walls by not getting anywhere. The same inputs
- * always give the same outputs for a given seed.
+ * along the way it expects its target to go. While its target is out of sight
+ * or far off it follows the route it is given; in a fight it only notices
+ * walls by not getting anywhere. The same inputs always give the same outputs
+ * for a given seed.
  */
 export class BotBrain {
   private dir = 1;
@@ -103,6 +124,11 @@ export class BotBrain {
   private climbX = 0;
   private blocked = 0;
   private lastX = NaN;
+  private jumpHeld = false;
+  /** Doesn't mind walking off an edge in a fight, for now. */
+  private dives = false;
+  /** Following a route: where it last got somewhere, for how long it hasn't since, and ticks left trying something else. */
+  private stuck = { x: 0, y: 0, ticks: 0, wander: 0 };
   private castIn = 60;
   private dashIn = 90;
   /** The line it is drawing: for how long so far and in all (ticks), and how wrong it is about the target. */
@@ -111,10 +137,12 @@ export class BotBrain {
   private readonly seen: NonNullable<BotSense['target']>[] = [];
   private readonly skill: BotSkill;
   private readonly shoot: boolean;
+  private readonly rand: (n: number) => number;
 
-  constructor(private seed: number, { difficulty = DEFAULT_BOT_DIFFICULTY, shoot = true }: BotOptions = {}) {
+  constructor(seed: number, { difficulty = DEFAULT_BOT_DIFFICULTY, shoot = true }: BotOptions = {}) {
     this.skill = SKILLS[difficulty];
     this.shoot = shoot;
+    this.rand = randomInts(seed);
   }
 
   decide(sense: BotSense | null): InputFrame {
@@ -124,7 +152,11 @@ export class BotBrain {
       return NEUTRAL_INPUT;
     }
     const { self } = sense, { skill } = this, target = this.notice(sense.target);
-    const buttons = this.move(self, target) | (this.dir > 0 ? Button.Right : Button.Left);
+    const far = target !== null && Math.hypot(target.x - self.x, target.y - self.y) > ENGAGE;
+    const buttons = sense.route && (sense.hidden || far) && this.stuck.wander-- <= 0
+      ? this.follow(self, sense.route)
+      : this.move(self, target) | (this.dir > 0 ? Button.Right : Button.Left);
+    this.jumpHeld = (buttons & Button.Jump) !== 0;
     this.lastX = self.x;
 
     if (!target) this.drawing = null; // lets go of the button
@@ -137,7 +169,7 @@ export class BotBrain {
       this.drawing = null; // let go: that casts it
       return { ...NEUTRAL_INPUT, buttons, aim };
     }
-    if (--this.castIn > 0 || !near || !this.shoot) return { ...NEUTRAL_INPUT, buttons, aim };
+    if (--this.castIn > 0 || !near || sense.hidden || !this.shoot) return { ...NEUTRAL_INPUT, buttons, aim };
     this.castIn = this.wait(skill.attack);
     if (self.canSpike && this.rand(100) < skill.spikes) {
       this.drawing = {
@@ -200,15 +232,39 @@ export class BotBrain {
     const dx = target ? target.x - self.x : 0, above = target !== null && target.y < self.y - 80;
     if (--this.thinkIn <= 0) {
       this.thinkIn = 20 + this.rand(60);
+      this.dives = this.rand(5) === 0;
       if (Math.abs(dx) > FAR) this.dir = Math.sign(dx);
       else if (target && Math.abs(dx) < NEAR && !above) this.dir = -Math.sign(dx) || 1;
       else if (this.rand(3) === 0) this.dir = -this.dir;
     }
+    if (!this.dives && (this.dir > 0 ? self.drop?.right : self.drop?.left)) this.dir = -this.dir;
     if (--this.hop < -10 && this.rand(above ? 12 : 35) === 0) this.hop = above && self.mana > 0.4 ? 50 + this.rand(40) : 4 + this.rand(20);
     let buttons = this.hop > 0 ? Button.Jump : 0;
     if (--this.dashIn <= 0 && self.canDash) {
       this.dashIn = this.wait(this.skill.dash);
       buttons |= Button.Dash | (above || this.rand(3) === 0 ? Button.Up : 0);
+    }
+    return buttons;
+  }
+
+  /** Along a route: walks, jumps and levitates up, drops through ledges, and rests before a climb it hasn't the mana for. */
+  private follow(self: BotSense['self'], { dx, dy, climb }: Heading): number {
+    const { stuck } = this;
+    if (Math.hypot(self.x - stuck.x, self.y - stuck.y) > 40) Object.assign(stuck, { x: self.x, y: self.y, ticks: 0 });
+    if (++stuck.ticks > PATIENCE) {
+      stuck.ticks = 0;
+      stuck.wander = 40 + this.rand(40);
+    }
+    if (Math.abs(dx) > 12) this.dir = Math.sign(dx);
+    let buttons = Math.abs(dx) > 12 ? (dx > 0 ? Button.Right : Button.Left) : 0;
+    if (dy < -16) {
+      if (self.ground && climb > 90 && self.mana < Math.min(0.95, climb / 600 + 0.1)) return 0;
+      if (!self.ground || !this.jumpHeld) buttons |= Button.Jump; // a new jump needs a new press
+      if (dy < -120 && self.canDash && !self.ground && this.rand(30) === 0) buttons |= Button.Dash | Button.Up;
+    } else if (dy > 20 && self.ground === 'ledge') {
+      buttons |= Button.Down | (this.jumpHeld ? 0 : Button.Jump);
+    } else if (Math.abs(dx) > 250 && self.canDash && this.rand(60) === 0) {
+      buttons |= Button.Dash;
     }
     return buttons;
   }
@@ -221,14 +277,16 @@ export class BotBrain {
   private either(n: number): number {
     return this.rand(2 * n + 1) - n;
   }
+}
 
-  /** Integer in [0, n). mulberry32. */
-  private rand(n: number): number {
-    this.seed = (this.seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(this.seed ^ (this.seed >>> 15), this.seed | 1);
+/** Integers in [0, n), always the same ones for a seed. mulberry32. */
+function randomInts(seed: number): (n: number) => number {
+  return (n) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) % n;
-  }
+  };
 }
 
 /** The angle for a fireball at something (dx, dy) px away moving at (vx, vy), allowing for its flight time and drop. */
@@ -240,6 +298,13 @@ function aimAt(dx: number, dy: number, vx: number, vy: number): number {
 
 /** A server-side opponent. */
 export function fighterBot(seed: number, difficulty?: BotDifficulty): Bot {
-  const brain = new BotBrain(seed, { ...(difficulty ? { difficulty } : {}) });
-  return (sim, id) => brain.decide(senseFor(sim.state.players, id, sim.config.player));
+  const brain = new BotBrain(seed, { ...(difficulty ? { difficulty } : {}) }), finds = pathfinder(seed);
+  return (sim, id) => brain.decide(senseFor(sim.state.players, id, sim.config.player, finds(sim.map, sim.config.player)));
+}
+
+/** Gives one bot its navigator for the level being played. */
+export function pathfinder(seed: number): (map: CompiledMap, cfg: PlayerConfig) => Navigator {
+  let nav: Navigator | null = null;
+  const random = randomInts(seed ^ 0x5bd1e995);
+  return (map, cfg) => (nav?.map === map ? nav : (nav = new Navigator(map, navGrid(map, cfg), random)));
 }

@@ -35,8 +35,8 @@ Principles are in `docs/IDEAS.md` under "Level design". Sizes to build with, fro
 | Furthest an ice spike can be drawn | 1000 |
 
 Practical notes:
-- A level is one file in `packages/maps/src` plus an entry in `MAPS`. Solids are convex polygons and can be one-way or follow a path. Coordinates in px through helpers, as in `level1.ts`.
-- The server plays all of `MAPS` in turn unless `MAP` is set, so adding a level puts it in rotation.
+- A level is one file in `packages/maps/src` plus an entry in `MAPS`. Solids are convex polygons and can be one-way or follow a path. Coordinates in px through the helpers in `authoring.ts`, as in `sanctum.ts`.
+- The server plays `DEFAULT_MAP_ID` unless `MAP` names another level or is `all`.
 - Spawns: at least 400 px apart and safe to stand on for good (tested). Rounds fill them in order, so put neighbours far apart in the list. Have at least as many as expected players.
 - `Hall` lines its backdrop up with the first spawn, so make that one stand on the main floor.
-- **Bots know nothing about the level:** no path finding. Expect them to get stuck in corridors and tall areas, and plan for that along with the level.
+- **Bots find their way in any level** (`packages/server/src/navigation.ts`), on a 40 px grid and without using moving platforms. So make openings at least 100 px, climbs at most 540 px, and never let a mover be the only way. A test checks that every spawn can reach every other.

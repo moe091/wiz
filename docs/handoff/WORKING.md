@@ -26,4 +26,4 @@
 - Local Node 22.11 is why Vite is pinned to 6.
 - PowerShell drops a bare `--`, so `npm run dev -- --host` fails: use `npm run dev:lan`.
 - A deployed page has no debug UI unless `"debug": true` is in the deploy config. `npm run dev` always has it.
-- `npm run dev` fills the lobby with bots up to 3. `$env:MIN_PLAYERS=0` turns that off.
+- `npm run dev` fills the lobby with bots up to 8. `$env:MIN_PLAYERS=0` turns that off.
