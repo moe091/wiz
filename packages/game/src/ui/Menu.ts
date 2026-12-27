@@ -12,6 +12,25 @@ export interface MenuOptions {
 /** Planned, but nothing behind them yet. */
 const COMING_LATER = ['Create Custom Lobby', 'Character Customization', 'Queue 1v1', 'Queue 2v2', 'Queue 3v3', 'Queue FFA'];
 
+/** What a new player needs to know: keys (one box each), then what they do. Matches KEYS_SOLO and MOUSE_SOLO. */
+const CONTROLS: readonly (readonly [keys: readonly string[], action: string, hint?: string])[] = [
+  [['A', 'D'], 'Move'],
+  [['Space'], 'Jump', 'Hold to go higher, then levitate'],
+  [['E'], 'Levitate', 'Uses mana'],
+  [['Shift'], 'Dash', 'Steer with W A S D'],
+  [['Left click'], 'Fireball', 'Aim at your feet to blast yourself up'],
+  [['Right click'], 'Ice spikes', 'Hold, draw a line above someone, let go'],
+  [['Tab'], 'Scores'],
+  [['Esc'], 'Leave the match'],
+];
+
+function controls(): HTMLElement {
+  return el('section', 'menu-controls', el('h2', '', 'Controls'), el('dl', '', ...CONTROLS.flatMap(([keys, action, hint]) => [
+    el('dt', '', ...keys.map((k) => el('kbd', '', k))),
+    el('dd', '', action, ...(hint ? [el('small', '', hint)] : [])),
+  ])));
+}
+
 /** The main menu. Returns a function that removes it. */
 export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
   const name = el('input', 'menu-name');
@@ -55,7 +74,7 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
     });
   });
 
-  const menu = el('div', 'menu', form);
+  const menu = el('div', 'menu', el('div', 'menu-columns', form, controls()));
   root.append(menu);
   name.focus();
   return () => menu.remove();

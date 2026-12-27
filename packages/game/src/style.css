@@ -110,6 +110,19 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .menu :is(input, button):focus-visible { outline: 2px solid var(--gold-light); outline-offset: 2px; }
 .menu-message { min-height: 1.4em; margin: 6px 0 0; text-align: center; color: var(--gold-light); }
 
+/* Side by side, or below each other where it is narrow. */
+.menu-columns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 56px; }
+.menu-controls { width: min(320px, calc(100vw - 48px)); padding: 24px 0; }
+#ui .menu-controls h2 { font-size: 22px; margin-bottom: 12px; }
+.menu-controls dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; margin: 0; align-items: baseline; }
+.menu-controls dt { display: flex; gap: 4px; justify-content: flex-end; }
+.menu-controls dd { margin: 0; }
+.menu-controls small { display: block; color: var(--dim); font-size: 13px; }
+.menu-controls kbd {
+  font: inherit; font-size: 13px; padding: 1px 8px; border-radius: 3px; white-space: nowrap;
+  color: var(--gold-light); background: var(--green-void); border: 1px solid var(--green-bright);
+}
+
 .match-clock {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 2px 16px;
   font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums;
