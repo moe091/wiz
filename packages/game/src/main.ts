@@ -6,7 +6,8 @@ import { showMenu } from './ui/index.js';
 
 /** Entry point: the menu, and going between it and a game. */
 const ui = document.getElementById('ui')!;
-const { settings, mode, link, playerName } = optionsFromUrl(new URLSearchParams(location.search));
+// Players get a built page, without debug UI; `npm run dev` shows it.
+const { settings, mode, link, playerName } = optionsFromUrl(new URLSearchParams(location.search), import.meta.env.PROD);
 const mainServer = new MainServerClient(mainServerUrl());
 
 const NAME_KEY = 'wiz.name';

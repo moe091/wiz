@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAP_ID } from '@wiz/maps';
 import { optionsFromUrl } from '../src/launch.js';
 
-const from = (query: string) => optionsFromUrl(new URLSearchParams(query));
+const from = (query: string) => optionsFromUrl(new URLSearchParams(query), false);
 
 describe('options from the URL', () => {
   it('shows the menu when the URL asks for no game', () => {
@@ -35,6 +35,7 @@ describe('options from the URL', () => {
   it('reads the testing switches', () => {
     expect(['auto=1', 'auto=move', 'auto=0'].map((q) => from(q).settings.autopilot)).toEqual(['full', 'move', 'off']);
     expect(['clean=1', 'clean=0'].map((q) => from(q).settings.cleanView)).toEqual([true, false]);
+    expect(['', 'clean=1', 'clean=0'].map((q) => optionsFromUrl(new URLSearchParams(q), true).settings.cleanView)).toEqual([true, true, false]);
     expect(['difficulty=easy', 'difficulty=hard', 'difficulty=silly'].map((q) => from(q).settings.botDifficulty)).toEqual(['easy', 'hard', 'medium']);
     expect(from('gfx=debug').settings.graphics).toBe('debug');
   });

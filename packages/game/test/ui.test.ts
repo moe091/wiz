@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { coolingPct, fadeHurt, formatClock, hurtBy, winnerText } from '../src/ui/format.js';
+import { coolingPct, fadeHurt, formatClock, hurtBy, pingQuality, winnerText } from '../src/ui/format.js';
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {
     expect([300_000, 299_001, 61_000, 9_500, 1, 0, -5].map(formatClock)).toEqual(['5:00', '5:00', '1:01', '0:10', '0:01', '0:00', '0:00']);
+  });
+
+  it('rates the ping', () => {
+    expect([34, 80, 149, 150].map(pingQuality)).toEqual(['good', 'fair', 'fair', 'poor']);
   });
 
   it('announces the winner or a draw', () => {

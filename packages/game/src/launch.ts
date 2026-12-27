@@ -25,7 +25,7 @@ export interface GameSettings {
   readonly autopilot: 'off' | 'move' | 'full';
   /** Of the bots this page runs: the simulated server's and the autopilot. A real server has its own setting. */
   readonly botDifficulty: BotDifficulty;
-  /** Start without any debug UI, for recording. */
+  /** Start without any debug UI. */
   readonly cleanView: boolean;
 }
 
@@ -55,17 +55,19 @@ export interface UrlOptions {
  *   &name=...                       player name
  *   &auto=1                         autopilot plays for you (runs, jumps, shoots); auto=move never shoots
  *   &difficulty=easy                bots of net=sim and the autopilot: easy, medium (default) or hard
- *   &clean=1                        no debug UI, for recording (U switches it back on); also works with the menu
+ *   &clean=1, &clean=0              without or with debug UI (U switches it); also works with the menu
  *   &gfx=debug                      draw exact hitboxes instead of character art
+ *
+ * @param cleanByDefault whether to hide the debug UI when the URL doesn't say
  */
-export function optionsFromUrl(params: URLSearchParams): UrlOptions {
+export function optionsFromUrl(params: URLSearchParams, cleanByDefault: boolean): UrlOptions {
   const auto = params.get('auto'), clean = params.get('clean'), difficulty = params.get('difficulty');
   return {
     settings: {
       graphics: params.get('gfx') === 'debug' ? 'debug' : 'sprites',
       autopilot: auto === null || auto === '0' || auto === 'false' ? 'off' : auto === 'move' ? 'move' : 'full',
       botDifficulty: isBotDifficulty(difficulty) ? difficulty : DEFAULT_BOT_DIFFICULTY,
-      cleanView: clean !== null && clean !== '0' && clean !== 'false',
+      cleanView: clean === null ? cleanByDefault : clean !== '0' && clean !== 'false',
     },
     playerName: params.get('name'),
     mode: modeFromUrl(params),

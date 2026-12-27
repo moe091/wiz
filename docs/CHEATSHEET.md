@@ -27,7 +27,7 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 |---|---|---|
 | `BOTS` | 0 | Bots in the test lobby (they fight you and each other) |
 | `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
-| `ROUND_SECONDS` | 300 | Match length |
+| `ROUND_SECONDS` | 300 | Match length in seconds |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
 | `MAP` | every level in turn | Play only this level, e.g. `level1` |
 | `SNAPSHOT_INTERVAL` | 1 | Server updates every N ticks (1 = 60 per second, 2 = 30) |
@@ -63,7 +63,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | `map=level1` | Which level (offline and `net=sim`; alone it opens the sandbox) |
 | `name=moe` | Player name |
 | `auto=1` | Plays for you; `auto=move` never shoots |
-| `clean=1` | No debug UI, for recording. Works with every URL here |
+| `clean=1`, `clean=0` | Without or with debug UI. Local default: with. Deployed default: without, so add `?clean=0` there to see it. Works with every URL here |
 | `gfx=debug` | Hitboxes instead of art |
 
 A second browser window with `?server=ws://localhost:8787&name=dummy&auto=1` gives you an opponent that shoots back.

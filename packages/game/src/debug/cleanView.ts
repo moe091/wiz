@@ -1,6 +1,6 @@
 /*
  * Clean view: the game as players will see it, without any debug panels or
- * overlays, for recording. A class on <body>, so the stylesheet hides the
+ * overlays. The default in a built page. A class on <body>, so the stylesheet hides the
  * panels and the choice outlives levels and rounds.
  */
 const CLASS = 'clean-view';

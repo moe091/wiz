@@ -1,19 +1,20 @@
 import type { LobbyClient } from '../core/LobbyClient.js';
 import { el } from './dom.js';
-import { formatClock, winnerText } from './format.js';
+import { formatClock, pingQuality, winnerText } from './format.js';
 
 /** What the match UI shows. LobbyClient is one. */
-export type MatchInfo = Pick<LobbyClient, 'playerId' | 'result' | 'standings' | 'timeLeft'>;
+export type MatchInfo = Pick<LobbyClient, 'playerId' | 'result' | 'rttMs' | 'standings' | 'timeLeft'>;
 
 const COLUMNS = ['Player', 'Kills', 'Deaths', 'Assists', 'Damage'];
 
 /**
- * The round clock, the scoreboard (hold Tab) and the end screen, as DOM over
+ * The round clock, the ping (when the debug HUD isn't there to show it), the scoreboard (hold Tab) and the end screen, as DOM over
  * the game. Reads the lobby each frame and touches the page only when
  * something changed.
  */
 export class MatchUi {
   private readonly clock = el('div', 'match-clock');
+  private readonly ping = el('div', 'match-ping');
   private readonly title = el('h2');
   private readonly body = el('tbody');
   private readonly footer = el('p', 'score-footer');
@@ -25,7 +26,7 @@ export class MatchUi {
     const head = el('tr', '', ...COLUMNS.map((c) => el('th', '', c)));
     this.board = el('div', 'score-screen', el('div', 'score-card', this.title, el('table', '', el('thead', '', head), this.body), this.footer));
     this.board.hidden = true;
-    root.append(this.clock, this.board);
+    root.append(this.clock, this.ping, this.board);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -37,6 +38,10 @@ export class MatchUi {
     this.clock.hidden = result !== null;
     setText(this.clock, formatClock(left));
     this.clock.classList.toggle('ending', left <= 10_000);
+
+    const ms = Math.round(this.info.rttMs);
+    setText(this.ping, `${ms} ms`);
+    this.ping.dataset.quality = pingQuality(ms);
 
     this.board.hidden = !result && !this.tabHeld;
     if (this.board.hidden) return;
@@ -51,6 +56,7 @@ export class MatchUi {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     this.clock.remove();
+    this.ping.remove();
     this.board.remove();
   }
 

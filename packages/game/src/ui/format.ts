@@ -6,6 +6,9 @@ export function formatClock(ms: number): string {
 
 export const winnerText = (winner: string | null): string => (winner === null ? 'Draw!' : `${winner} wins!`);
 
+/** How good a round trip time is to play with. */
+export const pingQuality = (ms: number): 'good' | 'fair' | 'poor' => (ms < 80 ? 'good' : ms < 150 ? 'fair' : 'poor');
+
 /** How much of a cooldown is left, 0 (ready) to 100. Never 0 before it is really over. */
 export function coolingPct(left: number, total: number): number {
   if (left <= 0) return 0;
