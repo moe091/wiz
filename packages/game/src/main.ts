@@ -36,4 +36,10 @@ async function play(wanted: GameMode): Promise<void> {
 if (mode) play(mode).catch((e: unknown) => menu(e instanceof Error ? e.message : String(e)));
 else menu();
 
+// The browser may keep a page we navigate away from alive, connection and all: leave the game now, start over if we return.
+addEventListener('pagehide', () => leave());
+addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload();
+});
+
 import.meta.hot?.dispose(() => leave());

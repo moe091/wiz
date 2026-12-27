@@ -15,6 +15,7 @@ export const HELP_HTML = `
 <b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
 <b>Jump</b> Space (hold for height; keep holding to flow into levitation) · <b>Dash</b> Shift / J (0.5 s, steer with the direction keys) · <b>Levitate</b> E / L<br>
 <b>Fireball</b> left click (aims at the mouse) or F (aims with the direction keys) · aim at your feet to fireball-jump<br>
+<b>Ice spikes</b> hold right click, draw a line, let go<br>
 <b>U</b> hide or show all debug UI (for recording)<br>
 <b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
 G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel zoom · 1–5 level look<br>
@@ -76,9 +77,9 @@ export class DebugTools implements SceneLayer {
     });
   }
 
-  update(frame: FrameResult): void {
+  update(frame: FrameResult, frameMs: number): void {
     if (isCleanView()) return this.overlay.hide(); // the stylesheet hides the panels
-    this.overlay.update(frame);
+    this.overlay.update(frame, frameMs);
     this.hud.update(frame);
   }
 

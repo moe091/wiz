@@ -39,12 +39,23 @@ export interface InputFrame {
    * plus interpolation delay; offline: 0). Drives lag compensation for hits.
    */
   readonly viewDelay: number;
+  /**
+   * World position the player is pointing at, in whole px: what drawn spells
+   * follow. 0, 0 without a pointer.
+   */
+  readonly pointX: number;
+  readonly pointY: number;
 }
 
-export const NEUTRAL_INPUT: InputFrame = Object.freeze({ buttons: 0, aim: 0, viewDelay: 0 });
+export const NEUTRAL_INPUT: InputFrame = Object.freeze({ buttons: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 });
 
-/** Wire size of one frame: u16 buttons, u16 aim, u8 viewDelay (little-endian). */
-export const INPUT_BYTES = 5;
+/** Points further out than this (px, either way) are off any map. Fits an i16. */
+export const MAX_POINT = 32767;
+
+/** Wire size of one frame: u16 buttons, u16 aim, u8 viewDelay, i16 pointX, i16 pointY (little-endian). */
+export const INPUT_BYTES = 9;
+
+const clampPoint = (v: number): number => Math.min(Math.max(v | 0, -MAX_POINT), MAX_POINT);
 
 /** Clamps a frame to valid values. Anything from outside (network, replays) goes through this. */
 export function sanitizeInput(f: InputFrame): InputFrame {
@@ -52,11 +63,14 @@ export function sanitizeInput(f: InputFrame): InputFrame {
     buttons: (f.buttons | 0) & BUTTON_MASK,
     aim: (f.aim | 0) & AIM_MASK,
     viewDelay: Math.min(Math.max(f.viewDelay | 0, 0), MAX_VIEW_DELAY),
+    pointX: clampPoint(f.pointX),
+    pointY: clampPoint(f.pointY),
   };
 }
 
 export function inputEquals(a: InputFrame, b: InputFrame): boolean {
-  return a.buttons === b.buttons && a.aim === b.aim && a.viewDelay === b.viewDelay;
+  return a.buttons === b.buttons && a.aim === b.aim && a.viewDelay === b.viewDelay
+    && a.pointX === b.pointX && a.pointY === b.pointY;
 }
 
 export function encodeInput(f: InputFrame, out: Uint8Array, offset = 0): void {
@@ -67,6 +81,11 @@ export function encodeInput(f: InputFrame, out: Uint8Array, offset = 0): void {
   out[offset + 2] = a & 0xff;
   out[offset + 3] = a >>> 8;
   out[offset + 4] = Math.min(Math.max(f.viewDelay | 0, 0), MAX_VIEW_DELAY);
+  const x = clampPoint(f.pointX), y = clampPoint(f.pointY);
+  out[offset + 5] = x & 0xff;
+  out[offset + 6] = (x >>> 8) & 0xff;
+  out[offset + 7] = y & 0xff;
+  out[offset + 8] = (y >>> 8) & 0xff;
 }
 
 /** Decodes and sanitizes, so a malformed packet can never produce an invalid frame. */
@@ -76,5 +95,7 @@ export function decodeInput(bytes: Uint8Array, offset = 0): InputFrame {
     buttons: bytes[offset]! | (bytes[offset + 1]! << 8),
     aim: bytes[offset + 2]! | (bytes[offset + 3]! << 8),
     viewDelay: bytes[offset + 4]!,
+    pointX: ((bytes[offset + 5]! | (bytes[offset + 6]! << 8)) << 16) >> 16, // sign-extends
+    pointY: ((bytes[offset + 7]! | (bytes[offset + 8]! << 8)) << 16) >> 16,
   });
 }

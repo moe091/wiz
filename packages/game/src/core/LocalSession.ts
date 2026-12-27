@@ -1,5 +1,5 @@
 import {
-  Simulation, compileMap, copyState,
+  Simulation, compileMap, copyState, emptyState,
   type CompiledMap, type ConfigOverrides, type InputFrame, type MapDef, type PlayerConfig, type SimEvent, type SimState,
 } from '@wiz/sim';
 import { EventQueue } from './EventQueue.js';
@@ -21,7 +21,7 @@ export class LocalSession implements Session {
   /** Compiled once and shared by every Simulation this session builds. */
   private readonly compiled: CompiledMap;
   private sim: Simulation;
-  private readonly prev: SimState = { tick: 0, rng: 0, players: [], projectiles: [] };
+  private readonly prev: SimState = emptyState();
   private readonly events = new EventQueue();
   private overrides: ConfigOverrides;
 

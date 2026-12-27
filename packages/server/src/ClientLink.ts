@@ -24,6 +24,8 @@ export class ClientLink {
   /** Token bucket. */
   private tokens: number;
   private errors = 0;
+  /** Ticks since anything arrived. A client pings every second, even in a hidden tab. */
+  silence = 0;
 
   constructor(
     private readonly conn: Connection,
@@ -39,6 +41,7 @@ export class ClientLink {
 
   /** Call 60 times a second. */
   tick(): void {
+    this.silence++;
     this.tokens = Math.min(this.rate, this.tokens + this.rate / 60);
   }
 
@@ -60,6 +63,7 @@ export class ClientLink {
 
   private receive(data: Uint8Array): void {
     this.stats.bytesIn += data.length;
+    this.silence = 0;
     if (this.tokens < 1) {
       this.stats.droppedMessages++;
       return;

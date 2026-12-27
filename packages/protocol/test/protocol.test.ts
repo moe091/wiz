@@ -17,7 +17,7 @@ describe('codec', () => {
   it('round-trips every client message', () => {
     const msgs: ClientMessage[] = [
       { type: 'hello', protocol: PROTOCOL_VERSION, ticket: 'test', name: 'moe' },
-      { type: 'input', round: 3, firstTick: 123456, frames: [{ buttons: 1, aim: 0, viewDelay: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1, viewDelay: 0 }] },
+      { type: 'input', round: 3, firstTick: 123456, frames: [{ buttons: 1, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1, viewDelay: 0, pointX: 0, pointY: 0 }] },
       { type: 'ping', id: 9, time: 12345.678 },
     ];
     for (const m of msgs) expect(decodeClient(encodeClient(m))).toEqual(m);
@@ -48,7 +48,7 @@ describe('codec', () => {
   });
 
   it('rejects malformed messages with ProtocolError, never anything else', () => {
-    const good = encodeClient({ type: 'input', round: 3, firstTick: 5, frames: [{ buttons: 3, aim: 1, viewDelay: 0 }] });
+    const good = encodeClient({ type: 'input', round: 3, firstTick: 5, frames: [{ buttons: 3, aim: 1, viewDelay: 0, pointX: 0, pointY: 0 }] });
     const cases: Uint8Array[] = [
       new Uint8Array(0),
       new Uint8Array([250]),

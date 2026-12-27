@@ -78,10 +78,13 @@ class Stage {
       ? [new KeyboardSource(keyboard, KEYS_SHARED_LEFT), new KeyboardSource(keyboard, KEYS_SHARED_RIGHT)]
       : autopilot !== 'off'
         ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => this.sense() })]
-        : [new KeyboardSource(keyboard, KEYS_SOLO, { device: pointer, bindings: MOUSE_SOLO, origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null })];
+        : [new KeyboardSource(keyboard, KEYS_SOLO, {
+          device: pointer, bindings: MOUSE_SOLO,
+          origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null, toWorld: (x, y) => this.scene?.toWorld(x, y) ?? null,
+        })];
     this.inputs = new LocalInputs(sources, [keyboard, pointer]);
     const abilities = new AbilityBar($('ui'));
-    cleanup.push(everyFrame(() => abilities.update(this.scene?.dashCooldowns() ?? [])), () => abilities.dispose());
+    cleanup.push(everyFrame(() => abilities.update(this.scene?.abilities() ?? [])), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
       this.game?.destroy(true);

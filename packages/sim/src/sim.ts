@@ -8,7 +8,8 @@ import { sanitizeInput, type InputFrame } from './input.js';
 import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js';
 import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
-import { createPlayer, readState, writeState, type PlayerState, type SimState } from './state.js';
+import { updateStrokes } from './strokes.js';
+import { createPlayer, emptyState, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
 export interface SimulationOptions {
@@ -40,7 +41,7 @@ export class Simulation {
     this.collider = new Collider(this.map);
     const seed = options.seed ?? 1;
     assertInt('seed', seed);
-    this.st = { tick: 0, rng: seed | 0, players: [], projectiles: [] };
+    this.st = emptyState(seed | 0);
     this.collider.setTick(0);
     this.ctx = {
       map: this.map, collider: this.collider, cfg: this.config.player, spells: this.config.spells,
@@ -86,6 +87,8 @@ export class Simulation {
     p.buttons = f.buttons;
     p.aim = f.aim;
     p.viewDelay = f.viewDelay;
+    p.pointX = f.pointX;
+    p.pointY = f.pointY;
   }
 
   /** Advances one tick. The returned array is reused by the next step. */
@@ -101,6 +104,7 @@ export class Simulation {
       else p.prevButtons = p.buttons;
     }
     for (const p of this.st.players) updateCasting(ctx, p);
+    updateStrokes(ctx);
     updateProjectiles(ctx);
     recordHistory(ctx);
     this.st.tick++;

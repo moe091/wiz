@@ -61,8 +61,8 @@ describe('LocalSession', () => {
   it('maps local slots to player ids and keeps the previous tick', () => {
     const s = new LocalSession({ map: level1.def, localPlayers: 2 });
     expect(s.localPlayerIds).toEqual([0, 1]);
-    s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }, NEUTRAL_INPUT]);
-    for (let i = 0; i < 30; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }, NEUTRAL_INPUT]);
+    s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }, NEUTRAL_INPUT]);
+    for (let i = 0; i < 30; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }, NEUTRAL_INPUT]);
     const [p0, p1] = s.current.players;
     expect(p0!.vx).toBeGreaterThan(0);
     expect(p1!.vx).toBe(0);
@@ -74,7 +74,7 @@ describe('LocalSession', () => {
       const s = new LocalSession({ map: level1.def, localPlayers: 2, seed: 7 });
       for (let t = 0; t < 600; t++) {
         const b = (t >> 4) & 0x7f;
-        s.tick([{ buttons: b, aim: t & 4095, viewDelay: 0 }, { buttons: b ^ 0x3, aim: 0, viewDelay: 0 }]);
+        s.tick([{ buttons: b, aim: t & 4095, viewDelay: 0, pointX: 0, pointY: 0 }, { buttons: b ^ 0x3, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }]);
       }
       return s.hash();
     };
@@ -83,7 +83,7 @@ describe('LocalSession', () => {
 
   it('reconfigures without losing state, and rejects bad config untouched', () => {
     const s = new LocalSession({ map: level1.def, localPlayers: 1 });
-    for (let i = 0; i < 20; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0 }]);
+    for (let i = 0; i < 20; i++) s.tick([{ buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }]);
     const before = s.hash();
     s.reconfigure({ player: { maxRunSpeed: px(1) } });
     expect(s.hash()).toBe(before);
@@ -98,7 +98,7 @@ describe('GameLoop', () => {
   it('samples input once per tick and interpolates positions', () => {
     let samples = 0;
     const session = new LocalSession({ map: level1.def, localPlayers: 1 });
-    const loop = new GameLoop(session, { sample: () => (samples++, [{ buttons: Button.Right, aim: 0, viewDelay: 0 }]) });
+    const loop = new GameLoop(session, { sample: () => (samples++, [{ buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }]) });
     for (let i = 0; i < 20; i++) loop.frame(TICK);
     expect(samples).toBe(session.current.tick);
     const { view } = loop.frame(TICK * 0.5);

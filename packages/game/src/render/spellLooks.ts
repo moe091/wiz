@@ -2,10 +2,13 @@ import { SpellId } from '@wiz/sim';
 
 /** How a spell is drawn. Pure data: the renderers never ask which spell it is. */
 export interface SpellLook {
+  readonly shape: 'ball' | 'spike';
+  /** Its icon in the ability bar. Spells you can cast all the time have none. */
+  readonly icon?: 'spikes';
   /** Hot centre and surrounding colour, of the projectile and its explosion. */
   readonly core: number;
   readonly glow: number;
-  /** Radius of the ball in world px. A little smaller than its hitbox (SpellDef.size), so that near misses hit. */
+  /** Radius of a ball, half the width of a spike, in world px. A little smaller than its hitbox (SpellDef.size), so that near misses hit. */
   readonly radius: number;
   /** What its embers and flames go through as they burn out, hottest first. */
   readonly fire: readonly number[];
@@ -15,9 +18,16 @@ export interface SpellLook {
 
 const LOOKS: Readonly<Record<SpellId, SpellLook>> = {
   [SpellId.Fireball]: {
+    shape: 'ball',
     core: 0xffd166, glow: 0xff6a1f, radius: 10.4,
     fire: [0xfff2c2, 0xffc040, 0xff7a1a, 0xe0361a, 0x6e1420],
     light: { color: 0xff8a3c, size: 380, alpha: 0.6 },
+  },
+  [SpellId.IceSpikes]: {
+    shape: 'spike', icon: 'spikes',
+    core: 0xd9f6ff, glow: 0x3fa4ff, radius: 10.8,
+    fire: [0xffffff, 0xc4efff, 0x74cbff, 0x3a86ff, 0x1c2f8a],
+    light: { color: 0x5ab4ff, size: 150, alpha: 0.2 }, // ten at once add up,
   },
 };
 

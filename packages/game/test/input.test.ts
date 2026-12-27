@@ -115,4 +115,24 @@ describe('KeyboardSource with a mouse', () => {
     mouse.press(0);
     expect(inputs.sample()[0]!.aim).toBe((AIM_STEPS * 3) / 4); // up, from the mouse
   });
+
+  it('reports what the pointer is over, for drawn spells', () => {
+    const kb = device(), mouse = new PointerDevice(null, null);
+    const src = new KeyboardSource(kb, KEYS_SOLO, { device: mouse, bindings: MOUSE_SOLO, origin: () => null, toWorld: (x, y) => ({ x: x * 2 + 0.4, y: y - 500 }) });
+    expect(src.sample()).toMatchObject({ pointX: 0, pointY: 0 }); // hasn't moved yet
+    Object.assign(mouse, { x: 100, y: 40, moves: 1 });
+    mouse.press(2);
+    expect(src.sample()).toMatchObject({ buttons: Button.Cast2, pointX: 200, pointY: -460 });
+  });
+
+  it('notices a second mouse button while the first is held', () => {
+    const surface = new EventTarget(), target = new EventTarget(), mouse = new PointerDevice(surface, target);
+    const fire = (t: EventTarget, type: string, button: number): boolean => t.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button }));
+    fire(surface, 'mousedown', 2);
+    fire(surface, 'mousedown', 0);
+    fire(target, 'mouseup', 0);
+    mouse.endTick();
+    expect([mouse.isHeld(2), mouse.isHeld(0)]).toEqual([true, false]);
+    expect(fire(target, 'contextmenu', 2)).toBe(false); // released over some panel: still no menu
+  });
 });

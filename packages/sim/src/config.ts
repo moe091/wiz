@@ -1,6 +1,6 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
-import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
+import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 
 /**
  * Movement tuning, all integers in world units and ticks. Config is not part
@@ -66,11 +66,9 @@ export interface PlayerConfig {
   /** Ticks after respawning during which the player takes no damage or knockback. */
   readonly spawnProtectTicks: number;
   /**
-   * Lag compensation: hits are checked against targets as they were
-   * rewindPct% of the shooter's view delay ago (0 = no rewind, 100 = exactly
-   * what the shooter saw), capped at maxRewindTicks.
+   * Lag compensation: hits are checked against players where the caster saw
+   * them, which is their view delay ago, but never further back than this.
    */
-  readonly rewindPct: number;
   readonly maxRewindTicks: number;
 }
 
@@ -86,7 +84,7 @@ export interface SimConfig {
   readonly loadout: Loadout;
 }
 
-export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball];
+export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.IceSpikes];
 
 export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   width: px(20),
@@ -132,7 +130,6 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   maxHp: 100,
   respawnTicks: seconds(3),
   spawnProtectTicks: seconds(1),
-  rewindPct: 50,
   maxRewindTicks: 8,
 };
 
@@ -144,13 +141,15 @@ export interface ConfigOverrides {
 }
 
 export const MAX_SPELLS = 32;
+/** Bound the size of a drawing in the state. */
+export const MAX_DRAW_TICKS = 120;
+export const MAX_DRAW_COUNT = 32;
 
 export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   const player = { ...DEFAULT_PLAYER_CONFIG, ...overrides.player };
   for (const [k, v] of Object.entries(player)) assertInt(`player.${k}`, v);
   if (player.width <= 0 || player.height <= 0) throw new RangeError('player size must be positive');
   if (player.maxHp <= 0) throw new RangeError('maxHp must be positive');
-  if (player.rewindPct < 0 || player.rewindPct > 100) throw new RangeError('rewindPct must be 0..100');
   if (player.maxRewindTicks < 0 || player.maxRewindTicks >= HISTORY_TICKS) {
     throw new RangeError(`maxRewindTicks must be 0..${HISTORY_TICKS - 1}`);
   }
@@ -164,6 +163,18 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`spells[${i}] has invalid radius or lifetime`);
     if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
       throw new RangeError(`spells[${i}] needs 1 <= minSpeedPct <= maxSpeedPct`);
+    }
+    if (s.tail < 0 || s.slowTicks < 0 || s.slowPct < 0 || s.slowPct > 90) throw new RangeError(`spells[${i}] has an invalid tail or slow`);
+    if (s.kind === SpellKind.Drawn) {
+      if (s.drawMinTicks < 1 || s.drawMaxTicks < s.drawMinTicks || s.drawMaxTicks > MAX_DRAW_TICKS) {
+        throw new RangeError(`spells[${i}] needs 1 <= drawMinTicks <= drawMaxTicks <= ${MAX_DRAW_TICKS}`);
+      }
+      if (s.drawCount < 2 || s.drawCount > MAX_DRAW_COUNT) throw new RangeError(`spells[${i}].drawCount must be 2..${MAX_DRAW_COUNT}`);
+      // Projectiles are told apart by caster and tick.
+      if (s.drawSpreadTicks < s.drawCount) throw new RangeError(`spells[${i}] can release at most one projectile per tick`);
+      if (s.castTicks < 0 || s.cooldownTicks + s.drawMinTicks < s.castTicks + s.drawSpreadTicks) {
+        throw new RangeError(`spells[${i}] could be cast again before its last projectile has appeared`);
+      }
     }
   });
   return { player, spells, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
@@ -180,7 +191,7 @@ export const PLAYER_CONFIG_KEYS = [
   'dropThroughTicks', 'maxSlopePct', 'walkableNormalY', 'maxMana', 'manaRegenPerTick',
   'manaRegenDelayTicks', 'levitateDrainPerTick', 'levitateTargetVy', 'levitateAccel',
   'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashEndSpeedPct',
-  'maxHp', 'respawnTicks', 'spawnProtectTicks', 'rewindPct', 'maxRewindTicks', 'dashAccel', 'dashTurn',
+  'maxHp', 'respawnTicks', 'spawnProtectTicks', 'maxRewindTicks', 'dashAccel', 'dashTurn',
   'dashAirAccel',
 ] as const satisfies readonly (keyof PlayerConfig)[];
 
@@ -189,7 +200,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 11;
+export const CONFIG_VERSION = 14;
 
 /** Layout: version, player keys, loadout (one per slot), spell count, spells (SPELL_KEYS each). */
 export function writeConfig(cfg: SimConfig): Int32Array {

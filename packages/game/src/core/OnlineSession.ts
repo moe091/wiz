@@ -1,14 +1,15 @@
 import {
-  MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, TICK_RATE, copyState, cosA, pathOffset,
-  readState, sinA, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
+  MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, SpellKind, TICK_RATE, copyState, cosA, emptyState, pathOffset,
+  readState, sinA, strokeDrops, dropDelay, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
   type SimEvent, type SimState,
 } from '@wiz/sim';
 import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
 import { EventQueue } from './EventQueue.js';
 import {
-  interpolatePlayers, interpolateProjectiles, platformOffsets, type PlayerPose, type ProjectilePose, type RenderView,
+  interpolatePlayers, interpolateProjectiles, platformOffsets, strokePoses, type PlayerPose, type ProjectilePose, type RenderView,
 } from './RenderView.js';
 import type { Session } from './Session.js';
+import { PlaybackClock } from './PlaybackClock.js';
 
 /** The connection a session plays over, shared by every round. Implemented by LobbyClient. */
 export interface ServerLink {
@@ -23,8 +24,6 @@ export interface ServerLink {
 }
 
 export interface SessionTuning {
-  /** How far behind the newest snapshot remote players are drawn, in ticks. */
-  readonly interpDelayTicks?: number;
   /** How early (ticks) we want our inputs to reach the server. More = safer against jitter, more latency. */
   readonly targetSlackTicks?: number;
   /** Past inputs repeated in every packet, to survive packet loss. */
@@ -87,8 +86,8 @@ const CHECK_FIELDS = ['x', 'y', 'vx', 'vy', 'mana', 'dashTicks', 'grounded'] as 
  *   its tick up to the present. Visual corrections are smoothed out.
  * - The clock runs slightly fast or slow so our inputs reach the server
  *   targetSlackTicks ahead of when it needs them.
- * - Remote players are drawn from the snapshot buffer, interpDelayTicks
- *   behind the newest snapshot, interpolated. Players pass through each
+ * - Remote players are drawn from the snapshot buffer, interpolated, as
+ *   little behind the newest snapshot as the link allows (PlaybackClock). Players pass through each
  *   other, so remote players never affect our prediction.
  */
 export class OnlineSession implements Session {
@@ -108,7 +107,7 @@ export class OnlineSession implements Session {
   private readonly config: SimConfig;
   private frozen = false;
   private sim: Simulation | null = null;
-  private readonly prev: SimState = { tick: 0, rng: 0, players: [], projectiles: [] };
+  private readonly prev: SimState = emptyState();
   private readonly events = new EventQueue();
 
   /** Our inputs by tick (what we predicted with and what we resend). */
@@ -117,8 +116,8 @@ export class OnlineSession implements Session {
   private readonly predicted = new Map<number, PlayerState>();
   private lastAuthTick = -1;
   private readonly snaps: SimState[] = [];
-  /** Render clock for remote players, in (fractional) ticks. */
-  private remoteClock = 0;
+  /** Render clock for remote players. */
+  private readonly playback = new PlaybackClock(1000 / TICK_RATE);
   /** Visual offset (px) being smoothed out after a correction. */
   private readonly correction = { x: 0, y: 0 };
   /**
@@ -148,7 +147,7 @@ export class OnlineSession implements Session {
     this.mapId = options.mapId;
     this.map = options.map;
     this.config = options.config;
-    this.opts = { interpDelayTicks: 3, targetSlackTicks: 2, inputRedundancy: 8, ...options.tuning };
+    this.opts = { targetSlackTicks: 2, inputRedundancy: 8, ...options.tuning };
     if (this.opts.inputRedundancy < 1 || this.opts.inputRedundancy > MAX_INPUT_BATCH) {
       throw new RangeError(`inputRedundancy must be 1..${MAX_INPUT_BATCH}`);
     }
@@ -182,7 +181,7 @@ export class OnlineSession implements Session {
     this.stats.bytesIn = this.link.bytesIn;
     this.stats.bytesOut = this.link.bytesOut;
 
-    this.remoteClock += (dt * TICK_RATE) / 1000;
+    this.playback.advance(now, this.lastAuthTick);
     const decay = Math.pow(0.8, dt / (1000 / 60));
     this.correction.x *= decay;
     this.correction.y *= decay;
@@ -197,9 +196,9 @@ export class OnlineSession implements Session {
     if (!sim || this.frozen) return;
     const t = sim.tick;
     const src = frames[0] ?? NEUTRAL_INPUT;
-    // How far in the past we see remote players right now: the server rewinds part of this for our hits.
-    const viewDelay = Math.max(0, Math.min(MAX_VIEW_DELAY, Math.round(t - this.remoteClock)));
-    const f: InputFrame = { buttons: src.buttons, aim: src.aim, viewDelay };
+    // How far in the past we see remote players right now: the server rewinds by this for our hits.
+    const viewDelay = Math.max(0, Math.min(MAX_VIEW_DELAY, Math.round(t - this.playback.time)));
+    const f: InputFrame = { ...src, viewDelay };
     this.inputs.set(t, f);
     this.stepPredicted(f);
 
@@ -225,8 +224,8 @@ export class OnlineSession implements Session {
     const me = players.get(this.playerId);
     if (me) players.set(this.playerId, { x: me.x + this.correction.x, y: me.y + this.correction.y, state: me.state });
 
-    // Remote players, from the snapshot buffer at remoteClock.
-    const [a, b, frac] = this.snapshotPair(this.remoteClock);
+    // Remote players, from the snapshot buffer.
+    const [a, b, frac] = this.snapshotPair(this.playback.time);
     if (a && b) {
       interpolatePlayers(a, b, frac, cfg, players, (id) => !isLocal(id));
       this.alignRidersToPlatforms(players, sim.tick - 1 + alpha, a.tick + (b.tick - a.tick) * frac);
@@ -236,6 +235,7 @@ export class OnlineSession implements Session {
     // Projectiles are deterministic once launched, so all of them are drawn at the present, from prediction.
     const spells = this.config.spells;
     const projectiles: ProjectilePose[] = interpolateProjectiles(this.prev, sim.state, alpha, spells).map((q) => {
+      if (spells[q.state.spell]?.kind === SpellKind.Drawn) return q; // appears where it was drawn, not at the caster
       let b = this.castBlend.get(q.key);
       if (!b && q.state.owner !== this.playerId) {
         const caster = players.get(q.state.owner);
@@ -253,7 +253,8 @@ export class OnlineSession implements Session {
 
     return {
       map, playerConfig: cfg, spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
-      solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles, names: this.link.names,
+      solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
+      strokes: strokePoses(this.prev, sim.state, alpha, spells), names: this.link.names,
     };
   }
 
@@ -306,7 +307,7 @@ export class OnlineSession implements Session {
       this.sim = new Simulation(this.map, { config: this.config });
       this.lastAuthTick = m.tick;
       this.resync(m.state);
-      this.remoteClock = m.tick - this.opts.interpDelayTicks;
+      this.playback.reset(m.tick);
       return;
     }
 
@@ -321,11 +322,6 @@ export class OnlineSession implements Session {
       this.reconcile(m.state);
       this.skipAheadIfLate(m);
     }
-
-    // Keep remote players interpDelayTicks behind the newest snapshot.
-    const target = m.tick - this.opts.interpDelayTicks;
-    const err = target - this.remoteClock;
-    this.remoteClock = Math.abs(err) > 10 ? target : this.remoteClock + err * 0.1;
 
     // Nudge our clock so inputs arrive targetSlackTicks early.
     const slackErr = this.stats.targetSlack - this.stats.slack;
@@ -342,7 +338,7 @@ export class OnlineSession implements Session {
     if (!this.behind || this.frozen) return;
     this.stats.resyncs++;
     this.resync(this.behind);
-    this.remoteClock = this.lastAuthTick - this.opts.interpDelayTicks;
+    this.playback.reset(this.lastAuthTick);
     this.behind = null;
   }
 
@@ -469,6 +465,16 @@ export class OnlineSession implements Session {
       // With snapshots lost it may have ended anywhere on the way: take what we showed if that was on its path.
       const t = shown ? nearestOnPath(q, gap, shown) : (gap - 1) / 2;
       show(q.owner, q.spell, q.spawnTick, q.x + q.vx * t, q.y + q.vy * t);
+    }
+
+    // Projectiles of drawn spells that hit someone the moment they appeared.
+    for (const k of [...b.strokes, ...a.strokes]) {
+      const def = spells[k.spell];
+      if (!def || k.castTick < 0) continue;
+      strokeDrops(k.points, def.drawCount).forEach(([x, y], i) => {
+        const spawnTick = k.castTick + dropDelay(def, i);
+        if (spawnTick > a.tick && spawnTick <= b.tick && !flying(k.owner, spawnTick)) show(k.owner, k.spell, spawnTick, x, y);
+      });
     }
 
     // Cast point-blank and gone before the next snapshot, so in none at all.

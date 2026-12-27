@@ -37,6 +37,14 @@ interface Member {
   slack: number;
 }
 
+/**
+ * A connection can die without anyone telling us, so one that says nothing
+ * for this long is gone. Someone who is connected but not playing (a hidden
+ * tab sends no inputs) gets longer.
+ */
+const SILENT_TICKS = 10 * TICK_RATE;
+const INACTIVE_TICKS = 60 * TICK_RATE;
+
 /** Scores go out at most this often. */
 const SCORE_INTERVAL = 15;
 
@@ -107,7 +115,11 @@ export class Lobby {
 
   /** Advances one tick: a tick of the round, or of the wait for the next one. */
   tick(): void {
-    for (const m of this.members.values()) m.link?.tick();
+    for (const m of [...this.members.values()]) {
+      m.link?.tick();
+      if (m.link && m.link.silence > SILENT_TICKS) m.link.close('connection lost');
+      else if (m.link && m.inputs.gap > INACTIVE_TICKS) m.link.close('inactive for a minute');
+    }
     if (this.intermission) {
       if (--this.intermission.ticksLeft <= 0) this.startRound();
       return;

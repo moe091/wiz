@@ -7,8 +7,8 @@ import { FLOOR_Y, PLAYER_H, PLAYER_W, flatMap, makeSim, standing } from './fixtu
 
 const DOWN = AIM_STEPS / 4;
 const RIGHT = 0;
-const cast = (aim: number, viewDelay = 0): InputFrame => ({ buttons: Button.Cast1, aim, viewDelay });
-const idle: InputFrame = { buttons: 0, aim: 0, viewDelay: 0 };
+const cast = (aim: number, viewDelay = 0): InputFrame => ({ buttons: Button.Cast1, aim, viewDelay, pointX: 0, pointY: 0 });
+const idle: InputFrame = { buttons: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 };
 
 function run(sim: Simulation, ticks: number, inputs: Record<number, InputFrame> = {}): SimEvent[] {
   const events: SimEvent[] = [];
@@ -105,7 +105,7 @@ describe('casting', () => {
     const LEFT = AIM_STEPS / 2, UP = (AIM_STEPS * 3) / 4, UP_RIGHT = (AIM_STEPS * 7) / 8;
     const launch = (pct: number, move: number, aim: number): { vx: number; vy: number } => {
       const spell = { ...FIREBALL, inheritVelocityPct: pct };
-      const sim = makeSim(flatMap([], [standing(1000)]), { config: { spells: [spell] } });
+      const sim = makeSim(flatMap([], [standing(1000)]), { config: { spells: [spell], loadout: [0] } });
       sim.addPlayer(0);
       run(sim, 2);
       run(sim, 3, { 0: { ...idle, buttons: move } });
@@ -139,7 +139,7 @@ describe('casting', () => {
   });
 
   it('waits castTicks before releasing a spell with startup', () => {
-    const sim = makeSim(flatMap(), { config: { spells: [{ ...FIREBALL, castTicks: 5 }] } });
+    const sim = makeSim(flatMap(), { config: { spells: [{ ...FIREBALL, castTicks: 5 }], loadout: [0] } });
     sim.addPlayer(0);
     run(sim, 2);
     run(sim, 1, { 0: cast(RIGHT) });
@@ -244,7 +244,7 @@ describe('projectiles', () => {
   });
 
   it('pass through one-way platforms and expire after their lifetime', () => {
-    const sim = makeSim(flatMap([], [standing(100)]), { config: { spells: [{ ...FIREBALL, gravity: 0 }] } });
+    const sim = makeSim(flatMap([], [standing(100)]), { config: { spells: [{ ...FIREBALL, gravity: 0 }], loadout: [0] } });
     sim.addPlayer(0);
     run(sim, 2);
     inject(sim, { x: px(500), y: px(100), vx: px(1) });
@@ -291,7 +291,7 @@ describe('lag compensation', () => {
   /** Target running right; a projectile placed where the target was `back` ticks ago. */
   function shotAtPast(back: number, rewind: number): boolean {
     const sim = duel(600);
-    sim.setInput(1, { buttons: Button.Right, aim: 0, viewDelay: 0 });
+    sim.setInput(1, { buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 });
     run(sim, 30);
     const t = sim.getPlayer(1)!;
     // The next step produces tick + 1 and rewinds from there.
@@ -307,10 +307,10 @@ describe('lag compensation', () => {
     expect(shotAtPast(8, 0)).toBe(false);
   });
 
-  it('rewinds rewindPct of the caster\'s view delay, capped', () => {
+  it('rewinds by the caster\'s view delay, capped', () => {
     const sim = duel(600);
-    run(sim, 1, { 0: cast(RIGHT, 10) });
-    expect(sim.state.projectiles[0]!.rewind).toBe(idiv(10 * C.rewindPct, 100));
+    run(sim, 1, { 0: cast(RIGHT, 5) });
+    expect(sim.state.projectiles[0]!.rewind).toBe(5);
     const sim2 = duel(600);
     run(sim2, 1, { 0: cast(RIGHT, 200) });
     expect(sim2.state.projectiles[0]!.rewind).toBe(C.maxRewindTicks);

@@ -32,7 +32,7 @@ function setup(settings: Partial<LobbySettings> = {}) {
 describe('InputBuffer', () => {
   it('takes one input per tick, repeats the last when missing, ignores late and duplicate frames', () => {
     const b = new InputBuffer(60);
-    const r: InputFrame = { buttons: Button.Right, aim: 0, viewDelay: 0 };
+    const r: InputFrame = { buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 };
     b.add(10, [r, r, r], 10);
     b.add(10, [r, r, r], 10); // redundant resend
     expect(b.received).toBe(3);
@@ -43,6 +43,47 @@ describe('InputBuffer', () => {
     expect(b.late).toBe(0); // older than newest: a redundant copy, not a late input
     b.add(14, Array(200).fill(r) as InputFrame[], 14);
     expect(b.received).toBeLessThanOrEqual(3 + 61);
+  });
+});
+
+describe('players who disappear', () => {
+  const right: InputFrame = { ...NEUTRAL_INPUT, buttons: Button.Right };
+  const input = (firstTick: number) => encodeClient({ type: 'input', round: 1, firstTick, frames: [right] });
+
+  it('stops repeating the last input after half a second', () => {
+    const b = new InputBuffer(60);
+    b.add(0, [right], 0);
+    for (let t = 0; t < 30; t++) expect(b.take(t)).toEqual(right);
+    expect(b.take(30)).toEqual(NEUTRAL_INPUT);
+    b.add(31, [right], 31);
+    expect(b.take(31)).toEqual(right);
+  });
+
+  it('drops a connection that went silent without closing, and tells the others', () => {
+    const { join, net, run, lobby } = setup();
+    const gone = join('gone'), here = join('here');
+    for (let s = 0; s < 11; s++) {
+      here.link.client.send(encodeClient({ type: 'ping', id: s, time: 0 }), 'unreliable');
+      net.update(0);
+      run(60);
+    }
+    expect(here.last('roster').players.map((p) => p.name)).toEqual(['here']);
+    expect(gone.link.client.open).toBe(false);
+    expect(lobby().round.sim.state.players).toHaveLength(1);
+  });
+
+  it('drops someone who is connected but sends no inputs for a minute, not someone who plays', () => {
+    const { join, net, run, lobby } = setup();
+    const hidden = join('hidden'), here = join('here');
+    for (let i = 0; i < 122; i++) {
+      hidden.link.client.send(encodeClient({ type: 'ping', id: i, time: 0 }), 'unreliable');
+      here.link.client.send(input(lobby().round.sim.tick), 'unreliable');
+      net.update(0);
+      run(30);
+      if (i === 100) expect(hidden.link.client.open).toBe(true);
+    }
+    expect(hidden.link.client.open).toBe(false);
+    expect(here.link.client.open).toBe(true);
   });
 });
 
@@ -97,7 +138,7 @@ describe('playing', () => {
   it('applies each tick\'s input and reports slack; ignores inputs for another round', () => {
     const { net, run, join, lobby } = setup();
     const { link, last, all } = join();
-    const frames = Array<InputFrame>(10).fill({ buttons: Button.Right, aim: 0, viewDelay: 0 });
+    const frames = Array<InputFrame>(10).fill({ buttons: Button.Right, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 });
     link.client.send(encodeClient({ type: 'input', round: 2, firstTick: 0, frames }), 'unreliable');
     net.update(0);
     expect(lobby().clientStats()[0]!.received).toBe(0);

@@ -60,6 +60,7 @@ The client treats the ticket as opaque. Today it is just the lobby id **[built]*
 
 - **Rules stay out of the sim.** Scores come from the authoritative `SimEvent`s, so a new mode can't break prediction. If a mode needs a world object that players interact with (a flag, a capture zone), that object belongs in the sim and its scoring here.
 - **Players stay connected between rounds** and keep their player id. Ids are handed out in rotation, so a projectile in flight never belongs to a newcomer.
+- **Players who disappear are removed.** The page hangs up when it is left. A connection can also die without notice, so the server drops one that sends nothing for 10 s, or no inputs for 60 s of play (a hidden tab).
 - **Every round starts a new sim at tick 0.** Snapshots and inputs carry the round number; anything from another round is ignored.
 - At the end the world freezes, the final standings are sent once, and after the intermission the next round starts (next map in the lobby's list).
 
@@ -93,7 +94,7 @@ Rules:
 
 **Own player: predicted.** Inputs apply locally at once and go to the server with the previous 7 repeated, so a lost packet costs nothing. Each snapshot is restored and our unconfirmed inputs replayed on top. Visual error under 64 px is smoothed out over a few frames; larger is a teleport and snaps.
 
-**Clock.** The client runs ahead so inputs arrive just before the server needs them (`targetSlack` ≥ 2 ticks, raised to cover measured jitter, which carries over between rounds) by running up to 10% fast or slow. A missing input repeats the last one. When (re)starting from a snapshot, the lead is the *full* round trip plus slack: the snapshot is already one trip old.
+**Clock.** The client runs ahead so inputs arrive just before the server needs them (`targetSlack` ≥ 2 ticks, raised to cover measured jitter, which carries over between rounds) by running up to 10% fast or slow. A missing input repeats the last one, for at most half a second; after that the player stands still. When (re)starting from a snapshot, the lead is the *full* round trip plus slack: the snapshot is already one trip old.
 - *After a freeze* (over 150 ms without a frame): the backlog of snapshots is skipped, prediction restarts from the newest one, and timings measured across the freeze are thrown away.
 - *Inputs late 5 snapshots in a row* (the connection got slower): skip ahead by the shortfall at once. Easing the clock there would take a second or more of corrections.
 
@@ -101,13 +102,24 @@ Rules:
 
 **Loading.** Building a level's art freezes the page for ~375 ms, so never do it during play. The scene is kept while the map stays the same; `roundEnd` names the next map, and a different one is built behind the end screen (`Stage.prepare`).
 
-**Remote players: interpolated**, 3 ticks behind the newest snapshot. Never extrapolated: direction changes are too sharp here. Players pass through each other, so remote players can't cause mispredictions of our movement. Keep it that way.
+**Remote players: interpolated**, as little behind the newest snapshot as the link allows (`PlaybackClock`). Each frame measures how old the newest snapshot is; the delay covers 98% of the last 3 s. So it follows jitter, loss and the snapshot rate, not ping: a steady 100 ms needs no more smoothing than a steady 10 ms. Compared with the fixed 3 ticks before, it saves about 30 ms on steady links and 15 to 20 ms on bad ones. Never extrapolated: direction changes are too sharp here. Players pass through each other, so remote players can't cause mispredictions of our movement. Keep it that way.
 
 **Projectiles: deterministic, drawn at the present.** They are sim entities launched by the same code on both sides, with identity (owner, spawnTick, slot).
 - Our own appear on the tick we cast; no waiting for the server.
 - Remote ones arrive late, already some way out. They are simulated to the predicted present, so what you dodge is where it really is, and drawn blending from the caster's hand onto the true path.
 
-**Lag compensation: 50% rewind.** Each input says how far in the past its player saw others (`viewDelay`). A projectile stores `rewind = min(viewDelay × 50%, maxRewindTicks)` (cap 8 ticks, 133 ms) at launch and tests hits against targets' position history. Halfway on purpose: shooter and target share the error, so neither has to lead by the full latency nor dies far behind cover. Knockback on the caster is never rewound.
+**Drawn spells** (`strokes.ts`, ice spikes). Every input carries the world position under the pointer (`pointX/pointY`, whole px). While the button is held the sim itself records the path in `SimState.strokes`: predicted at once for the one drawing, visible to the others while it is being drawn, and never a list of points a client claims. The server clamps every point to the spell's range. Letting go casts it, and mana and cooldown are taken then; letting go within `drawMinTicks` costs nothing. The path stops growing after `drawMaxTicks`, which bounds the state. Only the raw path is state; the drop points and their timing are derived (`strokeDrops`, `dropDelay`). Its projectiles are rewound like any other, by the caster's view delay when they appear. They hit players from the first tick, which can be before anyone has drawn them, so `explode` marks where they broke. One that appears inside terrain has `terrainGraceTicks` to fall out. They are not blended in from the caster.
+
+**Lag compensation: full rewind, one rule for every spell.** Each input says how far in the past its player saw others (`viewDelay`). A projectile stores `rewind = min(viewDelay, maxRewindTicks)` (cap 8 ticks, 133 ms) at launch and tests hits against targets' position history: what touches on the caster's screen hits, up to the cap. Knockback on the caster is never rewound. 
+
+It was 50% before. No setting is right for both players, it only divides the error, and a hit that didn't count is far more noticeable than being hit from a little further away. Two bots, real hitboxes, target seen 9 ticks (150 ms) ago, direct hits only:
+
+| Rewind | Caster saw it touch, no hit | Target hit without being touched (typical gap) |
+|---|---|---|
+| Fireball 0 / 50 / 100% | 17 / 11 / 4, of ~47 hits | 0 / 25 / 31 (0 / 15 / 34 px) |
+| Spikes 0 / 50 / 100% | 312 / 196 / 47, of 340 to 490 hits | 0 / 139 / 269 (0 / 11 / 25 px) |
+
+The error itself is the view delay, so shortening that helps both sides: about 40 ms at 0 ping, 105 ms at 60, 145 ms at 100 (in-process, 60 fps). The cap bounds how far behind a target can be hit, and is the one number to lower if dodging feels unfair. Never give a spell its own percentage.
 
 **What the client may show early:**
 
@@ -141,6 +153,8 @@ Answer these before writing code; put the answers in the PR or commit.
 - **[launch] Updates without interrupting games:** a draining game server takes no new lobbies and exits when its last one empties.
 - **[next] Hidden information.** Every client receives every player's exact position and state, so wallhacks are possible. Send less if stealth or fog of war ever matters.
 - **[next] Predicted events that never happened** aren't cancelled (`EventQueue`); rare with the split in section 5.
+- **[next] Status effects** as a general system (which ones a player has, time left, what each does to stats and damage), replacing `slowTicks`/`slowPct`. First: *frozen* slows, tints blue and makes fire damage 50% stronger; being hit by a fire spell removes it. Spells then need an element. After ice spikes are settled.
+- **[idea] Hiding latency behind the cast.** Instead of rewinding, a spell with a wind-up can start its animation at once and appear in the same delayed time in which the caster sees everyone else. Then caster and target agree on what touched, without rewind. The wind-up must cover the view delay (0.15 to 0.2 s for most links). Ice spikes: a short delay before the spikes start falling. Fireball: a short casting animation (`castTicks` exists), but its own launch and knockback must still feel instant, so try spikes first. Build it as one rule for all wind-up spells, not per spell, and only if full rewind turns out not to feel good enough.
 - **[next] Reconnecting** to the same score after a dropped connection. Needs the account id from signed tickets.
 - **[next] WebTransport** (`@fails-components/webtransport`; Go or Rust gateway as plan B). WebSocket stalls everything behind one lost packet; this is the biggest win for players on lossy links.
 - **[next] First join.** The level is still built while the first round is already running, costing 15 to 30 mispredictions while the page loads. Loading before saying `hello` would remove it; that needs the map id in the main server's join reply.

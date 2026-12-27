@@ -81,3 +81,50 @@ export function rayTexture(scene: Phaser.Scene): string {
     ctx.fillRect(0, 0, w, h);
   });
 }
+
+/** An icicle, tip down: lit facets on the left, deep ones on the right. */
+export function spikeTexture(scene: Phaser.Scene): string {
+  const key = 'spike', w = 56, h = 152;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, w, h, (ctx) => {
+    const shape = (color: string, ...pts: number[]): void => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) ctx.lineTo(pts[i]!, pts[i + 1]!);
+      ctx.closePath();
+      ctx.fill();
+    };
+    shape('#7cc9f7', 28, 150, 5, 44, 12, 12, 22, 24, 30, 2, 38, 20, 47, 10, 51, 46); // outline
+    shape('#c9efff', 28, 146, 8, 45, 14, 17, 22, 28, 25, 60);
+    shape('#ffffff', 28, 140, 13, 46, 17, 26, 22, 34);
+    shape('#3f86d8', 28, 146, 33, 56, 38, 24, 45, 15, 48, 46);
+    shape('#8fd4fb', 28, 146, 24, 58, 30, 7, 36, 26, 34, 58);
+    shape('rgba(255,255,255,0.85)', 28, 120, 26, 60, 30, 16, 31, 60);
+  });
+}
+
+/** A cut gem standing on its point, with a soft halo. */
+export function diamondTexture(scene: Phaser.Scene): string {
+  const key = 'diamond', size = 96, r = size / 2;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, size, size, (ctx) => {
+    const g = ctx.createRadialGradient(r, r, 0, r, r, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.18)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const rhombus = (w: number, h: number): void => {
+      ctx.beginPath();
+      for (const [x, y] of [[0, -h], [w, 0], [0, h], [-w, 0]] as const) ctx.lineTo(r + x, r + y);
+      ctx.closePath();
+    };
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3;
+    rhombus(18, 27);
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    rhombus(8, 13);
+    ctx.fill();
+  });
+}

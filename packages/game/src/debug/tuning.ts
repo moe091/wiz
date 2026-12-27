@@ -83,7 +83,6 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
       P('maxHp', 'max hp', 'raw', 10, 500, 5),
       P('respawnTicks', 'respawn ticks', 'raw', 1, 600, 10),
       P('spawnProtectTicks', 'spawn protect ticks', 'raw', 0, 300, 10),
-      P('rewindPct', 'lag comp rewind %', 'raw', 0, 100, 5),
     ],
   },
   {

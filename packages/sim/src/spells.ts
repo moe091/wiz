@@ -8,7 +8,12 @@ import { Button } from './input.js';
  */
 
 /** How a spell behaves when cast. A new kind needs an entry in casting.ts (compile error otherwise). */
-export const SpellKind = { Projectile: 0 } as const;
+export const SpellKind = {
+  /** One projectile, launched along the aim. */
+  Projectile: 0,
+  /** Hold to draw a path with the pointer; projectiles then appear along it, one after the other (strokes.ts). */
+  Drawn: 1,
+} as const;
 export type SpellKind = (typeof SpellKind)[keyof typeof SpellKind];
 
 export const isSpellKind = (n: number): n is SpellKind => (Object.values(SpellKind) as number[]).includes(n);
@@ -44,12 +49,17 @@ export interface SpellDef {
   readonly gravity: number;
   /** Side of the square that hits players, in units. */
   readonly size: number;
+  /** How far that square is drawn out upwards, in units, for something long that falls. Never past where it appeared. */
+  readonly tail: number;
   /** Side of the square that hits terrain. Narrower than a player, or shots would hit the wall their caster is touching. */
   readonly terrainSize: number;
   readonly lifetimeTicks: number;
   readonly directDamage: number;
   /** Velocity (units/tick) added to a directly hit player, along the projectile's travel. */
   readonly directKnockback: number;
+  /** A directly hit player moves slowPct percent slower for this long. Another hit starts the time again. */
+  readonly slowTicks: number;
+  readonly slowPct: number;
   /** TerrainHit value. */
   readonly onTerrain: number;
   /** Splash reaches this far (units) from the impact, falling off linearly to 0. */
@@ -58,12 +68,34 @@ export interface SpellDef {
   readonly splashDamage: number;
   /** Knockback (units/tick) right at the impact, away from it. Applies to the caster too. */
   readonly splashKnockback: number;
+  /**
+   * A projectile that appears inside terrain has this many ticks to fall out
+   * of it. Players it hits from the start, and terrain as soon as it is free.
+   */
+  readonly terrainGraceTicks: number;
+
+  // Drawn spells only, 0 for the rest. castTicks is the wait between letting go and the first projectile.
+
+  /** Shortest hold that casts. Letting go earlier calls it off. */
+  readonly drawMinTicks: number;
+  /** The path stops growing after this, and waits for the button to be let go. */
+  readonly drawMaxTicks: number;
+  /** Furthest from the caster the path can go, in units. */
+  readonly drawRange: number;
+  /** Shortest path that counts, in units. Anything less isn't cast, and costs nothing. */
+  readonly drawMinLength: number;
+  /** Projectiles, evenly spaced along the path from its first point to its last. */
+  readonly drawCount: number;
+  /** Ticks over which they appear: one every drawSpreadTicks / drawCount. */
+  readonly drawSpreadTicks: number;
 }
 
 export const SPELL_KEYS = [
   'kind', 'manaCost', 'cooldownTicks', 'castTicks', 'speed', 'gravity', 'size', 'lifetimeTicks',
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
   'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct', 'terrainSize',
+  'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'drawRange', 'drawMinLength', 'drawCount', 'drawSpreadTicks',
+  'tail', 'slowTicks', 'slowPct',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
@@ -81,25 +113,68 @@ export const FIREBALL: SpellDef = {
   maxSpeedPct: 180,
   gravity: pxPerSec2(240),
   size: px(24), // a little bigger than it looks (render/spellLooks.ts), so near misses hit
+  tail: 0,
   terrainSize: px(16),
   lifetimeTicks: seconds(3),
   directDamage: 25,
   directKnockback: pxPerSec(207),
+  slowTicks: 0,
+  slowPct: 0,
   onTerrain: TerrainHit.Explode,
   splashRadius: px(144),
   splashDamage: 15,
   splashKnockback: pxPerSec(578),
+  terrainGraceTicks: 0,
+  drawMinTicks: 0,
+  drawMaxTicks: 0,
+  drawRange: 0,
+  drawMinLength: 0,
+  drawCount: 0,
+  drawSpreadTicks: 0,
+};
+
+/** Draw a line; ice spikes fall from ten points along it, in the order it was drawn. */
+export const ICE_SPIKES: SpellDef = {
+  kind: SpellKind.Drawn,
+  manaCost: 1500,
+  cooldownTicks: seconds(4),
+  castTicks: 0,
+  speed: 0, // they just drop
+  inheritVelocityPct: 0,
+  minSpeedPct: 100,
+  maxSpeedPct: 100,
+  gravity: pxPerSec2(3600),
+  size: px(34), // the drawn spike touching the drawn player counts, head included
+  tail: px(21), // with size, the length it is drawn at
+  terrainSize: px(12),
+  lifetimeTicks: seconds(3),
+  directDamage: 10,
+  directKnockback: 0,
+  slowTicks: seconds(2.5),
+  slowPct: 30,
+  onTerrain: TerrainHit.Vanish,
+  splashRadius: 0,
+  splashDamage: 0,
+  splashKnockback: 0,
+  terrainGraceTicks: seconds(0.3),
+  drawMinTicks: seconds(0.2),
+  drawMaxTicks: seconds(2), // plenty; every point drawn is sent to everybody 60 times a second
+  drawRange: px(1000), // about the corner of a full HD screen
+  drawMinLength: px(80), // or ten spikes would fall on one spot
+  drawCount: 10,
+  drawSpreadTicks: seconds(0.75),
 };
 
 /**
  * Every spell in the game. A spell's id is its index in SPELLS and in
  * SimConfig.spells: it goes over the wire, so append only.
  */
-export const SpellId = { Fireball: 0 } as const;
+export const SpellId = { Fireball: 0, IceSpikes: 1 } as const;
 export type SpellId = (typeof SpellId)[keyof typeof SpellId];
 
 const BY_ID: Readonly<Record<SpellId, SpellDef>> = {
   [SpellId.Fireball]: FIREBALL,
+  [SpellId.IceSpikes]: ICE_SPIKES,
 };
 export const SPELLS: readonly SpellDef[] = Object.values(BY_ID); // integer keys come out in ascending order
 

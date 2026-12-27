@@ -1,8 +1,9 @@
-import { isAlive } from './combat.js';
+import { isAlive, rewindFor } from './combat.js';
 import { ONE, clamp, idiv } from './fixed.js';
 import { emit, spendMana, type StepContext } from './player.js';
 import { SPELL_SLOTS, SpellKind, type SpellDef } from './spells.js';
 import type { PlayerState } from './state.js';
+import { beginStroke } from './strokes.js';
 import { cosA, sinA } from './trig.js';
 
 /*
@@ -14,7 +15,10 @@ import { cosA, sinA } from './trig.js';
 /** Makes a spell happen. The aim and view delay locked in for it are p.castAim and p.castView. */
 type CastBehaviour = (ctx: StepContext, p: PlayerState, slot: number, spell: number, def: SpellDef) => void;
 
-const BEHAVIOURS: Readonly<Record<SpellKind, CastBehaviour>> = {
+/** Drawn spells aren't here: they go their own way as soon as the button is pressed. */
+type PressedKind = Exclude<SpellKind, typeof SpellKind.Drawn>;
+
+const BEHAVIOURS: Readonly<Record<PressedKind, CastBehaviour>> = {
   [SpellKind.Projectile]: launchProjectile,
 };
 
@@ -33,6 +37,10 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
     const s = SPELL_SLOTS[slot]!;
     const def = ctx.spells[p[s.spell]]; // undefined: nothing equipped
     if (!def || !(p.buttons & s.button) || p[s.cooldown] > 0 || p.mana < def.manaCost) continue;
+    if (def.kind === SpellKind.Drawn) {
+      beginStroke(ctx, p, slot);
+      continue; // paid for once it is drawn; meanwhile the other slots work as usual
+    }
     spendMana(ctx.cfg, p, def.manaCost);
     p[s.cooldown] = def.cooldownTicks;
     p.castAim = p.aim;
@@ -53,7 +61,7 @@ function release(ctx: StepContext, p: PlayerState, slot: number): void {
   const s = SPELL_SLOTS[slot];
   if (!s) return;
   const spell = p[s.spell], def = ctx.spells[spell];
-  if (def) BEHAVIOURS[def.kind as SpellKind](ctx, p, slot, spell, def); // makeConfig checked the kind
+  if (def) BEHAVIOURS[def.kind as PressedKind](ctx, p, slot, spell, def); // makeConfig checked the kind
 }
 
 /** Faster when moving the way you aim, slower when moving away from it, within minSpeedPct..maxSpeedPct. */
@@ -67,7 +75,7 @@ function launchSpeed(def: SpellDef, p: Readonly<PlayerState>): number {
 }
 
 function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell: number, def: SpellDef): void {
-  const { width, height, rewindPct, maxRewindTicks } = ctx.cfg;
+  const { width, height } = ctx.cfg;
   const speed = launchSpeed(def, p);
   ctx.state.projectiles.push({
     owner: p.id,
@@ -80,6 +88,6 @@ function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell:
     vx: idiv(speed * cosA(p.castAim), ONE),
     vy: idiv(speed * sinA(p.castAim), ONE),
     age: 0,
-    rewind: Math.min(idiv(p.castView * rewindPct, 100), maxRewindTicks),
+    rewind: rewindFor(ctx, p.castView),
   });
 }

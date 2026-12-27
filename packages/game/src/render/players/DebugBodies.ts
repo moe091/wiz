@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import type { RenderView } from '../../core/RenderView.js';
 import { toPx } from '../draw.js';
-import { isDead, playerColor, spawnBlink, type PlayerBodies } from './PlayerBodies.js';
+import { CHILL_COLOR, chill, isDead, playerColor, spawnBlink, type PlayerBodies } from './PlayerBodies.js';
 
 const COLORS = { dash: 0xffffff, levitate: 0xa3be8c };
 
@@ -26,6 +26,7 @@ export class DebugBodies implements PlayerBodies {
       if (isDead(p)) continue;
       g.fillStyle(playerColor(id), spawnBlink(p, timeMs));
       g.fillRect(x, y, w, h);
+      if (p.slowTicks > 0) g.fillStyle(CHILL_COLOR, 0.7 * chill(p)).fillRect(x, y, w, h);
       if (p.dashTicks > 0 || p.levitating) {
         g.lineStyle(2, p.dashTicks > 0 ? COLORS.dash : COLORS.levitate, 0.9);
         g.strokeRect(x - 1, y - 1, w + 2, h + 2);

@@ -34,12 +34,18 @@ export interface PlayerState {
   aim: number;
   /** viewDelay from the latest input. */
   viewDelay: number;
+  /** World position pointed at, from the latest input (px). */
+  pointX: number;
+  pointY: number;
 
   hp: number;
   /** > 0 while dead: ticks until respawn. */
   respawnTicks: number;
   /** > 0 right after respawning: immune to damage and knockback. */
   spawnProtect: number;
+  /** > 0 while slowed, by slowPct percent. */
+  slowTicks: number;
+  slowPct: number;
   /** SpellId equipped in each slot, or NO_SPELL (see SPELL_SLOTS). */
   spell0: number;
   spell1: number;
@@ -52,6 +58,8 @@ export interface PlayerState {
   castView: number;
   cooldown0: number;
   cooldown1: number;
+  /** Bit per slot whose button has to be let go before that slot draws again. */
+  castLock: number;
   /** Last player to damage this one (kill credit), or -1. */
   lastHitBy: number;
   kills: number;
@@ -73,7 +81,8 @@ export const PLAYER_FIELDS = [
   'dropTicks', 'mana', 'manaDelay', 'dashTicks', 'dashCooldown', 'buttons', 'prevButtons',
   'levitating', 'aim', 'viewDelay', 'hp', 'respawnTicks', 'spawnProtect', 'castSlot', 'castTicks',
   'castAim', 'castView', 'cooldown0', 'cooldown1', 'lastHitBy', 'kills', 'deaths', 'jumped',
-  'spell0', 'spell1',
+  'spell0', 'spell1', 'pointX', 'pointY', 'castLock',
+  'slowTicks', 'slowPct',
 ] as const satisfies readonly ScalarKey[];
 
 type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
@@ -111,6 +120,30 @@ export function projectileKey(p: Readonly<ProjectileState>): string {
   return `${p.owner}:${p.spawnTick}:${p.slot}`;
 }
 
+/**
+ * A path being drawn for a drawn spell, or one that has been and is letting
+ * its projectiles go (strokes.ts). Everything else about it (where the
+ * projectiles appear, and when) follows from this and the SpellDef.
+ */
+export interface StrokeState {
+  /** With owner, a stable identity across client and server. */
+  owner: number;
+  startTick: number;
+  slot: number;
+  /** SpellId. */
+  spell: number;
+  /** Tick the drawing was finished and cast, or -1 while drawing. */
+  castTick: number;
+  /** x, y, x, y... in units: a point every STROKE_SAMPLE_TICKS, then where the pointer is now. */
+  points: number[];
+}
+
+export const STROKE_FIELDS = ['owner', 'startTick', 'slot', 'spell', 'castTick'] as const satisfies readonly (keyof StrokeState)[];
+
+type MissingStrokeField = Exclude<keyof StrokeState, (typeof STROKE_FIELDS)[number] | 'points'>;
+const _allStrokeFields: MissingStrokeField extends never ? true : MissingStrokeField = true;
+void _allStrokeFields;
+
 export interface SimState {
   tick: number;
   rng: number;
@@ -118,17 +151,21 @@ export interface SimState {
   players: PlayerState[];
   /** In spawn order (spawn tick, then owner id): deterministic on every peer. */
   projectiles: ProjectileState[];
+  /** In the order they were started (then owner id). */
+  strokes: StrokeState[];
 }
 
-export const STATE_VERSION = 5;
-const HEADER = 5;
+export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [] });
+
+export const STATE_VERSION = 7;
+const HEADER = 6;
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2;
 
 export function createPlayer(id: number, x: number, y: number, maxMana: number, maxHp: number, loadout: Loadout = []): PlayerState {
   const p: PlayerState = {
     id, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
     dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, buttons: 0, prevButtons: 0,
-    levitating: 0, jumped: 0, aim: 0, viewDelay: 0, hp: maxHp, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
+    levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, slowTicks: 0, slowPct: 0, hp: maxHp, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
     castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, lastHitBy: -1, kills: 0, deaths: 0,
     spell0: NO_SPELL, spell1: NO_SPELL,
     hx: new Array<number>(HISTORY_TICKS).fill(x), hy: new Array<number>(HISTORY_TICKS).fill(y),
@@ -138,12 +175,15 @@ export function createPlayer(id: number, x: number, y: number, maxMana: number, 
 }
 
 export function writeState(s: Readonly<SimState>): Int32Array {
-  const out = new Int32Array(HEADER + s.players.length * PLAYER_INTS + s.projectiles.length * PROJECTILE_FIELDS.length);
+  let size = HEADER + s.players.length * PLAYER_INTS + s.projectiles.length * PROJECTILE_FIELDS.length;
+  for (const k of s.strokes) size += STROKE_FIELDS.length + 1 + k.points.length;
+  const out = new Int32Array(size);
   out[0] = STATE_VERSION;
   out[1] = s.tick;
   out[2] = s.rng;
   out[3] = s.players.length;
   out[4] = s.projectiles.length;
+  out[5] = s.strokes.length;
   let o = HEADER;
   for (const p of s.players) {
     for (const f of PLAYER_FIELDS) out[o++] = p[f];
@@ -151,15 +191,19 @@ export function writeState(s: Readonly<SimState>): Int32Array {
     for (let i = 0; i < HISTORY_TICKS; i++) out[o++] = p.hy[i]!;
   }
   for (const q of s.projectiles) for (const f of PROJECTILE_FIELDS) out[o++] = q[f];
+  for (const k of s.strokes) {
+    for (const f of STROKE_FIELDS) out[o++] = k[f];
+    out[o++] = k.points.length;
+    for (const v of k.points) out[o++] = v;
+  }
   return out;
 }
 
 export function readState(data: Int32Array): SimState {
   if (data[0] !== STATE_VERSION) throw new RangeError(`snapshot version ${data[0]} != ${STATE_VERSION}`);
-  const np = data[3]!, nq = data[4]!;
-  if (np < 0 || nq < 0 || data.length !== HEADER + np * PLAYER_INTS + nq * PROJECTILE_FIELDS.length) {
-    throw new RangeError('snapshot length mismatch');
-  }
+  const np = data[3]!, nq = data[4]!, nk = data[5]!;
+  const fixed = HEADER + np * PLAYER_INTS + nq * PROJECTILE_FIELDS.length;
+  if (!(np >= 0 && nq >= 0 && nk >= 0) || data.length < fixed) throw new RangeError('snapshot length mismatch');
   let o = HEADER;
   const players: PlayerState[] = [];
   for (let i = 0; i < np; i++) {
@@ -175,17 +219,25 @@ export function readState(data: Int32Array): SimState {
     for (const f of PROJECTILE_FIELDS) q[f] = data[o++]!;
     projectiles.push(q);
   }
-  return { tick: data[1]!, rng: data[2]!, players, projectiles };
+  const strokes: StrokeState[] = [];
+  for (let i = 0; i < nk; i++) {
+    const n = data[o + STROKE_FIELDS.length] ?? -1, end = o + STROKE_FIELDS.length + 1 + n;
+    if (n < 0 || n % 2 !== 0 || end > data.length) throw new RangeError('snapshot length mismatch');
+    const k = {} as StrokeState;
+    for (const f of STROKE_FIELDS) k[f] = data[o++]!;
+    k.points = [...data.subarray(o + 1, end)];
+    o = end;
+    strokes.push(k);
+  }
+  if (o !== data.length) throw new RangeError('snapshot length mismatch');
+  return { tick: data[1]!, rng: data[2]!, players, projectiles, strokes };
 }
 
 /**
  * Copies `src` into `dst`, reusing dst's objects. For keeping the previous
  * tick around (render interpolation) without allocating per tick.
  */
-export function copyState(
-  src: Readonly<SimState>,
-  dst: SimState = { tick: 0, rng: 0, players: [], projectiles: [] },
-): SimState {
+export function copyState(src: Readonly<SimState>, dst: SimState = emptyState()): SimState {
   dst.tick = src.tick;
   dst.rng = src.rng;
   for (let i = 0; i < src.players.length; i++) {
@@ -211,5 +263,6 @@ export function copyState(
     for (const f of PROJECTILE_FIELDS) to[f] = from[f];
   }
   dst.projectiles.length = src.projectiles.length;
+  dst.strokes = src.strokes.map((k) => ({ ...k, points: [...k.points] })); // few, and only now and then
   return dst;
 }

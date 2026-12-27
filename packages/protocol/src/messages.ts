@@ -12,7 +12,7 @@ import type { Channel } from './transport.js';
  * - inputs and snapshots carry the round they belong to, because ticks start
  *   again at 0 every round.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 16;
@@ -23,7 +23,7 @@ export const TEST_LOBBY_ID = 'test';
 export const MAX_ID_LENGTH = 32;
 export const MAX_REASON_LENGTH = 120;
 /** Generous bound on snapshot/config payloads (ints). */
-const MAX_INTS = 4096;
+const MAX_INTS = 8192;
 /** Rows in a roster or score table: every possible player id. */
 const MAX_ROWS = 256;
 

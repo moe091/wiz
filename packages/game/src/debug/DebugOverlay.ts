@@ -19,7 +19,9 @@ export interface DebugOptions {
 const enum TrailKind { Ground, Air, Dash, Levitate }
 const TRAIL_COLOR = [0x5e81ac, 0x88c0d0, 0xb48ead, 0xa3be8c];
 const TRAIL_LEN = 300;
-const COLORS = { contact: 0xffd166, velocity: 0xff6b6b, grid: 0xffffff, hitbox: 0x00e5ff, projectileBox: 0xff4081 };
+const COLORS = { contact: 0xffd166, velocity: 0xff6b6b, grid: 0xffffff, hitbox: 0x00e5ff, projectileBox: 0xff2020 };
+/** How long the box of a projectile stays where it hit, fading (ms). */
+const IMPACT_MS = 700;
 const MOVEMENT_EVENTS = new Set(['jump', 'land', 'dash', 'dropThrough', 'crushed']);
 
 function kindOf(p: Readonly<PlayerState>): TrailKind {
@@ -39,6 +41,9 @@ export class DebugOverlay implements SceneLayer {
   private labelTexts: Phaser.GameObjects.Text[] = [];
   private readonly trails = new Map<number, { x: number; y: number; kind: TrailKind }[]>();
   private lastTick = -1;
+  /** The box each projectile was last seen with, by caster and spawn tick, and those that have hit something. */
+  private boxes = new Map<string, { size: number; tail: number }>();
+  private impacts: { x: number; y: number; size: number; tail: number; age: number }[] = [];
 
   constructor(private readonly labels: readonly MapLabel[]) {}
 
@@ -69,7 +74,7 @@ export class DebugOverlay implements SceneLayer {
     for (const t of this.labelTexts) t.setVisible(false);
   }
 
-  update({ view, events }: FrameResult): void {
+  update({ view, events }: FrameResult, frameMs: number): void {
     if (view.tick < this.lastTick) this.clearTrails(); // session was reset
     if (view.tick !== this.lastTick) this.record(view);
     this.lastTick = view.tick;
@@ -94,8 +99,20 @@ export class DebugOverlay implements SceneLayer {
     if (this.opts.hitboxes) {
       over.lineStyle(1, COLORS.hitbox, 1);
       for (const pose of view.players.values()) if (pose.state.respawnTicks === 0) over.strokeRect(pose.x, pose.y, w, h);
-      over.lineStyle(1, COLORS.projectileBox, 1);
-      for (const q of view.projectiles) over.strokeRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
+      const box = (x: number, y: number, size: number, tail: number, alpha: number): void => {
+        over.fillStyle(COLORS.projectileBox, 0.35 * alpha).fillRect(x - size / 2, y - size / 2 - tail, size, size + tail);
+        over.lineStyle(1, COLORS.projectileBox, alpha).strokeRect(x - size / 2, y - size / 2 - tail, size, size + tail);
+      };
+      // Many hit someone the moment they appear, so also show where.
+      for (const e of events) {
+        if (e.type !== 'explode') continue;
+        const { size, tail } = this.boxes.get(`${e.player}:${e.value}`) ?? { size: toPx(view.spells[e.other]?.size ?? 0), tail: 0 };
+        this.impacts.push({ x: toPx(e.x), y: toPx(e.y), size, tail, age: 0 });
+      }
+      this.boxes = new Map(view.projectiles.map((q) => [`${q.state.owner}:${q.state.spawnTick}`, q]));
+      for (const q of view.projectiles) box(q.x, q.y, q.size, q.tail, 1);
+      this.impacts = this.impacts.filter((i) => (i.age += frameMs) < IMPACT_MS);
+      for (const i of this.impacts) box(i.x, i.y, i.size, i.tail, 1 - i.age / IMPACT_MS);
     }
 
     for (const pose of view.players.values()) {

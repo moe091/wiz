@@ -3,7 +3,7 @@ import type { RenderView } from '../../core/RenderView.js';
 import type { CharacterDef } from '../anim/characters.js';
 import { PLAYER_ANIMS, pickPlayerLook, type PlayerAnim } from '../anim/playerAnim.js';
 import { toPx } from '../draw.js';
-import { isDead, playerColor, spawnBlink, type PlayerBodies } from './PlayerBodies.js';
+import { CHILL_COLOR, chill, isDead, playerColor, spawnBlink, type PlayerBodies } from './PlayerBodies.js';
 
 /** How long a player flashes white after losing health (ms). */
 const HIT_FLASH_MS = 90;
@@ -100,7 +100,7 @@ export class SpriteBodies implements PlayerBodies {
       if (p.hp < body.hp) body.flashUntil = timeMs + HIT_FLASH_MS;
       body.hp = p.hp;
       if (timeMs < body.flashUntil) sprite.setTintMode(Phaser.TintModes.FILL).setTint(0xffffff);
-      else sprite.setTintMode(Phaser.TintModes.MULTIPLY).setTint(lighten(playerColor(id), 0.35));
+      else sprite.setTintMode(Phaser.TintModes.MULTIPLY).setTint(mix(mix(playerColor(id), 0xffffff, 0.35), CHILL_COLOR, 0.85 * chill(p)));
     }
     for (const [id, body] of this.bodies) {
       if (!view.players.has(id)) {
@@ -128,8 +128,11 @@ export class SpriteBodies implements PlayerBodies {
   }
 }
 
-/** Mixes a colour towards white by `t` (0..1). */
-function lighten(c: number, t: number): number {
-  const mix = (v: number): number => Math.round(v + (255 - v) * t);
-  return (mix(c >> 16) << 16) | (mix((c >> 8) & 255) << 8) | mix(c & 255);
+/** The colour a fraction `t` (0..1) of the way from `a` to `b`. */
+function mix(a: number, b: number, t: number): number {
+  const channel = (shift: number): number => {
+    const from = (a >> shift) & 255, to = (b >> shift) & 255;
+    return Math.round(from + (to - from) * t) << shift;
+  };
+  return channel(16) | channel(8) | channel(0);
 }

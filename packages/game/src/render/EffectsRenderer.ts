@@ -25,6 +25,7 @@ export class EffectsRenderer {
     for (const e of events) {
       switch (e.type) {
         case 'explode':
+          if (spellLook(e.other).shape !== 'ball') break; // spikes shatter: SpikeRenderer
           this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), e.other);
           break;
         case 'hit':

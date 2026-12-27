@@ -8,7 +8,7 @@ import { NO_ONE_WAY } from './world.js';
 
 /*
  * Projectiles, damage, death and respawn. Runs after movement each step:
- * casting (casting.ts) -> projectiles -> history. Everything is integer and in a
+ * casting (casting.ts, strokes.ts) -> projectiles -> history. Everything is integer and in a
  * fixed order (players by id, projectiles by spawn order), so client
  * prediction, server and replays agree exactly.
  */
@@ -57,6 +57,7 @@ export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
   p.dashTicks = 0;
   p.levitating = 0;
   p.castSlot = -1;
+  p.slowTicks = 0;
   p.grounded = 0;
   p.groundId = -1;
   if (attacker >= 0 && attacker !== p.id) {
@@ -109,28 +110,43 @@ function firstContact(x0: number, y0: number, x1: number, y1: number, blocked: (
   return lo;
 }
 
+/** The height at which a projectile that just drops (from rest) appeared. */
+export function dropStart(q: Readonly<ProjectileState>, def: SpellDef): number {
+  return q.y - idiv(def.gravity * q.age * (q.age + 1), 2);
+}
+
+/** How far the hitbox against players reaches up beyond its square, at height y: never past where it appeared. */
+export function hitTail(def: SpellDef, top: number, y: number): number {
+  return Math.min(def.tail, Math.max(0, y - top));
+}
+
 function stepProjectile(ctx: StepContext, q: ProjectileState): boolean {
   const def = ctx.spells[q.spell];
+  const top = def ? dropStart(q, def) : 0;
   if (!def || ++q.age > def.lifetimeTicks) return false;
   q.vy += def.gravity;
   const half = def.size >> 1, terrainHalf = def.terrainSize >> 1;
+  const target = (x: number, y: number): PlayerState | null =>
+    playerAt(ctx, q, x, y, half, def.size, hitTail(def, top, y));
   // Sub-steps shorter than either hitbox, so nothing thin is skipped.
   const maxStep = Math.max(1, Math.min(def.size, def.terrainSize) - 1);
   const dist = Math.max(Math.abs(q.vx), Math.abs(q.vy));
   const n = Math.max(1, idiv(dist + maxStep - 1, maxStep));
   const sx = q.x, sy = q.y;
+  // Still inside what it appeared in: never happens to one that has been free, since that stops outside.
+  const inTerrain = q.age <= def.terrainGraceTicks && terrainAt(ctx, sx, sy, terrainHalf, def.terrainSize);
   let fx = sx, fy = sy; // last free position
   for (let k = 1; k <= n; k++) {
     const nx = sx + idiv(q.vx * k, n), ny = sy + idiv(q.vy * k, n);
-    if (playerAt(ctx, q, nx, ny, half, def.size)) {
-      const t = firstContact(fx, fy, nx, ny, (x, y) => playerAt(ctx, q, x, y, half, def.size) !== null);
-      const victim = playerAt(ctx, q, along(fx, nx, t + 1), along(fy, ny, t + 1), half, def.size)!;
+    if (target(nx, ny)) {
+      const t = firstContact(fx, fy, nx, ny, (x, y) => target(x, y) !== null);
+      const victim = target(along(fx, nx, t + 1), along(fy, ny, t + 1))!;
       q.x = along(fx, nx, t); // just outside, so the blast pushes the victim away and not onwards from within
       q.y = along(fy, ny, t);
       directHit(ctx, q, def, victim);
       return false;
     }
-    if (terrainAt(ctx, nx, ny, terrainHalf, def.terrainSize)) {
+    if (!inTerrain && terrainAt(ctx, nx, ny, terrainHalf, def.terrainSize)) {
       const t = firstContact(fx, fy, nx, ny, (x, y) => terrainAt(ctx, x, y, terrainHalf, def.terrainSize));
       q.x = along(fx, nx, t);
       q.y = along(fy, ny, t);
@@ -150,6 +166,11 @@ function terrainAt(ctx: StepContext, x: number, y: number, half: number, size: n
   return ctx.collider.firstOverlap(x - half, y - half, x - half + size, y - half + size, NO_ONE_WAY, -1) >= 0;
 }
 
+/** How far back a spell cast by someone with this view delay checks its targets (lag compensation). */
+export function rewindFor(ctx: StepContext, viewDelay: number): number {
+  return Math.min(viewDelay, ctx.cfg.maxRewindTicks);
+}
+
 const box = { x: 0, y: 0 };
 
 /** Where target p was `rewind` ticks ago (its current position when rewind is 0). */
@@ -166,9 +187,9 @@ function rewoundPosition(ctx: StepContext, p: Readonly<PlayerState>, rewind: num
 }
 
 /** Lowest-id vulnerable player (not the owner) overlapping the projectile, rewound for lag compensation. */
-function playerAt(ctx: StepContext, q: ProjectileState, x: number, y: number, half: number, size: number): PlayerState | null {
+function playerAt(ctx: StepContext, q: ProjectileState, x: number, y: number, half: number, size: number, tail: number): PlayerState | null {
   const { width, height } = ctx.cfg;
-  const x0 = x - half, y0 = y - half, x1 = x0 + size, y1 = y0 + size;
+  const x0 = x - half, y0 = y - half - tail, x1 = x0 + size, y1 = y - half + size;
   for (const p of ctx.state.players) {
     if (p.id === q.owner || !isVulnerable(p)) continue;
     rewoundPosition(ctx, p, q.rewind, box);
@@ -180,7 +201,11 @@ function playerAt(ctx: StepContext, q: ProjectileState, x: number, y: number, ha
 function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {
   knockback(victim, q.vx, q.vy, def.directKnockback);
   applyDamage(ctx, victim, def.directDamage, q.owner);
-  if (def.splashRadius > 0) explode(ctx, q, def, victim);
+  if (def.slowTicks > 0 && isAlive(victim)) {
+    victim.slowTicks = def.slowTicks;
+    victim.slowPct = def.slowPct;
+  }
+  explode(ctx, q, def, victim);
 }
 
 /**

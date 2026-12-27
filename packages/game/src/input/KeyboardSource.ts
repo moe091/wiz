@@ -14,10 +14,15 @@ const AIM_8: readonly (readonly number[])[] = [
 /** Where the aim originates on screen (the player's hand), in client pixels; null if unknown. */
 export type AimOrigin = () => { x: number; y: number } | null;
 
+/** The world position (px) under a point on screen (client pixels); null if unknown. */
+export type ToWorld = (x: number, y: number) => { x: number; y: number } | null;
+
 export interface MouseOptions {
   readonly device: PointerDevice;
   readonly bindings: Readonly<Partial<Record<Action, readonly number[]>>>;
   readonly origin: AimOrigin;
+  /** What the pointer is over, for drawn spells. */
+  readonly toWorld?: ToWorld;
 }
 
 /**
@@ -60,6 +65,7 @@ export class KeyboardSource implements InputSource {
     if (dir >= 0) this.keyAim = dir;
 
     const m = this.mouse;
+    let pointX = 0, pointY = 0;
     if (m) {
       if (m.device.moves > 0) this.mouseUsed = true;
       // Recomputed every tick: the player moves even when the pointer doesn't.
@@ -69,8 +75,13 @@ export class KeyboardSource implements InputSource {
         this.mouseAim = ((Math.round(turns * AIM_STEPS) % AIM_STEPS) + AIM_STEPS) % AIM_STEPS;
       }
     }
+    const point = m && this.mouseUsed ? m.toWorld?.(m.device.x, m.device.y) : null;
+    if (point) {
+      pointX = Math.round(point.x);
+      pointY = Math.round(point.y);
+    }
     // A cast key aims with the keys; a click (or no cast) aims with the mouse once it has been used.
     const useMouse = this.mouseUsed && !(castByKey && !castByMouse);
-    return { buttons, aim: useMouse ? this.mouseAim : this.keyAim, viewDelay: 0 };
+    return { buttons, aim: useMouse ? this.mouseAim : this.keyAim, viewDelay: 0, pointX, pointY };
   }
 }

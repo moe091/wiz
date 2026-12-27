@@ -69,13 +69,13 @@ export class BotBrain {
     const buttons = this.move(self, target) | (this.dir > 0 ? Button.Right : Button.Left);
     this.lastX = self.x;
 
-    if (!target) return { buttons, aim: this.dir > 0 ? 0 : AIM_STEPS / 2, viewDelay: 0 };
+    if (!target) return { ...NEUTRAL_INPUT, buttons, aim: this.dir > 0 ? 0 : AIM_STEPS / 2 };
     let aim = aimAt(target.x - self.x, target.y - self.y, target.vx, target.vy);
     const near = Math.hypot(target.x - self.x, target.y - self.y) < RANGE;
-    if (--this.castIn > 0 || !near || !this.shoot) return { buttons, aim, viewDelay: 0 };
+    if (--this.castIn > 0 || !near || !this.shoot) return { ...NEUTRAL_INPUT, buttons, aim };
     this.castIn = 40 + this.rand(60);
     aim = (aim + this.rand(2 * SPREAD + 1) - SPREAD + AIM_STEPS) % AIM_STEPS;
-    return { buttons: buttons | Button.Cast1, aim, viewDelay: 0 };
+    return { ...NEUTRAL_INPUT, buttons: buttons | Button.Cast1, aim };
   }
 
   private move(self: BotSense['self'], target: BotSense['target']): number {

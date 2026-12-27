@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
+import { SPELL_SLOTS } from '@wiz/sim';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import type { RenderView } from '../core/RenderView.js';
 import type { Session } from '../core/Session.js';
@@ -9,9 +10,19 @@ import { playerColor } from './players/PlayerBodies.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
 import { Fire } from './Fire.js';
 import type { CharacterDef } from './anim/characters.js';
+import { spellLook } from './spellLooks.js';
 import { loadCharacter } from './players/SpriteBodies.js';
 import type { LevelLook } from './world/scenery/look.js';
 import { WorldRenderer, type GraphicsMode } from './WorldRenderer.js';
+
+/** An ability on cooldown (ticks). */
+export interface Ability {
+  readonly icon: 'dash' | 'spikes';
+  readonly left: number;
+  readonly total: number;
+  /** CSS colour. */
+  readonly color: string;
+}
 
 /**
  * Optional extra drawing/UI attached to the scene (debug overlay, HUD, and
@@ -87,7 +98,7 @@ export class GameScene extends Phaser.Scene {
   override update(_time: number, delta: number): void {
     const frame = this.loop.frame(delta);
     this.lastView = frame.view;
-    this.world.update(frame.view, delta);
+    this.world.update(frame.view, delta, frame.events);
     this.effects.update(frame.view, frame.events);
     this.camera.update(frame.view, delta);
     this.world.updateScenery(frame.view, this.cameras.main);
@@ -99,12 +110,17 @@ export class GameScene extends Phaser.Scene {
     return this.lastView;
   }
 
-  /** Each local player's dash cooldown (ticks) and colour, for the ability bar. */
-  dashCooldowns(): { left: number; total: number; color: string }[] {
+  /** The local players' abilities that take a while to come back, for the ability bar. */
+  abilities(): Ability[] {
     const v = this.lastView;
-    return (v?.localPlayerIds ?? []).flatMap((id) => {
+    return (v?.localPlayerIds ?? []).flatMap((id): Ability[] => {
       const p = v!.players.get(id)?.state;
-      return p ? [{ left: p.dashCooldown, total: v!.playerConfig.dashCooldownTicks, color: css(vivid(playerColor(id))) }] : [];
+      if (!p) return [];
+      const dash: Ability = { icon: 'dash', left: p.dashCooldown, total: v!.playerConfig.dashCooldownTicks, color: css(vivid(playerColor(id))) };
+      return [dash, ...SPELL_SLOTS.flatMap((s): Ability[] => {
+        const def = v!.spells[p[s.spell]], look = spellLook(p[s.spell]);
+        return def && look.icon ? [{ icon: look.icon, left: p[s.cooldown], total: def.cooldownTicks, color: css(look.glow) }] : [];
+      })];
     });
   }
 
@@ -124,6 +140,16 @@ export class GameScene extends Phaser.Scene {
     return {
       x: bounds.left + (cam.x + (wx - cam.worldView.x) * cam.zoom) * scale,
       y: bounds.top + (cam.y + (wy - cam.worldView.y) * cam.zoom) * scale,
+    };
+  }
+
+  /** The world position (px) under a point on the page (client pixels). Null before the first frame. */
+  toWorld(clientX: number, clientY: number): { x: number; y: number } | null {
+    if (!this.lastView) return null;
+    const cam = this.cameras.main, bounds = this.game.canvas.getBoundingClientRect(), scale = this.scale.width / bounds.width;
+    return {
+      x: cam.worldView.x + ((clientX - bounds.left) * scale - cam.x) / cam.zoom,
+      y: cam.worldView.y + ((clientY - bounds.top) * scale - cam.y) / cam.zoom,
     };
   }
 }

@@ -11,6 +11,7 @@
 | `npm run dev:server` | Only the game server (port 8787) |
 | `npm run check` | Type checks, lint and all tests |
 | `npm run art` | Repack sprites after adding or changing art |
+| `npm run deploy` | Puts the game on the server. `deploy:fast` skips the checks, `deploy:rollback` undoes it, `deploy:logs` shows its output. First time: `docs/DEPLOY.md` |
 
 Stop with Ctrl+C.
 
@@ -70,11 +71,13 @@ Keep it visible: browsers pause hidden and minimized windows.
 
 | Key | What it does |
 |---|---|
+| Left click | Fireball, at the mouse |
+| Right click + drag | Ice spikes: draw a line and let go (hold for at least 0.2 s), they fall from ten points along it |
 | Tab (hold) | Scoreboard |
 | Esc | Leave to the menu |
 | U | Hide or show all debug UI. While hidden, the debug keys below are off, so you can't hit one by accident |
 | P / N / M | Pause / step one tick / slow motion (sandbox) |
 | R | Reset (sandbox) |
-| H / T / V | Hitboxes / trails / velocity lines |
+| H / T / V | Hitboxes (players blue, spells red; a red box stays for a moment where a spell hit) / trails / velocity lines |
 | Mouse wheel | Zoom |
 | 1–5 | Level look switches |

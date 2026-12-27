@@ -20,7 +20,7 @@ function script(seed: number): () => InputFrame {
     if (t % 300 > 240) buttons |= Button.Levitate;
     if (t % 45 < 3) buttons |= Button.Cast1;
     const aim = (t * 97) % AIM_STEPS;
-    return { buttons, aim, viewDelay: 0 };
+    return { buttons, aim, viewDelay: 0, pointX: 0, pointY: 0 };
   };
 }
 
@@ -127,6 +127,62 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.targetSlack).toBeGreaterThan(2); // adapted to the jitter
   });
 
+  it('drawn spells: predicted exactly for the one drawing, and seen by the others while being drawn', () => {
+    let n = 0;
+    const artist = (): InputFrame => {
+      const t = n++ % 400;
+      return { ...NEUTRAL_INPUT, buttons: t < 40 ? Button.Cast2 : 0, pointX: 200 + t * 12, pointY: 1100 - ((t * 7) % 90) };
+    };
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT]);
+    w.run(2000);
+    const [a, b] = [w.clients[0]!, w.clients[1]!];
+    const id = a.session.localPlayerIds[0]!;
+    const wrong = a.session.stats.mispredictions;
+    let drawing = 0, spikes = 0;
+    const drops = [new Map<string, string>(), new Map<string, string>()];
+    for (let i = 0; i < 900; i++) {
+      w.run(16);
+      [a, b].forEach((c, k) => {
+        const view = c.session.view(1);
+        for (const s of view.strokes) {
+          expect(s.owner).toBe(id);
+          if (s.sinceCast > 12) drops[k]!.set(s.key, JSON.stringify(s.drops)); // settled by now
+          if (k === 1 && s.sinceCast < 0) drawing++;
+        }
+        if (k === 1) spikes = Math.max(spikes, view.projectiles.length);
+      });
+    }
+    expect(a.session.stats.mispredictions).toBe(wrong);
+    expect(drops[0]!.size).toBeGreaterThanOrEqual(2);
+    expect([...drops[1]!]).toEqual([...drops[0]!]); // both see the spikes coming in the same places
+    expect(drawing).toBeGreaterThan(20);
+    expect(spikes).toBeGreaterThan(3);
+    expect(a.events.filter((e) => e.type === 'cast' && e.other === 1).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('spikes that hit the moment they appear break once on every screen', () => {
+    let n = 0;
+    const artist = (): InputFrame => {
+      const t = n++ % 420; // right across the other player, who stands at 250
+      return { ...NEUTRAL_INPUT, buttons: t > 60 && t < 80 ? Button.Cast2 : 0, pointX: 190 + Math.max(0, t - 60) * 7, pointY: 1382 };
+    };
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT]);
+    const real = new Set<string>();
+    const sim = w.match.round.sim, step = sim.step.bind(sim);
+    sim.step = () => {
+      const events = step();
+      for (const e of events) if (e.type === 'explode') real.add(`${e.player}:${e.value}`);
+      return events;
+    };
+    w.run(16_000);
+    expect(real.size).toBeGreaterThan(3);
+    for (const c of w.clients) {
+      const seen = c.events.filter((e) => e.type === 'explode').map((e) => `${e.player}:${e.value}`);
+      expect(seen.filter((k) => real.has(k)).sort()).toEqual([...real].sort());
+      expect(new Set(seen).size).toBe(seen.length);
+    }
+  });
+
   it('draws remote players from snapshots, behind the server', () => {
     const w = world({ latencyMs: 30, jitterMs: 5, loss: 0 }, 2);
     w.run(3000);
@@ -135,9 +191,9 @@ describe('OnlineSession over a simulated network', () => {
     expect([...view.players.keys()].sort()).toEqual([0, 1]);
     const drawn = view.players.get(1)!;
     const server = w.match.round.sim.getPlayer(1)!;
-    // Shown in the past: a few ticks behind, never ahead by more than rounding.
-    expect(a!.session.stats.remoteDelay).toBeGreaterThan(1);
-    expect(a!.session.stats.remoteDelay).toBeLessThan(6);
+    // Shown in the past, but no more than this link needs.
+    expect(a!.session.stats.remoteDelay).toBeGreaterThanOrEqual(0);
+    expect(a!.session.stats.remoteDelay).toBeLessThan(2);
     // Fireball knockback makes players fast; a few ticks behind can be over 100 px.
     expect(Math.abs(drawn.x - server.x / SUBPX)).toBeLessThan(160);
   });
@@ -197,7 +253,7 @@ describe('OnlineSession over a simulated network', () => {
   it('fights: hits land, damage and deaths are authoritative and delivered once', () => {
     // One player stands still; the other throws fireballs at it.
     let n = 0; // fires both ways, so it hits whichever side the victim spawned on
-    const shooter = (): InputFrame => ({ buttons: Button.Cast1, aim: (n++ >> 5) % 2 ? AIM_STEPS / 2 : 0, viewDelay: 0 });
+    const shooter = (): InputFrame => ({ buttons: Button.Cast1, aim: (n++ >> 5) % 2 ? AIM_STEPS / 2 : 0, viewDelay: 0, pointX: 0, pointY: 0 });
     const idle = (): InputFrame => NEUTRAL_INPUT;
     const w = world({ latencyMs: 40, jitterMs: 5, loss: 0 }, 2, 3, [shooter, idle]);
     w.run(15_000); // mana limits the fire rate: long enough for a kill
@@ -226,7 +282,7 @@ describe('OnlineSession over a simulated network', () => {
       return () => {
         t++;
         const right = t % 50 < 25;
-        return { buttons: (right ? Button.Right : Button.Left) | Button.Cast1, aim: t % 100 < 50 ? 0 : AIM_STEPS / 2, viewDelay: 0 };
+        return { buttons: (right ? Button.Right : Button.Left) | Button.Cast1, aim: t % 100 < 50 ? 0 : AIM_STEPS / 2, viewDelay: 0, pointX: 0, pointY: 0 };
       };
     };
     const w = world({ latencyMs: 50, jitterMs: 10, loss: 0.03 }, 3, 11, [strafe(0), strafe(17), strafe(31)]);
@@ -340,7 +396,7 @@ describe('rounds online', () => {
 
   it('shows names and running scores', () => {
     let n = 0;
-    const shooter = (): InputFrame => ({ buttons: Button.Cast1, aim: (n++ >> 5) % 2 ? AIM_STEPS / 2 : 0, viewDelay: 0 });
+    const shooter = (): InputFrame => ({ buttons: Button.Cast1, aim: (n++ >> 5) % 2 ? AIM_STEPS / 2 : 0, viewDelay: 0, pointX: 0, pointY: 0 });
     const w = world({ latencyMs: 40, jitterMs: 0, loss: 0 }, 2, 3, [shooter, () => NEUTRAL_INPUT]);
     w.run(1000);
     for (let i = 0; i < 14; i++) {

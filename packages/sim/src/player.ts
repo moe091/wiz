@@ -217,17 +217,17 @@ const DIAG = 46341;
  * reversal, which brakes and comes back along the same line. Speed above
  * dashSpeed (from knockback) is kept; speed below it (from a wall) is regained.
  */
-function steerDash(cfg: PlayerConfig, p: PlayerState, dirX: number, dirY: number, grounded: boolean): void {
+function steerDash(cfg: PlayerConfig, p: PlayerState, dashSpeed: number, dirX: number, dirY: number, grounded: boolean): void {
   const accel = grounded ? cfg.dashAccel : cfg.dashAirAccel;
   const unit = dirX !== 0 && dirY !== 0 ? DIAG : ONE;
   const tx = dirX * unit, ty = dirY * unit;
   const along = idiv(p.vx * tx + p.vy * ty, ONE);
   const across = idiv(p.vy * tx - p.vx * ty, ONE); // > 0: velocity is clockwise of the target
   const cur = isqrt(p.vx * p.vx + p.vy * p.vy);
-  const speed = Math.max(cur, Math.min(cur + accel, cfg.dashSpeed));
+  const speed = Math.max(cur, Math.min(cur + accel, dashSpeed));
 
   if (along < 0 && Math.abs(across) * 4 <= -along) {
-    const fwd = approach(along, cfg.dashSpeed, accel), side = approach(across, 0, accel);
+    const fwd = approach(along, dashSpeed, accel), side = approach(across, 0, accel);
     p.vx = idiv(fwd * tx - side * ty, ONE);
     p.vy = idiv(fwd * ty + side * tx, ONE);
   } else if (cur === 0 || (along > 0 && Math.abs(across) * ONE <= cur * sinA(cfg.dashTurn))) {
@@ -248,6 +248,11 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   p.prevButtons = b;
 
   unstick(ctx, p);
+
+  // Being slowed takes a share of running, dashing and levitating; jumps keep their height, so you never get stuck.
+  if (p.slowTicks > 0) p.slowTicks--;
+  const pct = p.slowTicks > 0 ? 100 - p.slowPct : 100;
+  const runSpeed = idiv(cfg.maxRunSpeed * pct, 100), dashSpeed = idiv(cfg.dashSpeed * pct, 100), riseVy = idiv(cfg.levitateTargetVy * pct, 100);
 
   if (p.dashCooldown > 0) p.dashCooldown--;
   if (p.dropTicks > 0) p.dropTicks--;
@@ -276,11 +281,11 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
       p.vx = idiv(p.vx * cfg.dashEndSpeedPct, 100);
       p.vy = idiv(p.vy * cfg.dashEndSpeedPct, 100);
     } else if (dirX !== 0 || dashY !== 0) {
-      steerDash(cfg, p, dirX, dashY, grounded);
+      steerDash(cfg, p, dashSpeed, dirX, dashY, grounded);
     }
   } else if (pressed & Button.Dash && p.dashCooldown === 0 && p.mana >= cfg.dashManaCost) {
     const dx = dirX === 0 && dashY === 0 ? p.facing : dirX;
-    const speed = dx !== 0 && dashY !== 0 ? idiv(cfg.dashSpeed * DIAG, ONE) : cfg.dashSpeed;
+    const speed = dx !== 0 && dashY !== 0 ? idiv(dashSpeed * DIAG, ONE) : dashSpeed;
     p.vx = dx * speed;
     p.vy = dashY * speed;
     p.dashTicks = cfg.dashTicks;
@@ -293,10 +298,10 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   if (grounded && p.vy < 0) grounded = false;
 
   if (!dashing) {
-    const target = dirX * cfg.maxRunSpeed;
+    const target = dirX * runSpeed;
     // Faster than running (dash, knockback) and holding that way: coast down
     // to run speed, never braking harder than letting go would.
-    const coasting = dirX === 0 || p.vx * dirX > cfg.maxRunSpeed;
+    const coasting = dirX === 0 || p.vx * dirX > runSpeed;
     const accel = grounded
       ? (coasting ? cfg.groundDecel : cfg.groundAccel)
       : (coasting ? cfg.airDecel : cfg.airAccel);
@@ -323,13 +328,13 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
     // the other. It then keeps going until released, landed or out of mana.
     const wantLevitate =
       (b & Button.Levitate) !== 0 ||
-      (cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && (p.levitating !== 0 || p.vy >= cfg.levitateTargetVy));
+      (cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && (p.levitating !== 0 || p.vy >= riseVy));
     p.levitating = !grounded && wantLevitate && p.mana >= cfg.levitateDrainPerTick ? 1 : 0;
 
     if (grounded) {
       p.vy = 0;
     } else if (p.levitating !== 0) {
-      p.vy = approach(p.vy, cfg.levitateTargetVy, cfg.levitateAccel);
+      p.vy = approach(p.vy, riseVy, cfg.levitateAccel);
       spendMana(cfg, p, cfg.levitateDrainPerTick);
     } else {
       // Variable jump height: releasing Jump cuts a jump's rise short, but not a launch from knockback.

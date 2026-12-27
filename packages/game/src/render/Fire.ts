@@ -23,7 +23,7 @@ interface Emitters {
 }
 
 /**
- * Burning particles in a spell's colours: soft flames that die quickly and
+ * Particles in a spell's colours: soft flames that die quickly and
  * pinpoint embers that drift and cool down. Purely visual, so random.
  */
 export class Fire {
@@ -47,6 +47,13 @@ export class Fire {
         emitter.emitParticleAt(x0 + (x1 - x0) * t + jitter(spread), y0 + (y1 - y0) * t + jitter(spread), 1);
       }
     }
+  }
+
+  /** A few embers left hanging around a point. */
+  sparks(spell: number, x: number, y: number, count: number, spread: number): void {
+    const { embers } = this.emitters(spell);
+    this.reach = 0;
+    for (let i = 0; i < count; i++) embers.emitParticleAt(x + jitter(spread), y + jitter(spread), 1);
   }
 
   /** Fire flying out to at most `radius` px. */

@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
+import type { SimEvent } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import type { Fire } from '../Fire.js';
+import { SpikeRenderer } from './SpikeRenderer.js';
 import { spellLook } from '../spellLooks.js';
 import { glowTexture } from '../textures.js';
 
@@ -17,20 +19,24 @@ interface Ball {
   seen: boolean;
 }
 
-/** Spell projectiles: a white-hot ball in a glow of the spell's colours, trailing fire. */
+/** Spell projectiles: a white-hot ball in a glow of the spell's colours, trailing fire. Spikes have their own renderer. */
 export class ProjectileRenderer {
   private readonly g: Phaser.GameObjects.Graphics;
   private readonly balls = new Map<string, Ball>();
+  private readonly spikes: SpikeRenderer;
 
   constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {
     this.g = scene.add.graphics().setDepth(12);
+    this.spikes = new SpikeRenderer(scene, fire);
   }
 
-  update(view: RenderView, timeMs: number): void {
+  update(view: RenderView, timeMs: number, events: readonly SimEvent[]): void {
+    this.spikes.update(view, timeMs, events);
     const g = this.g.clear();
     for (const b of this.balls.values()) b.seen = false;
     for (const q of view.projectiles) {
-      const { core, glow, radius: r } = spellLook(q.state.spell);
+      const { shape, core, glow, radius: r } = spellLook(q.state.spell);
+      if (shape !== 'ball') continue;
       const flicker = 1 + 0.08 * Math.sin(timeMs / 40 + q.state.spawnTick) + 0.05 * Math.sin(timeMs / 17);
       const ball = this.track(q.key, q.state.spell, q.x, q.y);
       ball.halo.setPosition(q.x, q.y).setDisplaySize(r * 7 * flicker, r * 7 * flicker);

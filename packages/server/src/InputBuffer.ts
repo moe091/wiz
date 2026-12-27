@@ -1,10 +1,14 @@
 import { NEUTRAL_INPUT, type InputFrame } from '@wiz/sim';
 
+/** Missing inputs in a row before we stop guessing: whatever was held is let go. */
+const GIVE_UP = 30;
+
 /**
  * One player's inputs keyed by tick. Inputs arrive redundantly, early, late
  * or out of order; the server takes exactly one per tick. A missing input
  * repeats the last one used (the most likely guess, and what the client's
- * prediction of remote players assumes too).
+ * prediction of remote players assumes too), but not for ever: someone whose
+ * connection died would keep running.
  */
 export class InputBuffer {
   private readonly frames = new Map<number, InputFrame>();
@@ -14,6 +18,8 @@ export class InputBuffer {
   received = 0;
   late = 0;
   missed = 0;
+  /** Missing inputs in a row, up to now. */
+  gap = 0;
 
   constructor(private readonly maxLead: number) {}
 
@@ -40,8 +46,13 @@ export class InputBuffer {
   /** Input for `tick`, consuming it and everything older. */
   take(tick: number): InputFrame {
     const f = this.frames.get(tick);
-    if (f) this.last = f;
-    else this.missed++;
+    if (f) {
+      this.last = f;
+      this.gap = 0;
+    } else {
+      this.missed++;
+      if (++this.gap >= GIVE_UP) this.last = NEUTRAL_INPUT;
+    }
     for (const t of this.frames.keys()) if (t <= tick) this.frames.delete(t);
     return this.last;
   }

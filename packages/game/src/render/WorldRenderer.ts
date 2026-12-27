@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
-import type { CompiledMap } from '@wiz/sim';
+import type { CompiledMap, SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import type { CharacterDef } from './anim/characters.js';
 import type { Fire } from './Fire.js';
+import { Chills } from './players/Chills.js';
 import { DashTrails } from './players/DashTrails.js';
 import { DebugBodies } from './players/DebugBodies.js';
 import { Nameplates } from './players/Nameplates.js';
@@ -11,6 +12,7 @@ import type { PlayerBodies } from './players/PlayerBodies.js';
 import { SpriteBodies, createCharacterAnims } from './players/SpriteBodies.js';
 import { DebugTerrain } from './world/DebugTerrain.js';
 import { ProjectileRenderer } from './world/ProjectileRenderer.js';
+import { StrokeRenderer } from './world/StrokeRenderer.js';
 import type { LevelLook } from './world/scenery/look.js';
 import type { Terrain } from './world/Terrain.js';
 import { THEMES, type LevelArt } from './world/themes/index.js';
@@ -29,7 +31,9 @@ export class WorldRenderer {
   private readonly terrain: Terrain;
   private readonly bodies: PlayerBodies;
   private readonly dashTrails: DashTrails;
+  private readonly chills: Chills;
   private readonly projectiles: ProjectileRenderer;
+  private readonly strokes: StrokeRenderer;
   private readonly nameplates: Nameplates;
   /** The level in its theme; null in debug mode. */
   private readonly art: LevelArt | null;
@@ -50,16 +54,20 @@ export class WorldRenderer {
     this.bodies = anims ? new SpriteBodies(scene, character, anims) : new DebugBodies(scene);
     this.mode = anims ? 'sprites' : 'debug';
     this.dashTrails = new DashTrails(scene, this.bodies);
+    this.chills = new Chills(scene, fire);
     this.projectiles = new ProjectileRenderer(scene, fire);
+    this.strokes = new StrokeRenderer(scene, fire);
     this.nameplates = new Nameplates(scene);
   }
 
-  update(view: RenderView, frameMs = 16): void {
+  update(view: RenderView, frameMs = 16, events: readonly SimEvent[] = []): void {
     this.time += frameMs;
     this.terrain.update(view);
     this.bodies.update(view, this.time);
     this.dashTrails.update(view, frameMs, this.time);
-    this.projectiles.update(view, this.time);
+    this.chills.update(view, frameMs);
+    this.projectiles.update(view, this.time, events);
+    this.strokes.update(view, frameMs, this.time);
     this.nameplates.update(view, this.bodies.height);
   }
 
