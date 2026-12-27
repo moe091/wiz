@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
+import { senseFor, type BotSense } from '@wiz/server';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
 import {
@@ -76,7 +77,7 @@ class Stage {
     const sources: InputSource[] = twoPlayers
       ? [new KeyboardSource(keyboard, KEYS_SHARED_LEFT), new KeyboardSource(keyboard, KEYS_SHARED_RIGHT)]
       : autopilot !== 'off'
-        ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => this.scene?.surroundings(this.aimPlayer) ?? null })]
+        ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => this.sense() })]
         : [new KeyboardSource(keyboard, KEYS_SOLO, { device: pointer, bindings: MOUSE_SOLO, origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null })];
     this.inputs = new LocalInputs(sources, [keyboard, pointer]);
     const abilities = new AbilityBar($('ui'));
@@ -86,6 +87,12 @@ class Stage {
       this.game?.destroy(true);
       this.inputs.dispose();
     });
+  }
+
+  /** What the autopilot goes by. */
+  private sense(): BotSense | null {
+    const view = this.scene?.view;
+    return view ? senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig) : null;
   }
 
   /** Builds a level ahead of time, showing it empty. That freezes the page for a moment, so do it when nobody is playing. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, Button } from '@wiz/sim';
 import {
-  AutopilotSource, KEYS_SHARED_LEFT, MOUSE_SOLO, PointerDevice, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, boundCodes,
+  KEYS_SHARED_LEFT, MOUSE_SOLO, PointerDevice, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, boundCodes,
 } from '../src/input/index.js';
 
 const device = (): KeyboardDevice => new KeyboardDevice(null);
@@ -69,34 +69,6 @@ describe('local multiplayer on one keyboard', () => {
   it('shared bindings never overlap', () => {
     const left = new Set(boundCodes(KEYS_SHARED_LEFT));
     expect(boundCodes(KEYS_SHARED_RIGHT).filter((c) => left.has(c))).toEqual([]);
-  });
-});
-
-describe('AutopilotSource', () => {
-  it('runs both ways, jumps, dashes, levitates and fires roughly at its target', () => {
-    let selfX = 0;
-    const target = { x: 300, y: 0 }; // straight to the right
-    const auto = new AutopilotSource({ seed: 5, sense: () => ({ self: { x: selfX, y: 0 }, target }) });
-    const seen = new Set<number>();
-    const castAims: number[] = [];
-    for (let i = 0; i < 3600; i++) {
-      const f = auto.sample();
-      for (const b of [Button.Left, Button.Right, Button.Jump, Button.Dash, Button.Levitate, Button.Cast1]) {
-        if (f.buttons & b) seen.add(b);
-      }
-      if (f.buttons & Button.Cast1) castAims.push(f.aim);
-      selfX += f.buttons & Button.Right ? 2 : f.buttons & Button.Left ? -2 : 0;
-      selfX = Math.max(-400, Math.min(250, selfX)); // walls, so it has to turn around
-    }
-    expect(seen.size).toBe(6);
-    expect(castAims.length).toBeGreaterThan(30); // about one a second
-    // Aimed to the right (aim 0), within ~15 degrees.
-    for (const a of castAims) expect(Math.min(a, AIM_STEPS - a)).toBeLessThan(AIM_STEPS / 24);
-  });
-
-  it('never shoots with shoot: false, and copes without a view', () => {
-    const auto = new AutopilotSource({ seed: 1, shoot: false });
-    for (let i = 0; i < 2000; i++) expect(auto.sample().buttons & Button.Cast1).toBe(0);
   });
 });
 

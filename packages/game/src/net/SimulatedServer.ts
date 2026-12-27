@@ -1,6 +1,6 @@
 import { TICK_RATE } from '@wiz/sim';
 import { LoopbackNetwork, TEST_LOBBY_ID, type Connection, type LinkConditions } from '@wiz/protocol';
-import { GameServer, freeForAll, wanderBot, type Level } from '@wiz/server';
+import { GameServer, freeForAll, fighterBot, type Level } from '@wiz/server';
 
 export interface SimulatedServerOptions {
   readonly level: Level;
@@ -30,7 +30,7 @@ export class SimulatedServer {
       id: TEST_LOBBY_ID, name: 'Simulated Lobby', levels: [opts.level], seed: Date.now() | 0,
       mode: freeForAll((opts.roundSeconds ?? 300) * TICK_RATE), intermissionTicks: (opts.intermissionSeconds ?? 15) * TICK_RATE,
     });
-    for (let i = 0; i < (opts.bots ?? 0); i++) lobby.addBot(wanderBot(i + 1));
+    for (let i = 0; i < (opts.bots ?? 0); i++) lobby.addBot(fighterBot(i + 1));
   }
 
   connect(): Connection {

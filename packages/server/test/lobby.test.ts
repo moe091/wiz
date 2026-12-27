@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Button, NEUTRAL_INPUT, readState, type InputFrame } from '@wiz/sim';
 import { LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, decodeServer, encodeClient, type ServerMessage } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
-import { GameServer, InputBuffer, freeForAll, wanderBot, type LobbySettings } from '../src/index.js';
+import { GameServer, InputBuffer, freeForAll, type LobbySettings } from '../src/index.js';
 
 type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
@@ -148,7 +148,7 @@ describe('playing', () => {
 describe('rounds', () => {
   it('ends on time, shows the results, then starts afresh with everyone still there', () => {
     const { join, run, lobby } = setup({ mode: freeForAll(100), intermissionTicks: 60 });
-    lobby().addBot(wanderBot(1));
+    lobby().addBot(() => NEUTRAL_INPUT);
     const a = join('a');
     run(99);
     expect(a.all('roundEnd')).toHaveLength(0);

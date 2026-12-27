@@ -1,4 +1,4 @@
-import { MAX_PLAYER_ID, TICK_RATE, hashConfig, writeConfig, type InputFrame, type PlayerConfig } from '@wiz/sim';
+import { MAX_PLAYER_ID, TICK_RATE, hashConfig, writeConfig, type InputFrame, type PlayerConfig, type Simulation } from '@wiz/sim';
 import { MAX_NAME_LENGTH, PROTOCOL_VERSION, type ClientMessage, type LobbyListing, type ServerMessage } from '@wiz/protocol';
 import type { ClientLink } from './ClientLink.js';
 import type { GameMode } from './GameMode.js';
@@ -22,7 +22,8 @@ export interface LobbySettings {
   readonly seed?: number;
 }
 
-export type Bot = (tick: number) => InputFrame;
+/** Decides player `id`'s input for the next tick. Must not change the simulation. */
+export type Bot = (sim: Simulation, id: number) => InputFrame;
 
 interface Member {
   readonly id: number;
@@ -113,7 +114,7 @@ export class Lobby {
     }
     const { round } = this;
     const t = round.sim.tick;
-    for (const m of this.members.values()) round.setInput(m.id, m.bot ? m.bot(t) : m.inputs.take(t));
+    for (const m of this.members.values()) round.setInput(m.id, m.bot ? m.bot(round.sim, m.id) : m.inputs.take(t));
     round.step();
     if (round.sim.tick % this.opts.snapshotInterval === 0) this.broadcastSnapshot();
     if (round.over) return this.endRound();

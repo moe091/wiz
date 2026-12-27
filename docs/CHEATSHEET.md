@@ -24,7 +24,7 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 
 | Setting | Default | What it does |
 |---|---|---|
-| `BOTS` | 0 | Bots in the test lobby (they wander, never shoot) |
+| `BOTS` | 0 | Bots in the test lobby (they fight you and each other) |
 | `ROUND_SECONDS` | 300 | Match length |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
 | `MAP` | every level in turn | Play only this level, e.g. `level1` |

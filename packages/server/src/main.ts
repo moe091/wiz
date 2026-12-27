@@ -3,7 +3,7 @@ import { WebSocketServer } from 'ws';
 import { TICK_RATE } from '@wiz/sim';
 import { GAME_SERVER_PORT, MAIN_SERVER_PORT, MAX_MESSAGE_BYTES, TEST_LOBBY_ID } from '@wiz/protocol';
 import { MAPS, getMap } from '@wiz/maps';
-import { wanderBot } from './bots.js';
+import { fighterBot } from './bots.js';
 import { freeForAll } from './GameMode.js';
 import { GameServer } from './GameServer.js';
 import { WsConnection } from './node/WsConnection.js';
@@ -31,7 +31,7 @@ const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 const server = new GameServer({
   onError: (e, lobbyId) => console.error(`[server] ${lobbyId ? `lobby "${lobbyId}" failed and was restarted` : 'error in a client message'}:`, e),
   onLobby: (lobby) => {
-    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(wanderBot(i + 1));
+    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(fighterBot(i + 1));
   },
 });
 server.openLobby({

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
+import type { RenderView } from '../core/RenderView.js';
 import type { Session } from '../core/Session.js';
 import { CameraController } from './CameraController.js';
 import { css, mapBounds, toPx, vivid } from './draw.js';
@@ -40,7 +41,7 @@ export class GameScene extends Phaser.Scene {
   world!: WorldRenderer;
   camera!: CameraController;
   effects!: EffectsRenderer;
-  private lastView: FrameResult['view'] | null = null;
+  private lastView: RenderView | null = null;
   /** Overrides the theme's own look. */
   private look: LevelLook | null = null;
   readonly loop: GameLoop;
@@ -93,26 +94,9 @@ export class GameScene extends Phaser.Scene {
     for (const l of this.layers) l.update(frame, delta);
   }
 
-  /**
-   * What a player sees as drawn, in world pixels: its own hand and the
-   * nearest live opponent's centre. For the autopilot test input; null before
-   * the first frame or while the player is dead.
-   */
-  surroundings(playerId: number): { self: { x: number; y: number }; target: { x: number; y: number } | null } | null {
-    const v = this.lastView;
-    const me = v?.players.get(playerId);
-    if (!v || !me || me.state.respawnTicks > 0) return null;
-    const w = toPx(v.playerConfig.width), h = toPx(v.playerConfig.height);
-    const self = { x: me.x + w / 2, y: me.y + h / 3 };
-    let target: { x: number; y: number } | null = null;
-    let best = Infinity;
-    for (const [id, p] of v.players) {
-      if (id === playerId || p.state.respawnTicks > 0) continue;
-      const c = { x: p.x + w / 2, y: p.y + h / 2 };
-      const d = Math.hypot(c.x - self.x, c.y - self.y);
-      if (d < best) [best, target] = [d, c];
-    }
-    return { self, target };
+  /** What was last drawn, or null before the first frame. */
+  get view(): RenderView | null {
+    return this.lastView;
   }
 
   /** Each local player's dash cooldown (ticks) and colour, for the ability bar. */

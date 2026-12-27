@@ -25,7 +25,7 @@ const def: MapEntry['def'] = {
     // Floors with a pit between 1500 and 1700
     r(0, FLOOR, 1500, 400),
     r(1700, FLOOR, 2300, 400),
-    r(1500, 1700, 200, 100),
+    r(1500, FLOOR + 150, 200, 250),
 
     // 30° up, plateau, 45° down
     poly(400, FLOOR, 573, 1300, 573, FLOOR),
