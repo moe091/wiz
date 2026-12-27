@@ -2,7 +2,7 @@
 
 Online multiplayer 2D platformer PvP (spell combat, movement abilities). Server-authoritative netcode with client prediction; browser (Phaser) + Electron/Steam.
 
-**Before touching anything online, or adding any spell, ability or mechanic, read `docs/ARCHITECTURE.md`**: the agreed server design (main server, game servers, lobbies, rounds), the netcode model, and a checklist every new mechanic must pass. Netcode quality is the project's top priority. Keep that file up to date with decisions. Ideas for later (equipment, powerups, points, levels) are in `docs/IDEAS.md`: nothing there is decided.
+**Before touching anything online, or adding any spell, ability or mechanic, read `docs/ARCHITECTURE.md`**: the agreed server design (main server, game servers, lobbies, rounds), the netcode model, and a checklist every new mechanic must pass. Netcode quality is the project's top priority. Keep that file up to date with decisions. Ideas for later (equipment, powerups, points, levels) are in `docs/IDEAS.md`: nothing there is decided. New to the project: start with `docs/handoff/START.md`; keep `docs/handoff/` up to date when plans or decisions change.
 
 ## Layout
 - `packages/sim` — deterministic simulation. No Phaser, DOM or Node APIs. Shared by client and server.

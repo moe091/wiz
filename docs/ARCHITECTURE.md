@@ -64,7 +64,7 @@ The client treats the ticket as opaque. Today it is just the lobby id **[built]*
 - **Every round starts a new sim at tick 0.** Snapshots and inputs carry the round number; anything from another round is ignored.
 - At the end the world freezes, the final standings are sent once, and after the intermission the next round starts (next map in the lobby's list).
 
-FFA rules: 5 minute rounds, 15 s intermission. Rank by kills, then fewest deaths, then most damage; still tied means a draw. Assist: damaged the victim within 10 s before the death, and someone else got the kill. Damage counts health actually removed. Leaving forfeits your score; rejoining starts at zero. Joining mid-round is allowed.
+FFA rules: 5 minute rounds and 15 s intermissions unless the server's settings say otherwise. Rank by kills, then fewest deaths, then most damage; still tied means a draw. Assist: damaged the victim within 10 s before the death, and someone else got the kill. Damage counts health actually removed. Leaving forfeits your score; rejoining starts at zero. Joining mid-round is allowed.
 
 ## 4. Protocol (`packages/protocol`)
 
