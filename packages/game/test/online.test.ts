@@ -4,7 +4,7 @@ import {
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
-import { GameServer, freeForAll } from '@wiz/server';
+import { DropInLobby, GameServer, MatchLobby, freeForAll, shrineBattle } from '@wiz/server';
 import { FixedStepper, GameLoop, LobbyClient, type OnlineSession } from '../src/core/index.js';
 
 const FRAME = 1000 / 60;
@@ -38,9 +38,9 @@ interface Client {
 
 function openServer(roundTicks?: number, intermissionTicks?: number) {
   const server = new GameServer();
-  const lobby = server.openLobby({
+  const lobby = server.openLobby(() => new DropInLobby({
     id: TEST_LOBBY_ID, name: 'test', levels: [arena], mode: freeForAll(roundTicks), ...(intermissionTicks ? { intermissionTicks } : {}),
-  });
+  }));
   return { server, lobby };
 }
 
@@ -113,19 +113,19 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeGreaterThan(70);
     expect(session.stats.rttMs).toBeLessThan(110);
     // The server really applied our inputs: the player moved.
-    expect(w.match.round.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
+    expect(w.match.round!.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
   });
 
   it('stays in sync through 10% loss and 30 ms jitter', () => {
     const w = world({ latencyMs: 50, jitterMs: 30, loss: 0.1 }, 1, 7);
     w.run(3000); // connect and let the clock settle
     const { session } = w.clients[0]!;
-    const missed0 = w.match.clientStats()[0]!.missed, tick0 = w.match.round.sim.tick;
+    const missed0 = w.match.clientStats()[0]!.missed, tick0 = w.match.round!.sim.tick;
     const mis0 = session.stats.mispredictions, snaps0 = session.stats.snapshots;
     w.run(10_000);
     expect(session.ready).toBe(true);
     const missed = w.match.clientStats()[0]!.missed - missed0;
-    expect(missed / (w.match.round.sim.tick - tick0)).toBeLessThan(0.02); // redundancy + jitter margin absorb it
+    expect(missed / (w.match.round!.sim.tick - tick0)).toBeLessThan(0.02); // redundancy + jitter margin absorb it
     expect((session.stats.mispredictions - mis0) / (session.stats.snapshots - snaps0)).toBeLessThan(0.03);
     expect(session.stats.targetSlack).toBeGreaterThan(2); // adapted to the jitter
   });
@@ -171,7 +171,7 @@ describe('OnlineSession over a simulated network', () => {
     };
     const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT]);
     const real = new Set<string>();
-    const sim = w.match.round.sim, step = sim.step.bind(sim);
+    const sim = w.match.round!.sim, step = sim.step.bind(sim);
     sim.step = () => {
       const events = step();
       for (const e of events) if (e.type === 'explode') real.add(`${e.player}:${e.value}`);
@@ -193,7 +193,7 @@ describe('OnlineSession over a simulated network', () => {
     const view = a!.session.view(1);
     expect([...view.players.keys()].sort()).toEqual([0, 1]);
     const drawn = view.players.get(1)!;
-    const server = w.match.round.sim.getPlayer(1)!;
+    const server = w.match.round!.sim.getPlayer(1)!;
     // Shown in the past, but no more than this link needs.
     expect(a!.session.stats.remoteDelay).toBeGreaterThanOrEqual(0);
     expect(a!.session.stats.remoteDelay).toBeLessThan(2);
@@ -246,7 +246,7 @@ describe('OnlineSession over a simulated network', () => {
   it('sends its view delay, so the server knows how far to rewind its hits', () => {
     const w = world({ latencyMs: 50, jitterMs: 0, loss: 0 });
     w.run(3000);
-    const server = w.match.round.sim.getPlayer(0)!;
+    const server = w.match.round!.sim.getPlayer(0)!;
     const { stats } = w.clients[0]!.session;
     // Lead (~ one-way latency + slack) plus interpolation delay, in ticks.
     expect(server.viewDelay).toBeGreaterThan(4);
@@ -263,7 +263,7 @@ describe('OnlineSession over a simulated network', () => {
     const [a, b] = w.clients;
     // Ids follow the order the hellos arrived in, which jitter can swap.
     const shooterId = a!.session.localPlayerIds[0]!, victimId = b!.session.localPlayerIds[0]!;
-    expect(w.match.round.sim.getPlayer(victimId)!.deaths).toBeGreaterThan(0);
+    expect(w.match.round!.sim.getPlayer(victimId)!.deaths).toBeGreaterThan(0);
     // Both sides see the authoritative hits, deaths and respawns, each once.
     for (const c of [a!, b!]) {
       const hits = c.events.filter((e) => e.type === 'hit' && e.player === victimId);
@@ -289,7 +289,7 @@ describe('OnlineSession over a simulated network', () => {
       };
     };
     const w = world({ latencyMs: 50, jitterMs: 10, loss: 0.03 }, 3, 11, [strafe(0), strafe(17), strafe(31)]);
-    const { sim, scoreboard } = w.match.round, real: SimEvent[] = [];
+    const { sim, scoreboard } = w.match.round!, real: SimEvent[] = [];
     const apply = scoreboard.apply.bind(scoreboard);
     scoreboard.apply = (events) => {
       real.push(...events);
@@ -345,7 +345,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeGreaterThan(115); // 2 × 60 ms, plus jitter
     expect(session.stats.rttMs).toBeLessThan(160);
     expect((session.stats.mispredictions - mis0) / (session.stats.snapshots - snaps0)).toBeLessThan(0.03);
-    expect(match.round.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
+    expect(match.round!.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
   });
 
   it('refuses a server whose config does not match its hash', () => {
@@ -394,7 +394,7 @@ describe('rounds online', () => {
     expect(second.view(1).players.size).toBe(2);
     // From the very first tick: the starting lead covers the round trip, and the known jitter.
     for (const r of [first, second]) expect(r.stats.mispredictions / r.stats.snapshots).toBeLessThan(0.02);
-    expect(w.match.round.sim.getPlayer(id)!.x).not.toBe(arena.def.spawns[id]!.x); // our inputs count again
+    expect(w.match.round!.sim.getPlayer(id)!.x).not.toBe(arena.def.spawns[id]!.x); // our inputs count again
   });
 
   it('shows names and running scores', () => {
@@ -404,7 +404,7 @@ describe('rounds online', () => {
     w.run(1000);
     for (let i = 0; i < 14; i++) {
       // Back into the line of fire: every hit throws the target away from it.
-      const [a, b] = w.match.round.sim.state.players;
+      const [a, b] = w.match.round!.sim.state.players;
       Object.assign(b!, { x: a!.x + 60 * SUBPX, y: a!.y, vx: 0, vy: 0 });
       w.run(1000);
     }
@@ -415,7 +415,7 @@ describe('rounds online', () => {
     expect(first!.kills).toBeGreaterThan(0);
     expect(first!.damage).toBeGreaterThanOrEqual(first!.kills * session.playerConfig.maxHp);
     expect(second!.deaths).toBe(first!.kills);
-    expect(first!.kills).toBe(w.match.round.sim.getPlayer(first!.playerId)!.kills);
+    expect(first!.kills).toBe(w.match.round!.sim.getPlayer(first!.playerId)!.kills);
   });
 
   it('someone joining between rounds sees the results, then plays the next round', () => {
@@ -462,5 +462,59 @@ describe('rounds online', () => {
     quit.net.update(9);
     expect(reasons).toHaveLength(2);
     expect(quit.lobby.listing.players).toBe(0);
+  });
+});
+
+describe('a match with a room', () => {
+  it('goes from the room into a round without mispredictions among allies, and back to the room', () => {
+    const net = new LoopbackNetwork(1), server = new GameServer();
+    const match = server.openLobby(() => new MatchLobby({
+      id: 'm', name: 'M', mode: shrineBattle(600), level: arena, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 30,
+    }));
+    let now = 0;
+    const rooms: string[] = [];
+    const clients = ['a', 'b'].map((name, i) => {
+      const link = net.connect({ latencyMs: 40, jitterMs: 0, loss: 0 });
+      server.connect(link.server);
+      let loop: GameLoop | null = null;
+      // Allies throwing fireballs through each other: the most there is to get wrong.
+      const next = script(i);
+      const lobby = new LobbyClient({
+        connection: link.client, ticket: 'm', name, resolveMap: () => arena.def, onRoom: (room) => rooms.push(`${name} ${room.modeId}`),
+        onRound: (session) => (loop = new GameLoop(session, { sample: () => [next()] }, new FixedStepper(), () => now)),
+      });
+      return { lobby, frame: () => (loop ? void loop.frame(FRAME) : lobby.pump(now)) };
+    });
+    const run = (ms: number): void => {
+      const until = now + ms;
+      let frames = Math.floor(now / FRAME);
+      while (now < until) {
+        net.update(++now);
+        for (; frames < Math.floor(now / FRAME); frames++) {
+          server.tick();
+          for (const c of clients) c.frame();
+        }
+      }
+    };
+    const [a, b] = clients as [(typeof clients)[0], (typeof clients)[0]];
+    run(300);
+    expect(rooms.sort()).toEqual(['a shrines', 'b shrines']);
+    expect(a.lobby.session).toBeNull();
+    b.lobby.command({ kind: 'side', side: 0 });
+    a.lobby.command({ kind: 'addBot', side: 1 });
+    run(300);
+    expect(b.lobby.roster.map((p) => [p.name, p.side, p.bot])).toEqual([['a', 0, false], ['b', 0, false], ['Bot 1', 1, true]]);
+    a.lobby.command({ kind: 'start' });
+    run(5000);
+    expect(a.lobby.room).toBeNull();
+    expect(a.lobby.session!.view(1).players.get(1)!.state.side).toBe(0);
+    expect(match.round!.sim.state.players.slice(0, 2).every((p) => p.hp === 100 || p.lastHitBy > 1)).toBe(true);
+    for (const c of clients) expect(c.lobby.session!.stats.mispredictions).toBeLessThanOrEqual(3); // while the clock settles
+    run(5500);
+    expect(a.lobby.result).toMatchObject({ next: 'room', winner: null });
+    run(800);
+    expect(a.lobby.result).toBeNull();
+    expect(a.lobby.room).toMatchObject({ hostId: 0 });
+    expect(rooms).toHaveLength(4);
   });
 });

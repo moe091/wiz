@@ -14,9 +14,9 @@ export type GameMode =
     }
   /**
    * A lobby on a game server, which picks the level. The url and ticket come from the main server.
-   * `link`: worse conditions to simulate on top of the real ones.
+   * `link`: worse conditions to simulate on top of the real ones. `invite`: the address that lets friends join.
    */
-  | { readonly kind: 'server'; readonly url: string; readonly ticket: string; readonly link: LinkConditions | null };
+  | { readonly kind: 'server'; readonly url: string; readonly ticket: string; readonly link: LinkConditions | null; readonly invite: string | null };
 
 /** Settings that apply to any game. */
 export interface GameSettings {
@@ -43,12 +43,15 @@ export interface UrlOptions {
   readonly playerName: string | null;
   /** A game to go straight into, or null to show the menu. */
   readonly mode: GameMode | null;
+  /** The lobby of a match we were invited to. The menu offers to join it. */
+  readonly invitedTo: string | null;
   /** Conditions to simulate on top of real connections, also ones made from the menu. */
   readonly link: LinkConditions | null;
 }
 
 /**
  *   (none)                          the menu
+ *   ?match=<id>                     the menu, offering to join a friend's match
  *   ?offline=1                      sandbox on this machine with the tuning panel; ?players=2 for two on one keyboard
  *   ?net=sim&rtt=120&jitter=20&loss=5&bots=2   in-page server over a simulated bad network
  *        &round=20&break=5          shorter rounds and intermissions (seconds)
@@ -74,9 +77,23 @@ export function optionsFromUrl(params: URLSearchParams, build: { readonly debug:
     },
     playerName: params.get('name'),
     mode: modeFromUrl(params),
+    invitedTo: params.get(INVITE_PARAM) || null,
     link: extraLink(params),
   };
 }
+
+const INVITE_PARAM = 'match';
+
+/** The page's address with an invitation to a match in it, or with none. Everything else stays. */
+export function withInvite(href: string, lobbyId: string | null): string {
+  const url = new URL(href);
+  if (lobbyId === null) url.searchParams.delete(INVITE_PARAM);
+  else url.searchParams.set(INVITE_PARAM, lobbyId);
+  return url.href;
+}
+
+/** What friends are sent: the bare page and the match, without our own settings. */
+export const inviteLink = (href: string, lobbyId: string): string => withInvite(new URL(new URL(href).pathname, href).href, lobbyId);
 
 function number(params: URLSearchParams, key: string, fallback: number): number {
   const v = Number(params.get(key));
@@ -100,7 +117,7 @@ function extraLink(params: URLSearchParams): LinkConditions | null {
 function modeFromUrl(params: URLSearchParams): GameMode | null {
   const mapId = params.get('map') ?? DEFAULT_MAP_ID;
   const url = params.get('server');
-  if (url) return { kind: 'server', url, ticket: params.get('lobby') ?? TEST_LOBBY_ID, link: extraLink(params) };
+  if (url) return { kind: 'server', url, ticket: params.get('lobby') ?? TEST_LOBBY_ID, link: extraLink(params), invite: null };
   // An empty ?server= has always meant the simulated one.
   if (params.has('server') || params.get('net') === 'sim') {
     return {

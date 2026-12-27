@@ -1,11 +1,12 @@
 # Where we are and what is next
 
-Last updated 2026-12-27, at the commit that added the level Sanctum.
+Last updated 2026-12-27, when rooms and sides were built.
 
 ## Works today
 - Movement: run, jump, levitate (shares mana with spells), dash with a cooldown.
 - Two spells: fireball (left click) and ice spikes (hold right click, draw a line, let go).
-- Free-for-all rounds with scoreboard, end screen and intermission. Live rounds are 3 minutes.
+- **Create Match:** a private room with an invite link, sides, formats from 1v1 to 3v3 and 5-way, and bots. The host starts a round with team colours and team points, then everybody returns to the room. This is step 1 of the main mode, "Ascendancy" (working title).
+- The test lobby: free-for-all rounds with scoreboard, end screen and intermission. Live rounds are 3 minutes.
 - Two levels. `sanctum` is the one played: 5600 × 2600 px, rooms, an open hall, a vertical shaft, tunnels below and islands above. A first version for testing combat, not final. `level1` is the old movement test course (`MAP=level1`).
 - Bots (easy, medium, hard) that fill the lobby up to 8 players and leave as people join. They find their way around any level.
 - Menu with a controls list; clock with place and kills; ping; damage numbers for your own hits; red edge pulse when hurt; "You killed" and "Killed by" messages.
@@ -14,18 +15,18 @@ Last updated 2026-12-27, at the commit that added the level Sanctum.
 ## Next, in order
 The goal is a first session with friends that makes them want to play again.
 
-1. **Adjust Sanctum** from the user's playtests.
-2. **The rest of game feel** (agreed):
+1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Step 1 is done; next is step 2, five rounds with the upgrade screen. The specific upgrades are designed together with the user, who has ideas for them: ask, don't invent a set.
+2. **The rest of game feel** (agreed), alongside it:
    - Sound: there is none at all. Casts, explosions, hits dealt and taken, dash, kills, plus a volume setting. Play it from de-duplicated `SimEvent`s, like the effects.
    - A small kill feed.
    - A respawn countdown.
-3. **Playtest with 2 to 4 friends,** then choose the first progression feature. Likely powerups in the level.
+3. **Playtest with friends** once shrines work, and again once real upgrades do.
 
 ## Later, already discussed
 - Health pickups come with the real map; regeneration and lifesteal come with upgrades. **No health recovery until then:** the user's decision.
 - Status effects as a general system, starting with *frozen* (`ARCHITECTURE.md`, section 7).
 - A full level editor, for the user to build and adjust levels.
-- Equipment, points, shop, consumables: `docs/IDEAS.md`.
+- More equipment, spells and consumables: `docs/IDEAS.md`.
 - Before real players: the **[launch]** items in `ARCHITECTURE.md` section 7.
 
 ## Open questions for the user

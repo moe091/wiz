@@ -17,14 +17,14 @@ Status: **[built]** in the code · **[next]** agreed, not started · **[launch]*
 
 ```
 menu ──HTTP──► main server (one, worldwide) ──► database [next]
-  │               ▲ heartbeat: url, lobbies   │ "open a lobby" [next]
-  │               └──────────────┐            ▼
+  │               ▲ heartbeat: url, lobbies
+  │               └──────────────┐
   └──WebSocket──────────► game servers (1+ per region) ── many lobbies each
 ```
 
 | Process | Package | Owns | Must not |
 |---|---|---|---|
-| Main server | `packages/main-server` | Lobby list, joining; later matchmaking, custom lobbies, accounts | Carry gameplay traffic or know game rules |
+| Main server | `packages/main-server` | Lobby list, joining, creating private lobbies; later matchmaking, accounts | Carry gameplay traffic or know game rules |
 | Game server | `packages/server` | Lobbies, rounds, the authoritative sim | Touch the database |
 | Client | `packages/game` | Prediction, drawing, menus | Decide outcomes or scores |
 
@@ -41,11 +41,12 @@ Decisions:
 2. Reply: `{ url, ticket }`, the game server's address and a pass for that lobby.
 3. The client opens `url` and sends `hello { protocol, ticket, name }`.
 
-The client treats the ticket as opaque. Today it is just the lobby id **[built]**. **[launch]** it becomes signed by the main server, short-lived and single-use, and carries account id, lobby, team and loadout, so the game server trusts it without calling anyone.
+**Creating a match [built].** `POST /lobbies` picks the game server with the fewest lobbies and answers with a new, unguessable lobby id and a **signed ticket** that is good for a minute. The game server opens the lobby when that ticket arrives. The order travels with the first player, so the main server never has to reach a game server, wherever that runs. Friends join by the id, which is in the link (`?match=<id>`). Private lobbies are left out of `GET /lobbies`. A game server opens at most `MAX_LOBBIES` this way.
+
+The client treats the ticket as opaque. For a lobby that is running it is just the lobby id **[built]**. **[launch]** it becomes signed by the main server, short-lived and single-use, and carries account id, lobby, team and loadout, so the game server trusts it without calling anyone.
 
 ### How planned features fit
-- **Custom lobby:** main server picks a game server with room, asks it to `openLobby(settings)`, returns a ticket. Settings include bots and their difficulty (`fighterBot(seed, difficulty)`).
-- **Queues (FFA, 1v1, 2v2, 3v3):** main server collects players, opens a lobby for them, gives each a ticket. Team modes need a team per member, a team-aware `GameMode`, and friendly-fire rules in the sim.
+- **Queues (FFA, 1v1, 2v2, 3v3):** main server collects players and gives each a ticket for a new match, with their side in it. The match itself is the one friends play.
 - **Character customization / classes:** choices stored per account, delivered in the ticket, validated by the server, applied through `addPlayer(id, loadout)`. Cosmetics go in the roster; anything affecting play goes in sim state or config.
 - **Results and stats:** the game server reports each finished round to the main server, which writes the database.
 
@@ -54,11 +55,15 @@ The client treats the ticket as opaque. Today it is just the lobby id **[built]*
 | | Lifetime | Responsibility |
 |---|---|---|
 | `GameServer` | process | Accepts connections, routes a ticket to its lobby, contains failures |
-| `Lobby` | until closed | Members (players and bots; `fill` bots make up the numbers and leave as people join), names, phase: `playing` → `intermission` → `playing`… |
-| `Round` | one match | A fresh `Simulation` on one map, plus its `Scoreboard` |
+| `Lobby` | until closed | Members (players and bots), their connections and names, and running one round and its results. Two kinds decide the rest: |
+| – `DropInLobby` | always | The test lobby. Round after round, people come and go, `fill` bots make up the numbers |
+| – `MatchLobby` | until empty for a minute | A match among friends: room → match → room. `Room` holds who is on which side, the format and the host |
+| `Round` | one round | A fresh `Simulation` on one map, plus its `Scoreboard` |
 | `GameMode` | constant | Round length, ranking, winner, optional early end |
 
 - **Rules stay out of the sim.** Scores come from the authoritative `SimEvent`s, so a new mode can't break prediction. If a mode needs a world object that players interact with (a flag, a capture zone), that object belongs in the sim and its scoring here.
+- **Sides are in the sim** (`PlayerState.side`), since they decide who a spell can hurt and that is predicted. What a side's kills and damage are worth is the mode's (`teamPoints`).
+- **A place in a match outlives its player.** When someone leaves, a bot gets the same player id, body and score; whoever joins takes over a bot the same way. In a drop-in lobby players simply appear and disappear.
 - **Players stay connected between rounds** and keep their player id. Ids are handed out in rotation, so a projectile in flight never belongs to a newcomer.
 - **Players who disappear are removed.** The page hangs up when it is left. A connection can also die without notice, so the server drops one that sends nothing for 10 s, or no inputs for 60 s of play (a hidden tab).
 - **Every round starts a new sim at tick 0.** Snapshots and inputs carry the round number; anything from another round is ignored.
@@ -73,10 +78,12 @@ Binary, for unreliable unordered delivery, even though WebSocket is reliable tod
 | Message | Channel | When |
 |---|---|---|
 | `hello` → `welcome` / `reject` | reliable | once |
-| `roster` (ids, names) | reliable | someone joins or leaves |
+| `command` (pick a side; for the host: format, bots, start) | reliable | a click in the room |
+| `room` (host, format, mode, map) | reliable | on entering the room and on changes; `roundStart` leaves it |
+| `roster` (ids, names, sides, bots) | reliable | someone joins, leaves or changes sides |
 | `roundStart` (round, map, mode, sim config + hash, end tick) | reliable | each round, and on joining |
-| `scores` (already ranked) | reliable | on change, at most 4 per second |
-| `roundEnd` (standings with names, winner, next map, ms to next round) | reliable | round over, and on joining in an intermission |
+| `scores` (already ranked, and team points) | reliable | on change, at most 4 per second |
+| `roundEnd` (standings with names, winning player or side, what follows and in how many ms, next map) | reliable | round over, and on joining in an intermission |
 | `input` (round, last 8 ticks) | unreliable | every tick |
 | `snapshot` (round, tick, state) | unreliable | every tick (`snapshotInterval`) |
 | `ping` / `pong` | unreliable | every second |
@@ -149,7 +156,7 @@ Answer these before writing code; put the answers in the PR or commit.
 ## 7. Known gaps
 
 - **[launch] Bandwidth.** Snapshots hold everyone's full state, including 10 ticks of position history: ~56 KB/s per player with 10 players. In order of value: stop sending history (the client only needs its own hits predicted, or can keep its own), then delta snapshots against the last one acknowledged, then lower rates for far-away players. This also decides hosting: choose one with traffic included.
-- **[launch] Signed tickets**, HTTPS/WSS, a real `SERVER_KEY`, limits on connections and joins per address.
+- **[launch] Signed tickets for joining too** (only opening a lobby needs one now), HTTPS/WSS, a real `SERVER_KEY`, limits on connections, joins and created matches per address.
 - **[launch] Updates without interrupting games:** a draining game server takes no new lobbies and exits when its last one empties.
 - **[next] Hidden information.** Every client receives every player's exact position and state, so wallhacks are possible. Send less if stealth or fog of war ever matters.
 - **[next] Predicted events that never happened** aren't cancelled (`EventQueue`); rare with the split in section 5.

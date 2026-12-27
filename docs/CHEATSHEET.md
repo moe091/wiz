@@ -28,7 +28,9 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 | `MIN_PLAYERS` | 8 | Bots fill the test lobby up to this many while anybody plays, and leave as people join. 0: never |
 | `BOTS` | 0 | Bots that are always in the test lobby |
 | `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
-| `ROUND_SECONDS` | 300 | Match length in seconds |
+| `ROUND_SECONDS` | 300 | Match length in the test lobby, in seconds |
+| `MATCH_ROUND_SECONDS` | 180 | Round length in matches made with Create Match |
+| `MAX_LOBBIES` | 20 | How many matches can run at the same time |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
 | `MAP` | `sanctum` | Which level: `sanctum`, `level1` (the old test course), or `all` to play them in turn |
 | `SNAPSHOT_INTERVAL` | 1 | Server updates every N ticks (1 = 60 per second, 2 = 30) |
@@ -40,6 +42,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | URL | What it opens |
 |---|---|
 | http://localhost:5173 | Menu |
+| `http://localhost:5173/?match=…` | Menu, with a button to join a friend's match. Create Match gives you this link |
 | http://localhost:5173/?offline=1 | Solo sandbox with the tuning panel |
 | http://localhost:5173/?players=2 | Two players on one keyboard |
 | http://localhost:5173/?net=sim&rtt=0&jitter=0&bots=3 | Private match with 3 bots, no lag |

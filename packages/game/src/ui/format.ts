@@ -1,3 +1,5 @@
+import type { RoomFormat } from '@wiz/protocol';
+
 /** "4:07". Rounds up, so 0:00 means time is really up. */
 export function formatClock(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -5,6 +7,10 @@ export function formatClock(ms: number): string {
 }
 
 export const winnerText = (winner: string | null): string => (winner === null ? 'Draw!' : `${winner} wins!`);
+
+/** "2v2", "2v2v2", or "4-way duel" when everybody is on their own. */
+export const formatName = ({ sides, sideSize }: RoomFormat): string =>
+  sideSize === 1 && sides > 2 ? `${sides}-way duel` : Array<number>(sides).fill(sideSize).join('v');
 
 /** "1st", "2nd"... */
 export function ordinal(n: number): string {

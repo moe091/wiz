@@ -1,12 +1,20 @@
 import { PROTOCOL_VERSION, type Connection, type LobbyListing } from '@wiz/protocol';
 import { ClientLink, newTrafficStats, type TrafficStats } from './ClientLink.js';
-import { Lobby, type LobbySettings } from './Lobby.js';
+import type { Lobby } from './Lobby.js';
+
+/** Makes a lobby. Called again if it fails and has to start over. */
+export type LobbyFactory = () => Lobby;
 
 export interface GameServerOptions {
   /** Told about failures that were contained. */
   readonly onError?: (e: unknown, lobbyId: string | null) => void;
-  /** Called for each lobby opened, also when a failed one is opened again (to add bots, say). */
-  readonly onLobby?: (lobby: Lobby) => void;
+  /**
+   * Lets a ticket for a lobby that isn't running open it: its id and how to
+   * make it, or null if the ticket doesn't entitle to that.
+   */
+  readonly openByTicket?: (ticket: string) => { readonly id: string; readonly create: LobbyFactory } | null;
+  /** Tickets open no more once this many lobbies are running. */
+  readonly maxLobbies?: number;
 }
 
 /** Ticks a connection may stay silent before it must have said hello. */
@@ -22,17 +30,16 @@ const HELLO_TICKS = 10 * 60;
  */
 export class GameServer {
   readonly stats: TrafficStats = newTrafficStats();
-  private readonly lobbies = new Map<string, { settings: LobbySettings; lobby: Lobby }>();
+  private readonly lobbies = new Map<string, { create: LobbyFactory; lobby: Lobby }>();
   /** Connections that haven't said hello yet, and how long they have left. */
   private readonly waiting = new Map<ClientLink, number>();
 
   constructor(private readonly options: GameServerOptions = {}) {}
 
-  openLobby(settings: LobbySettings): Lobby {
-    if (this.lobbies.has(settings.id)) throw new Error(`lobby "${settings.id}" already exists`);
-    const lobby = new Lobby(settings);
-    this.lobbies.set(settings.id, { settings, lobby });
-    this.options.onLobby?.(lobby);
+  openLobby<T extends Lobby>(create: () => T): T {
+    const lobby = create();
+    if (this.lobbies.has(lobby.id)) throw new Error(`lobby "${lobby.id}" already exists`);
+    this.lobbies.set(lobby.id, { create, lobby });
     return lobby;
   }
 
@@ -59,9 +66,8 @@ export class GameServer {
       if (m.type !== 'hello') return;
       this.waiting.delete(link);
       if (m.protocol !== PROTOCOL_VERSION) return link.reject(`game version ${m.protocol} does not match the server's (${PROTOCOL_VERSION})`);
-      // For now a ticket is just the lobby's id; see docs/ARCHITECTURE.md.
-      const lobby = this.lobby(m.ticket);
-      if (!lobby) return link.reject('that lobby no longer exists');
+      const lobby = this.lobbyFor(m.ticket);
+      if (typeof lobby === 'string') return link.reject(lobby);
       lobby.join(link, m.name);
     };
   }
@@ -72,14 +78,28 @@ export class GameServer {
       if (left > 0) this.waiting.set(link, left - 1);
       else link.close('no hello');
     }
-    for (const [id, { settings, lobby }] of [...this.lobbies]) {
+    for (const [id, { create, lobby }] of [...this.lobbies]) {
       try {
         lobby.tick();
+        if (lobby.expired) this.closeLobby(id, 'everybody left');
       } catch (e) {
         this.options.onError?.(e, id);
         this.closeLobby(id, 'the lobby crashed');
-        this.openLobby(settings);
+        this.openLobby(create);
       }
     }
+  }
+
+  /**
+   * The lobby a ticket is for, or why there is none. For one that is running
+   * the ticket is just its id for now; see docs/ARCHITECTURE.md.
+   */
+  private lobbyFor(ticket: string): Lobby | string {
+    const running = this.lobby(ticket);
+    if (running) return running;
+    const order = this.options.openByTicket?.(ticket);
+    if (!order) return 'that lobby no longer exists';
+    const { maxLobbies = Infinity } = this.options;
+    return this.lobby(order.id) ?? (this.lobbies.size < maxLobbies ? this.openLobby(order.create) : 'this server is full');
   }
 }

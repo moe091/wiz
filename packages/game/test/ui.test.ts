@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coolingPct, fadeHurt, formatClock, hurtBy, ordinal, pingQuality, placeOf, winnerText } from '../src/ui/format.js';
+import { coolingPct, fadeHurt, formatClock, formatName, hurtBy, ordinal, pingQuality, placeOf, winnerText } from '../src/ui/format.js';
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {
@@ -11,6 +11,10 @@ describe('match UI text', () => {
     const row = (playerId: number, kills: number) => ({ playerId, kills, deaths: 0, damage: 0 });
     const rows = [row(4, 3), row(1, 2), row(2, 2), row(7, 0)];
     expect([4, 1, 2, 7, 9].map((id) => placeOf(rows, id))).toEqual([1, 2, 2, 4, 0]);
+  });
+
+  it('names the formats of a match', () => {
+    expect([[2, 1], [2, 3], [3, 2], [4, 1]].map(([sides, sideSize]) => formatName({ sides: sides!, sideSize: sideSize! }))).toEqual(['1v1', '3v3', '2v2v2', '4-way duel']);
   });
 
   it('rates the ping', () => {

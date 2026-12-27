@@ -1,7 +1,8 @@
 import { TICK_RATE, compileMap, hashConfig, readConfig, type MapDef } from '@wiz/sim';
 import {
   PROTOCOL_VERSION, ProtocolError, decodeServer, encodeClient,
-  type Channel, type ClientMessage, type Connection, type ScoreRow, type ServerMessage, type Standing,
+  type Channel, type ClientMessage, type Connection, type RoomCommand, type RoomFormat, type RosterEntry, type ScoreRow, type ServerMessage,
+  type SideScore, type Standing,
 } from '@wiz/protocol';
 import { OnlineSession, type ServerLink, type SessionTuning } from './OnlineSession.js';
 
@@ -21,14 +22,27 @@ export interface LobbyClientOptions {
   readonly onNextMap?: (mapId: string) => void;
   /** A round can be shown: its session has everything it needs. Called again for every new round. */
   readonly onRound?: (session: OnlineSession) => void;
+  /** We are in the room, before or after a match. Called each time we enter it. */
+  readonly onRoom?: (room: Room) => void;
   /** The connection is gone, for whatever reason but our own dispose(). */
   readonly onClosed?: (reason: string) => void;
 }
 
 export interface RoundResult {
-  /** Null for a draw. */
+  /** The player who won. Null for a draw, or when a side won. */
   readonly winner: string | null;
+  /** The side that won, or -1. */
+  readonly winnerSide: number;
+  readonly next: 'round' | 'room';
   readonly standings: readonly Standing[];
+}
+
+/** The room around a match. Who is in it is in the roster. */
+export interface Room {
+  readonly modeId: string;
+  readonly mapId: string;
+  readonly hostId: number;
+  readonly format: RoomFormat;
 }
 
 /**
@@ -44,6 +58,12 @@ export class LobbyClient implements ServerLink {
   session: OnlineSession | null = null;
   /** Set between rounds. */
   result: RoundResult | null = null;
+  /** Set while no match is going on, in a lobby that has a room. */
+  room: Room | null = null;
+  roster: readonly RosterEntry[] = [];
+  /** Team points, best first. Empty when there are no sides. */
+  sides: readonly SideScore[] = [];
+  modeId = '';
   readonly names = new Map<number, string>();
   rttMs = 0;
   bytesIn = 0;
@@ -53,7 +73,7 @@ export class LobbyClient implements ServerLink {
   private readonly inbox: Uint8Array[] = [];
   private rows: readonly ScoreRow[] = [];
   private endTick = 0;
-  private nextRoundAt = 0;
+  private nextAt = 0;
   private helloAt = -1;
   private lastPingAt = -Infinity;
   private pingId = 0;
@@ -73,9 +93,14 @@ export class LobbyClient implements ServerLink {
     return this.result?.standings ?? this.rows.map((r) => ({ ...r, name: this.names.get(r.playerId) ?? '' }));
   }
 
-  /** Time left in the round, or until the next one (ms). */
+  /** Asks for a change to the room. If the server agrees, the new room follows. */
+  command(command: RoomCommand): void {
+    this.send({ type: 'command', command }, 'reliable');
+  }
+
+  /** Time left in the round, or in showing its results (ms). */
   timeLeft(now: number): number {
-    if (this.result) return Math.max(0, this.nextRoundAt - now);
+    if (this.result) return Math.max(0, this.nextAt - now);
     return (Math.max(0, this.endTick - (this.session?.serverTick ?? 0)) * 1000) / TICK_RATE;
   }
 
@@ -133,20 +158,34 @@ export class LobbyClient implements ServerLink {
         this.phase = 'joined';
         break;
       case 'roster':
+        this.roster = m.players;
         this.names.clear();
         for (const p of m.players) this.names.set(p.id, p.name);
         break;
+      case 'room': {
+        const entered = this.room === null;
+        this.room = m;
+        this.result = null;
+        this.session?.freeze();
+        if (entered) this.options.onRoom?.(m);
+        break;
+      }
       case 'roundStart':
         this.startRound(m);
         break;
       case 'scores':
-        if (m.round === this.session?.round) this.rows = m.rows;
+        if (m.round !== this.session?.round) return;
+        this.rows = m.rows;
+        this.sides = m.sides;
         break;
       case 'roundEnd':
         if (m.round !== this.session?.round) return;
         this.session.freeze();
-        this.nextRoundAt = now + m.nextRoundMs;
-        this.result = { winner: m.standings.find((s) => s.playerId === m.winnerId)?.name ?? null, standings: m.standings };
+        this.nextAt = now + m.nextMs;
+        this.sides = m.sides;
+        this.result = {
+          winner: m.standings.find((s) => s.playerId === m.winner.playerId)?.name ?? null, winnerSide: m.winner.side, next: m.next, standings: m.standings,
+        };
         this.options.onNextMap?.(m.nextMapId);
         break;
       case 'snapshot': {
@@ -191,8 +230,11 @@ export class LobbyClient implements ServerLink {
       ...(this.options.tuning ? { tuning: this.options.tuning } : {}),
     });
     this.endTick = m.endTick;
+    this.modeId = m.modeId;
     this.rows = [];
+    this.sides = [];
     this.result = null;
+    this.room = null;
   }
 
   private fail(reason: string): void {

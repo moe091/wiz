@@ -1,6 +1,6 @@
 import { TICK_RATE } from '@wiz/sim';
 import { LoopbackNetwork, TEST_LOBBY_ID, type Connection, type LinkConditions } from '@wiz/protocol';
-import { GameServer, freeForAll, fighterBot, type BotDifficulty, type Level } from '@wiz/server';
+import { DropInLobby, GameServer, freeForAll, fighterBot, type BotDifficulty, type Level } from '@wiz/server';
 
 export interface SimulatedServerOptions {
   readonly level: Level;
@@ -27,10 +27,10 @@ export class SimulatedServer {
 
   constructor(private readonly opts: SimulatedServerOptions) {
     this.server = new GameServer({ onError: (e) => console.error('[simulated server]', e) });
-    const lobby = this.server.openLobby({
+    const lobby = this.server.openLobby(() => new DropInLobby({
       id: TEST_LOBBY_ID, name: 'Simulated Lobby', levels: [opts.level], seed: Date.now() | 0,
       mode: freeForAll((opts.roundSeconds ?? 300) * TICK_RATE), intermissionTicks: (opts.intermissionSeconds ?? 15) * TICK_RATE,
-    });
+    }));
     for (let i = 0; i < (opts.bots ?? 0); i++) lobby.addBot(fighterBot(i + 1, opts.botDifficulty));
   }
 

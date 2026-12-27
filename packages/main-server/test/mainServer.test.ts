@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { HEARTBEAT_TIMEOUT_MS, type Heartbeat } from '@wiz/protocol';
+import { readOpenTicket } from '@wiz/protocol/tickets';
 import { LobbyDirectory, createMainServer } from '../src/index.js';
 
 const beat = (serverId: string, over: Partial<Heartbeat> = {}): Heartbeat => ({
   serverId, url: null, port: 8787,
-  lobbies: [{ id: 'test', name: 'Test Lobby', modeId: 'ffa', mapId: 'level1', players: 2, maxPlayers: 16 }], ...over,
+  lobbies: [{ id: 'test', name: 'Test Lobby', modeId: 'ffa', mapId: 'level1', players: 2, maxPlayers: 16, private: false }], ...over,
 });
 
 describe('LobbyDirectory', () => {
@@ -34,6 +35,23 @@ describe('LobbyDirectory', () => {
   });
 });
 
+describe('private lobbies', () => {
+  it('go to the server with the fewest lobbies, and can be joined before it reports them', () => {
+    let now = 0;
+    const d = new LobbyDirectory(() => now);
+    expect(d.reserve('mine', 'h')).toBeNull();
+    d.heartbeat(beat('busy', { port: 1 }));
+    d.heartbeat(beat('idle', { port: 2, lobbies: [] }));
+    expect(d.reserve('mine', 'h')).toBe('ws://h:2');
+    expect(d.join('mine', 'h')).toEqual({ url: 'ws://h:2', ticket: 'mine' });
+    expect(d.join('other', 'h')).toBeNull();
+    now = 5000;
+    d.heartbeat(beat('idle', { port: 2, lobbies: [{ ...beat('').lobbies[0]!, id: 'mine', private: true }] }));
+    expect(d.list().map((l) => l.id)).toEqual(['test']); // not listed for everybody
+    expect(d.join('mine', 'h')).not.toBeNull();
+  });
+});
+
 describe('HTTP API', () => {
   let server: Server | null = null;
   afterEach(() => server?.close());
@@ -55,6 +73,16 @@ describe('HTTP API', () => {
     const joined = await post('/lobbies/test/join');
     expect(joined.headers.get('access-control-allow-origin')).toBe('*');
     expect(await joined.json()).toEqual({ url: 'ws://127.0.0.1:8787', ticket: 'test' });
+  });
+
+  it('hands out a new private lobby with a ticket that opens it', async () => {
+    const { post } = await start();
+    expect((await post('/lobbies')).status).toBe(503);
+    await post('/servers/heartbeat', JSON.stringify(beat('a')));
+    const made = (await (await post('/lobbies')).json()) as { lobbyId: string; url: string; ticket: string };
+    expect(made.url).toBe('ws://127.0.0.1:8787');
+    expect(readOpenTicket('secret', made.ticket)).toBe(made.lobbyId);
+    expect(await (await post(`/lobbies/${made.lobbyId}/join`)).json()).toEqual({ url: made.url, ticket: made.lobbyId });
   });
 
   it('refuses strangers and nonsense', async () => {

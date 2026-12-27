@@ -60,7 +60,7 @@ describe('casting', () => {
 
     it('casts whatever each player has equipped in the slot of the button pressed', () => {
       const sim = makeSim(flatMap([], [standing(200), standing(1200)]), { config: twoSpells });
-      sim.addPlayer(0, [1, 0]);
+      sim.addPlayer(0, { loadout: [1, 0] });
       sim.addPlayer(1); // the default loadout
       run(sim, 2);
       const events = run(sim, 1, { 0: cast(RIGHT), 1: cast(RIGHT) });
@@ -74,14 +74,14 @@ describe('casting', () => {
 
     it('does nothing for an empty slot', () => {
       const sim = makeSim(flatMap());
-      sim.addPlayer(0, []);
+      sim.addPlayer(0, { loadout: [] });
       expect(sim.getPlayer(0)).toMatchObject({ spell0: NO_SPELL, spell1: NO_SPELL });
       expect(run(sim, 5, { 0: { ...idle, buttons: Button.Cast1 | Button.Cast2 } }).some((e) => e.type === 'cast')).toBe(false);
     });
 
     it('keeps loadouts across snapshots, death and respawn', () => {
       const sim = makeSim(flatMap(), { config: { ...twoSpells, player: { respawnTicks: 5 } } });
-      sim.addPlayer(0, [1, 0]);
+      sim.addPlayer(0, { loadout: [1, 0] });
       inject(sim, { owner: 9, x: sim.getPlayer(0)!.x + px(10), y: sim.getPlayer(0)!.y + px(10) });
       (sim.state.players[0] as { hp: number }).hp = 1;
       expect(run(sim, 20).map((e) => e.type)).toEqual(expect.arrayContaining(['death', 'respawn']));
@@ -96,7 +96,7 @@ describe('casting', () => {
       expect(() => makeConfig({ loadout: [SPELLS.length] })).toThrow();
       expect(() => makeConfig({ loadout: [0, 0, 0] })).toThrow();
       expect(() => makeConfig({ spells: [{ ...FIREBALL, kind: 99 }] })).toThrow();
-      expect(() => makeSim(flatMap()).addPlayer(0, [-2])).toThrow();
+      expect(() => makeSim(flatMap()).addPlayer(0, { loadout: [-2] })).toThrow();
       expect(SPELLS[SpellId.Fireball]).toBe(FIREBALL);
     });
   });

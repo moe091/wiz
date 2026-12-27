@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { Button, NEUTRAL_INPUT, readState, type InputFrame } from '@wiz/sim';
 import { LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, decodeServer, encodeClient, type ServerMessage } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
-import { GameServer, InputBuffer, fighterBot, freeForAll, type LobbySettings } from '../src/index.js';
+import { GameServer, InputBuffer, fighterBot, freeForAll, DropInLobby, type DropInLobbySettings } from '../src/index.js';
 
 type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
-function setup(settings: Partial<LobbySettings> = {}) {
+function setup(settings: Partial<DropInLobbySettings> = {}) {
   const net = new LoopbackNetwork(1);
   const errors: unknown[] = [];
   const server = new GameServer({ onError: (e) => errors.push(e) });
-  server.openLobby({ id: TEST_LOBBY_ID, name: 'Test', levels: [level1], mode: freeForAll(), ...settings });
+  server.openLobby(() => new DropInLobby({ id: TEST_LOBBY_ID, name: 'Test', levels: [level1], mode: freeForAll(), ...settings }));
   const join = (name = 'p', { ticket = TEST_LOBBY_ID, protocol = PROTOCOL_VERSION } = {}) => {
     const link = net.connect();
     const got: ServerMessage[] = [];
@@ -26,7 +26,7 @@ function setup(settings: Partial<LobbySettings> = {}) {
     for (let i = 0; i < ticks; i++) server.tick();
     net.update(0);
   };
-  return { net, server, errors, join, run, lobby: () => server.lobby(TEST_LOBBY_ID)! };
+  return { net, server, errors, join, run, lobby: () => server.lobby(TEST_LOBBY_ID) as DropInLobby };
 }
 
 describe('InputBuffer', () => {
@@ -119,7 +119,7 @@ describe('joining', () => {
     expect(a.got.slice(0, 5).map((m) => m.type)).toEqual(['welcome', 'roster', 'roundStart', 'scores', 'snapshot']);
     expect([a.last('welcome').playerId, b.last('welcome').playerId]).toEqual([0, 1]);
     expect(a.last('roundStart')).toMatchObject({ round: 1, mapId: 'level1', modeId: 'ffa', endTick: 5 * 60 * 60 });
-    expect(a.last('roster').players).toEqual([{ id: 0, name: 'a' }, { id: 1, name: 'b' }]); // told about b too
+    expect(a.last('roster').players).toEqual([{ id: 0, name: 'a', side: -1, bot: false }, { id: 1, name: 'b', side: -1, bot: false }]); // told about b too
   });
 
   it('tells players with the same or no name apart', () => {
@@ -195,7 +195,7 @@ describe('playing', () => {
 
   it('a lobby that fails is restarted without touching the others', () => {
     const { server, errors, join, run, lobby, net } = setup();
-    const other = server.openLobby({ id: 'other', name: 'Other', levels: [level1], mode: freeForAll() });
+    const other = server.openLobby(() => new DropInLobby({ id: 'other', name: 'Other', levels: [level1], mode: freeForAll() }));
     const a = join('a'), b = join('b', { ticket: 'other' });
     const broken = lobby();
     broken.addBot(() => {
@@ -219,13 +219,13 @@ describe('rounds', () => {
     run(99);
     expect(a.all('roundEnd')).toHaveLength(0);
     run(1);
-    expect(a.last('roundEnd')).toMatchObject({ round: 1, winnerId: -1, nextRoundMs: 1000 });
+    expect(a.last('roundEnd')).toMatchObject({ round: 1, winner: { playerId: -1, side: -1 }, next: 'round', nextMs: 1000 });
     expect(a.last('roundEnd').standings.map((s) => s.name)).toEqual(['Bot 1', 'a']);
     const snapshots = a.all('snapshot').length;
     run(30);
     expect(a.all('snapshot')).toHaveLength(snapshots); // frozen
     const late = join('late'); // between rounds: gets the results and the time that is left
-    expect(late.last('roundEnd')).toMatchObject({ round: 1, nextRoundMs: 500 });
+    expect(late.last('roundEnd')).toMatchObject({ round: 1, nextMs: 500 });
     expect(late.last('roundEnd').standings).toHaveLength(2);
     run(30);
     expect(a.last('roundStart').round).toBe(2);

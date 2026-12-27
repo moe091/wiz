@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { PlayerState } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import { toPx, vivid } from '../draw.js';
 import { rayTexture } from '../textures.js';
@@ -53,7 +54,7 @@ export class DashTrails {
       let t = this.tracks.get(id);
       if (!t) this.tracks.set(id, (t = { x: cx, y: cy, flown: 0 }));
       const dx = cx - t.x, dy = cy - t.y, step = Math.hypot(dx, dy);
-      if (state.dashTicks > 0 && !isDead(state) && step > 0 && step < MAX_STEP) this.leave(id, t, dx, dy, step);
+      if (state.dashTicks > 0 && !isDead(state) && step > 0 && step < MAX_STEP) this.leave(state, t, dx, dy, step);
       t.x = cx;
       t.y = cy;
     }
@@ -61,8 +62,8 @@ export class DashTrails {
     this.animate(frameMs, timeMs);
   }
 
-  private leave(id: number, t: Track, dx: number, dy: number, step: number): void {
-    const color = playerColor(id), ux = dx / step, uy = dy / step;
+  private leave(player: Readonly<PlayerState>, t: Track, dx: number, dy: number, step: number): void {
+    const color = playerColor(player), ux = dx / step, uy = dy / step;
     // Rays stand across the path, rising upwards; to the side when dashing straight up or down.
     const up = ux < 0 || (ux === 0 && uy > 0) ? -1 : 1, nx = uy * up, ny = -ux * up;
     for (let d = SPACING.ray - (t.flown % SPACING.ray); d <= step; d += SPACING.ray) {
@@ -72,7 +73,7 @@ export class DashTrails {
       ray.image.setTint(vivid(color, HUE_SWING * Math.sin(along / 60))).setRotation(Math.atan2(nx, -ny)).setVisible(true);
       this.live.push(ray);
     }
-    if (Math.floor(t.flown / SPACING.ghost) !== Math.floor((t.flown + step) / SPACING.ghost)) this.leaveGhost(id, vivid(color));
+    if (Math.floor(t.flown / SPACING.ghost) !== Math.floor((t.flown + step) / SPACING.ghost)) this.leaveGhost(player.id, vivid(color));
     t.flown += step;
   }
 

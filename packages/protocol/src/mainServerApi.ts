@@ -2,7 +2,8 @@
  * The main server's HTTP API, as JSON. Used by the menu (list, join) and by
  * game servers (heartbeat). See docs/ARCHITECTURE.md, section 2.
  *
- *   GET  /lobbies            -> LobbyListing[]
+ *   GET  /lobbies            -> LobbyListing[], without private ones
+ *   POST /lobbies            -> CreateReply: a new private lobby; status 503 when no game server is there to run it
  *   POST /lobbies/:id/join   -> JoinReply, or an ApiError with status 404
  *   POST /servers/heartbeat  <- Heartbeat (needs the server key)
  */
@@ -19,6 +20,8 @@ export interface LobbyListing {
   readonly mapId: string;
   readonly players: number;
   readonly maxPlayers: number;
+  /** Only for those who have its id. */
+  readonly private: boolean;
 }
 
 export interface JoinReply {
@@ -26,6 +29,12 @@ export interface JoinReply {
   readonly url: string;
   /** Passed on in `hello`. Opaque to the client. */
   readonly ticket: string;
+}
+
+/** How to be the first to join. The lobby opens when its creator arrives. */
+export interface CreateReply extends JoinReply {
+  /** For others to join by. */
+  readonly lobbyId: string;
 }
 
 export interface ApiError {
@@ -49,8 +58,8 @@ function parseListing(v: unknown): LobbyListing | null {
   if (!isObject(v)) return null;
   const { id, name, modeId, mapId, players, maxPlayers } = v;
   if (!isText(id, 64) || !isText(name, 64) || !isText(modeId, 64) || !isText(mapId, 64)) return null;
-  if (!isCount(players, 1000) || !isCount(maxPlayers, 1000)) return null;
-  return { id, name, modeId, mapId, players, maxPlayers };
+  if (!isCount(players, 1000) || !isCount(maxPlayers, 1000) || typeof v.private !== 'boolean') return null;
+  return { id, name, modeId, mapId, players, maxPlayers, private: v.private };
 }
 
 /** Checked copy of untrusted JSON, or null if it isn't a valid list of lobbies. */
@@ -74,4 +83,10 @@ export function parseHeartbeat(v: unknown): Heartbeat | null {
 export function parseJoinReply(v: unknown): JoinReply | null {
   if (!isObject(v) || !isText(v.url, 200) || !isText(v.ticket, 255)) return null;
   return { url: v.url, ticket: v.ticket };
+}
+
+/** Checked copy of untrusted JSON, or null if it isn't a valid answer to creating a lobby. */
+export function parseCreateReply(v: unknown): CreateReply | null {
+  const join = parseJoinReply(v);
+  return join && isObject(v) && isText(v.lobbyId, 64) ? { ...join, lobbyId: v.lobbyId } : null;
 }

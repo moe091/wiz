@@ -123,6 +123,47 @@ body:not(.in-game) :is(#left, #help) { display: none; }
   color: var(--gold-light); background: var(--green-void); border: 1px solid var(--green-bright);
 }
 
+/* The room before a match. --side is the side's colour. */
+.room {
+  position: absolute; inset: 0; display: grid; place-items: center; overflow-y: auto; pointer-events: auto;
+  background: radial-gradient(ellipse at 50% 30%, var(--green-mid), var(--green-void) 70%);
+}
+.room-card { box-sizing: border-box; display: grid; gap: 20px; width: min(960px, 100%); padding: 32px 24px; justify-items: center; }
+.room-card h1 { font-size: clamp(36px, 6vw, 56px); line-height: 1.1; }
+.room-card p { margin: 0; }
+.room-format { font-size: 18px; }
+.room-invite { display: grid; gap: 6px; width: min(560px, 100%); color: var(--dim); font-size: 14px; }
+.room-invite div { display: flex; gap: 8px; }
+.room-invite .menu-name { flex: 1; min-width: 0; }
+.room-invite .menu-button { min-width: 120px; }
+.room-formats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.room-formats .menu-button { font-size: 14px; padding: 6px 12px; }
+.room-formats .menu-button[aria-pressed='true'] { color: var(--gold-light); border-color: var(--gold); background: var(--green-mid); }
+.room-sides { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; width: 100%; }
+.room-side {
+  box-sizing: border-box; flex: 1 1 160px; max-width: 300px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+  background: rgba(4, 16, 12, 0.7); border: 1px solid #1b4236; border-top: 3px solid var(--side); border-radius: 4px;
+}
+#ui .room-side h2 { color: var(--side); font-size: 22px; }
+.room-side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.room-side li { display: flex; align-items: center; gap: 8px; min-height: 30px; border-bottom: 1px solid #14382d; }
+.room-side li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-side li small { color: var(--dim); }
+.room-side .me { font-weight: 600; color: var(--gold-light); }
+.room-side .bot { color: #b9c9c0; }
+.room-side .free { color: #6f857a; }
+.room-remove {
+  margin-left: auto; font: inherit; font-size: 18px; line-height: 1; padding: 4px 9px; color: var(--dim);
+  background: transparent; border: 1px solid transparent; border-radius: 3px;
+}
+.room-remove:hover { color: var(--ivory); border-color: var(--green-bright); }
+.room-side-actions { display: flex; gap: 6px; margin-top: auto; min-height: 34px; }
+.room-side-actions .menu-button { font-size: 14px; padding: 5px 12px; }
+.room-status { min-height: 1.4em; color: var(--dim); }
+.room-actions { display: flex; gap: 10px; }
+.room-actions .menu-button { min-width: 150px; margin: 0; }
+.room :is(input, button):focus-visible { outline: 2px solid var(--gold-light); outline-offset: 2px; }
+
 /* Equal sides, so the clock stays in the middle whatever is next to it. */
 .match-top {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
@@ -162,6 +203,7 @@ body:not(.clean-view) .match-ping { display: none; } /* the debug HUD is there, 
 .score-card :is(th, td) { padding: 6px 8px; text-align: right; }
 .score-card :is(th, td):first-child { text-align: left; }
 .score-card td { border-top: 1px solid #14382d; }
+.score-card .side td { padding-top: 14px; font-weight: 600; }
 .score-card .me { background: var(--green-mid); color: var(--gold-light); font-weight: 600; }
 .score-footer { margin: 16px 0 0; text-align: center; color: var(--dim); font-variant-numeric: tabular-nums; }
 .final .score-footer { font-size: 18px; color: var(--ivory); }

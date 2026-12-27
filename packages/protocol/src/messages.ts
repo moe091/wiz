@@ -1,5 +1,6 @@
 import { INPUT_BYTES, decodeInput, encodeInput, type InputFrame } from '@wiz/sim';
 import { ByteReader, ByteWriter, ProtocolError } from './bytes.js';
+import type { RoomCommand, RoomFormat } from './rooms.js';
 import type { Channel } from './transport.js';
 
 /**
@@ -12,7 +13,7 @@ import type { Channel } from './transport.js';
  * - inputs and snapshots carry the round they belong to, because ticks start
  *   again at 0 every round.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 16;
@@ -31,6 +32,7 @@ const T = {
   Hello: 1,
   Input: 2,
   Ping: 3,
+  Command: 4,
   Welcome: 64,
   Snapshot: 65,
   Pong: 66,
@@ -39,7 +41,11 @@ const T = {
   RoundStart: 69,
   Scores: 70,
   RoundEnd: 71,
+  Room: 72,
 } as const;
+
+/** Room commands on the wire. */
+const C = { Side: 1, Format: 2, AddBot: 3, RemoveBot: 4, Start: 5 } as const;
 
 const UNRELIABLE: ReadonlySet<number | undefined> = new Set([T.Input, T.Ping, T.Snapshot, T.Pong]);
 
@@ -64,6 +70,21 @@ export interface ScoreRow {
 export interface RosterEntry {
   readonly id: number;
   readonly name: string;
+  /** The side they play for, or -1 when there are none. */
+  readonly side: number;
+  readonly bot: boolean;
+}
+
+/** A side's team points. */
+export interface SideScore {
+  readonly side: number;
+  readonly points: number;
+}
+
+/** Who won: a player, or a side when the mode is played by sides. Both -1: nobody. */
+export interface Winner {
+  readonly playerId: number;
+  readonly side: number;
 }
 
 /** A final score. Carries the name, so it still reads right after the player has left. */
@@ -80,6 +101,7 @@ export type ClientMessage =
       readonly firstTick: number;
       readonly frames: readonly InputFrame[];
     }
+  | { readonly type: 'command'; readonly command: RoomCommand }
   | { readonly type: 'ping'; readonly id: number; readonly time: number };
 
 export type ServerMessage =
@@ -92,6 +114,15 @@ export type ServerMessage =
     }
   /** Everyone in the lobby. */
   | { readonly type: 'roster'; readonly players: readonly RosterEntry[] }
+  /** We are in the room, before or between matches. Sent on entering it and on changes; roundStart leaves it. */
+  | {
+      readonly type: 'room';
+      readonly modeId: string;
+      /** What will be played, so clients can load it in the meantime. */
+      readonly mapId: string;
+      readonly hostId: number;
+      readonly format: RoomFormat;
+    }
   /** A round to play (or, in an intermission, the one that just ended). A snapshot follows. */
   | {
       readonly type: 'roundStart';
@@ -104,19 +135,21 @@ export type ServerMessage =
       readonly config: Int32Array;
       readonly configHash: number;
     }
-  /** Current scores, best first. */
-  | { readonly type: 'scores'; readonly round: number; readonly rows: readonly ScoreRow[] }
+  /** Current scores, best first. `sides` is empty when the mode isn't played by sides. */
+  | { readonly type: 'scores'; readonly round: number; readonly rows: readonly ScoreRow[]; readonly sides: readonly SideScore[] }
   | {
       readonly type: 'roundEnd';
       readonly round: number;
-      /** The winner's id, or -1 for a draw. */
-      readonly winnerId: number;
-      /** Time until the next round, from when this was sent. */
-      readonly nextRoundMs: number;
+      readonly winner: Winner;
+      /** What follows: another round, or back to the room. */
+      readonly next: 'round' | 'room';
+      /** Time until then, from when this was sent. */
+      readonly nextMs: number;
       /** The next round's map, so clients can load it in the meantime. */
       readonly nextMapId: string;
       /** Final scores, best first. */
       readonly standings: readonly Standing[];
+      readonly sides: readonly SideScore[];
     }
   | {
       readonly type: 'snapshot';
@@ -155,6 +188,10 @@ export function encodeClient(m: ClientMessage): Uint8Array {
     case 'ping':
       w.u8(T.Ping).u32(m.id).f64(m.time);
       break;
+    case 'command':
+      w.u8(T.Command);
+      writeCommand(w, m.command);
+      break;
   }
   return w.finish();
 }
@@ -179,6 +216,9 @@ export function decodeClient(data: Uint8Array): ClientMessage {
     case T.Ping:
       m = { type: 'ping', id: r.u32(), time: r.f64() };
       break;
+    case T.Command:
+      m = { type: 'command', command: readCommand(r) };
+      break;
     default:
       throw new ProtocolError('unknown client message type');
   }
@@ -194,7 +234,10 @@ export function encodeServer(m: ServerMessage): Uint8Array {
       break;
     case 'roster':
       w.u8(T.Roster).u16(m.players.length);
-      for (const p of m.players) w.u8(p.id).ascii(p.name, MAX_NAME_LENGTH);
+      for (const p of m.players) w.u8(p.id).ascii(p.name, MAX_NAME_LENGTH).i16(p.side).u8(p.bot ? 1 : 0);
+      break;
+    case 'room':
+      w.u8(T.Room).ascii(m.modeId, MAX_ID_LENGTH).ascii(m.mapId, MAX_ID_LENGTH).i16(m.hostId).u8(m.format.sides).u8(m.format.sideSize);
       break;
     case 'roundStart':
       w.u8(T.RoundStart).u16(m.round).ascii(m.mapId, MAX_ID_LENGTH).ascii(m.modeId, MAX_ID_LENGTH).u32(m.endTick)
@@ -203,13 +246,16 @@ export function encodeServer(m: ServerMessage): Uint8Array {
     case 'scores':
       w.u8(T.Scores).u16(m.round).u16(m.rows.length);
       for (const row of m.rows) writeScore(w, row);
+      writeSides(w, m.sides);
       break;
     case 'roundEnd':
-      w.u8(T.RoundEnd).u16(m.round).i16(m.winnerId).u32(m.nextRoundMs).ascii(m.nextMapId, MAX_ID_LENGTH).u16(m.standings.length);
+      w.u8(T.RoundEnd).u16(m.round)
+        .i16(m.winner.playerId).i16(m.winner.side).u8(m.next === 'room' ? 1 : 0).u32(m.nextMs).ascii(m.nextMapId, MAX_ID_LENGTH).u16(m.standings.length);
       for (const row of m.standings) {
         writeScore(w, row);
         w.ascii(row.name, MAX_NAME_LENGTH);
       }
+      writeSides(w, m.sides);
       break;
     case 'snapshot':
       w.u8(T.Snapshot).u16(m.round).u32(m.tick).i32(m.inputAck).i16(Math.max(-32768, Math.min(32767, m.inputSlack))).varIntArray(m.state);
@@ -233,7 +279,12 @@ export function decodeServer(data: Uint8Array): ServerMessage {
       m = { type: 'welcome', protocol: r.u16(), playerId: r.u8(), snapshotInterval: r.u8() };
       break;
     case T.Roster:
-      m = { type: 'roster', players: readRows(r, () => ({ id: r.u8(), name: r.ascii(MAX_NAME_LENGTH) })) };
+      m = { type: 'roster', players: readRows(r, () => ({ id: r.u8(), name: r.ascii(MAX_NAME_LENGTH), side: r.i16(), bot: r.u8() !== 0 })) };
+      break;
+    case T.Room:
+      m = {
+        type: 'room', modeId: r.ascii(MAX_ID_LENGTH), mapId: r.ascii(MAX_ID_LENGTH), hostId: r.i16(), format: { sides: r.u8(), sideSize: r.u8() },
+      };
       break;
     case T.RoundStart:
       m = {
@@ -242,12 +293,12 @@ export function decodeServer(data: Uint8Array): ServerMessage {
       };
       break;
     case T.Scores:
-      m = { type: 'scores', round: r.u16(), rows: readRows(r, () => readScore(r)) };
+      m = { type: 'scores', round: r.u16(), rows: readRows(r, () => readScore(r)), sides: readSides(r) };
       break;
     case T.RoundEnd:
       m = {
-        type: 'roundEnd', round: r.u16(), winnerId: r.i16(), nextRoundMs: r.u32(), nextMapId: r.ascii(MAX_ID_LENGTH),
-        standings: readRows(r, () => ({ ...readScore(r), name: r.ascii(MAX_NAME_LENGTH) })),
+        type: 'roundEnd', round: r.u16(), winner: { playerId: r.i16(), side: r.i16() }, next: r.u8() ? 'room' : 'round', nextMs: r.u32(), nextMapId: r.ascii(MAX_ID_LENGTH),
+        standings: readRows(r, () => ({ ...readScore(r), name: r.ascii(MAX_NAME_LENGTH) })), sides: readSides(r),
       };
       break;
     case T.Snapshot:
@@ -265,6 +316,51 @@ export function decodeServer(data: Uint8Array): ServerMessage {
   r.end();
   return m;
 }
+
+function writeCommand(w: ByteWriter, c: RoomCommand): void {
+  switch (c.kind) {
+    case 'side':
+      w.u8(C.Side).u8(c.side);
+      break;
+    case 'format':
+      w.u8(C.Format).u8(c.format.sides).u8(c.format.sideSize);
+      break;
+    case 'addBot':
+      w.u8(C.AddBot).u8(c.side);
+      break;
+    case 'removeBot':
+      w.u8(C.RemoveBot).u8(c.playerId);
+      break;
+    case 'start':
+      w.u8(C.Start);
+      break;
+  }
+}
+
+/** Well-formed, but whether it makes sense is for the room to judge. */
+function readCommand(r: ByteReader): RoomCommand {
+  switch (r.u8()) {
+    case C.Side:
+      return { kind: 'side', side: r.u8() };
+    case C.Format:
+      return { kind: 'format', format: { sides: r.u8(), sideSize: r.u8() } };
+    case C.AddBot:
+      return { kind: 'addBot', side: r.u8() };
+    case C.RemoveBot:
+      return { kind: 'removeBot', playerId: r.u8() };
+    case C.Start:
+      return { kind: 'start' };
+    default:
+      throw new ProtocolError('unknown room command');
+  }
+}
+
+function writeSides(w: ByteWriter, sides: readonly SideScore[]): void {
+  w.u16(sides.length);
+  for (const s of sides) w.u8(s.side).u32(s.points);
+}
+
+const readSides = (r: ByteReader): SideScore[] => readRows(r, () => ({ side: r.u8(), points: r.u32() }));
 
 function writeScore(w: ByteWriter, s: ScoreRow): void {
   w.u8(s.playerId).u16(s.kills).u16(s.deaths).u16(s.assists).u32(s.damage);

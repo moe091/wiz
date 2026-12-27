@@ -1,4 +1,6 @@
 {
+  // Runs anywhere: no Node or DOM types here. Node-only code lives in node/ (tsconfig.node.json).
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "test"]
+  "include": ["src", "test"],
+  "exclude": ["src/node", "test/node"]
 }

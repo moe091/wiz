@@ -4,7 +4,7 @@ import type { SpawnDef } from './map.js';
 import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
 import { TerrainHit, type SpellDef } from './spells.js';
-import type { PlayerState, ProjectileState } from './state.js';
+import { NO_SIDE, isAlly, type PlayerState, type ProjectileState } from './state.js';
 import { NO_ONE_WAY } from './world.js';
 
 /*
@@ -38,7 +38,7 @@ function pickSpawn(ctx: StepContext, p: PlayerState): SpawnDef {
     const s = spawns[(start + i) % spawns.length]!;
     let clear = SPAWN_CLEARANCE * 100;
     for (const o of ctx.state.players) {
-      if (o.id !== p.id && isAlive(o)) clear = Math.min(clear, Math.max(Math.abs(o.x - s.x), Math.abs(o.y - s.y)));
+      if (o.id !== p.id && isAlive(o) && !isAlly(p.side, o)) clear = Math.min(clear, Math.max(Math.abs(o.x - s.x), Math.abs(o.y - s.y)));
     }
     if (clear >= SPAWN_CLEARANCE) return s;
     if (clear > most) {
@@ -153,8 +153,9 @@ function stepProjectile(ctx: StepContext, q: ProjectileState): boolean {
   if (!def || ++q.age > def.lifetimeTicks) return false;
   q.vy += def.gravity;
   const half = def.size >> 1, terrainHalf = def.terrainSize >> 1;
+  const side = sideOf(ctx, q.owner);
   const target = (x: number, y: number): PlayerState | null =>
-    playerAt(ctx, q, x, y, half, def.size, hitTail(def, top, y));
+    playerAt(ctx, q, side, x, y, half, def.size, hitTail(def, top, y));
   // Sub-steps shorter than either hitbox, so nothing thin is skipped.
   const maxStep = Math.max(1, Math.min(def.size, def.terrainSize) - 1);
   const dist = Math.max(Math.abs(q.vx), Math.abs(q.vy));
@@ -213,12 +214,17 @@ function rewoundPosition(ctx: StepContext, p: Readonly<PlayerState>, rewind: num
   out.y = p.hy[i]!;
 }
 
-/** Lowest-id vulnerable player (not the owner) overlapping the projectile, rewound for lag compensation. */
-function playerAt(ctx: StepContext, q: ProjectileState, x: number, y: number, half: number, size: number, tail: number): PlayerState | null {
+/** The side of whoever cast something. Someone who has left has none. */
+function sideOf(ctx: StepContext, owner: number): number {
+  return ctx.state.players.find((p) => p.id === owner)?.side ?? NO_SIDE;
+}
+
+/** Lowest-id vulnerable opponent of the owner overlapping the projectile, rewound for lag compensation. It flies through allies. */
+function playerAt(ctx: StepContext, q: ProjectileState, side: number, x: number, y: number, half: number, size: number, tail: number): PlayerState | null {
   const { width, height } = ctx.cfg;
   const x0 = x - half, y0 = y - half - tail, x1 = x0 + size, y1 = y - half + size;
   for (const p of ctx.state.players) {
-    if (p.id === q.owner || !isVulnerable(p)) continue;
+    if (p.id === q.owner || isAlly(side, p) || !isVulnerable(p)) continue;
     rewoundPosition(ctx, p, q.rewind, box);
     if (x0 < box.x + width && box.x < x1 && y0 < box.y + height && box.y < y1) return p;
   }
@@ -239,16 +245,18 @@ function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: 
  * Splash: damage and knockback fall off linearly from the impact point to
  * splashRadius, measured to the nearest point of each player's box. The
  * caster gets the knockback (fireball jumps) but never the damage, and so
- * does a player hit directly, who has taken the direct damage.
+ * does a player hit directly, who has taken the direct damage. Allies of the
+ * caster feel nothing.
  */
 function explode(ctx: StepContext, q: ProjectileState, def: SpellDef, hitDirectly: PlayerState | null): void {
   emit(ctx, 'explode', q.owner, q.spell, q.spawnTick, q.x, q.y);
   const R = def.splashRadius;
   if (R <= 0) return;
   const { width, height } = ctx.cfg;
+  const side = sideOf(ctx, q.owner);
   for (const p of ctx.state.players) {
-    if (!isVulnerable(p)) continue;
     const own = p.id === q.owner;
+    if (!isVulnerable(p) || (!own && isAlly(side, p))) continue;
     rewoundPosition(ctx, p, own ? 0 : q.rewind, box);
     const dx = Math.max(box.x - q.x, 0, q.x - (box.x + width));
     const dy = Math.max(box.y - q.y, 0, q.y - (box.y + height));

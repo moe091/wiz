@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { NO_SIDE } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import type { CharacterDef } from '../anim/characters.js';
 import { PLAYER_ANIMS, pickPlayerLook, type PlayerAnim } from '../anim/playerAnim.js';
@@ -100,7 +101,7 @@ export class SpriteBodies implements PlayerBodies {
       if (p.hp < body.hp) body.flashUntil = timeMs + HIT_FLASH_MS;
       body.hp = p.hp;
       if (timeMs < body.flashUntil) sprite.setTintMode(Phaser.TintModes.FILL).setTint(0xffffff);
-      else sprite.setTintMode(Phaser.TintModes.MULTIPLY).setTint(mix(mix(playerColor(id), 0xffffff, 0.35), CHILL_COLOR, 0.85 * chill(p)));
+      else sprite.setTintMode(Phaser.TintModes.MULTIPLY).setTint(mix(mix(playerColor(p), 0xffffff, p.side === NO_SIDE ? 0.35 : 0.1), CHILL_COLOR, 0.85 * chill(p)));
     }
     for (const [id, body] of this.bodies) {
       if (!view.players.has(id)) {

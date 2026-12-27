@@ -1,25 +1,20 @@
 import { MAX_PLAYER_ID, TICK_RATE, hashConfig, writeConfig, type InputFrame, type PlayerConfig, type Simulation } from '@wiz/sim';
-import { MAX_NAME_LENGTH, PROTOCOL_VERSION, type ClientMessage, type LobbyListing, type ServerMessage } from '@wiz/protocol';
+import { MAX_NAME_LENGTH, PROTOCOL_VERSION, type ClientMessage, type LobbyListing, type RoomCommand, type ServerMessage } from '@wiz/protocol';
 import type { ClientLink } from './ClientLink.js';
 import type { GameMode } from './GameMode.js';
 import { InputBuffer } from './InputBuffer.js';
 import { Round, type Level } from './Round.js';
 
-export interface LobbySettings {
+/** What every kind of lobby can be given. */
+export interface LobbyOptions {
   readonly id: string;
   readonly name: string;
-  readonly mode: GameMode;
-  /** Played in turn, one per round. */
-  readonly levels: readonly Level[];
-  readonly maxPlayers?: number;
-  /** Between rounds, showing the results. */
+  /** How long the results of a round stay up. */
   readonly intermissionTicks?: number;
   /** Ticks between snapshots: 1 = 60 Hz, 2 = 30 Hz. */
   readonly snapshotInterval?: number;
   /** Furthest ahead of the server (ticks) a client's input may be. */
   readonly maxInputLead?: number;
-  /** Bots make up the numbers while fewer than this many play. They come and go with the players; an empty lobby has none. */
-  readonly fill?: { readonly players: number; readonly bot: () => Bot };
   readonly config?: Partial<PlayerConfig>;
   readonly seed?: number;
 }
@@ -27,14 +22,12 @@ export interface LobbySettings {
 /** Decides player `id`'s input for the next tick. Must not change the simulation. */
 export type Bot = (sim: Simulation, id: number) => InputFrame;
 
-interface Member {
+export interface Member {
   readonly id: number;
   readonly name: string;
   /** Null for a bot. */
   readonly link: ClientLink | null;
   readonly bot: Bot | null;
-  /** A bot that leaves when enough others play. */
-  readonly filler: boolean;
   /** This round's inputs. */
   inputs: InputBuffer;
   /** Earliness of the newest input batch, in ticks. */
@@ -53,8 +46,10 @@ const INACTIVE_TICKS = 60 * TICK_RATE;
 const SCORE_INTERVAL = 15;
 
 /**
- * A group of players playing one round after another. Stays while rounds
- * come and go, so nobody reconnects between them.
+ * A group of players who stay together while rounds come and go, so nobody
+ * reconnects between them. This part knows about members, their connections
+ * and how to run one round; the kinds of lobby decide who gets in, what
+ * happens to the place of someone who leaves, and what comes after a round.
  *
  * Runtime-agnostic: no sockets, timers or environment. Its owner hands it
  * players and calls tick() at 60 Hz.
@@ -63,61 +58,63 @@ const SCORE_INTERVAL = 15;
  * T + 1, exactly like the client's prediction, so both sides agree on what
  * every tick number means. Ticks start again at 0 each round.
  */
-export class Lobby {
+export abstract class Lobby {
   readonly id: string;
-  round: Round;
-  private readonly opts: Required<Omit<LobbySettings, 'config' | 'fill'>>;
-  private readonly members = new Map<number, Member>();
+  /** The round being played, or whose results are showing. */
+  round: Round | null = null;
+  protected readonly members = new Map<number, Member>();
+  protected readonly idLimit = MAX_PLAYER_ID + 1;
+  private readonly opts: Required<Omit<LobbyOptions, 'config'>>;
   /** Set while the results are showing: how long that lasts, and the message that announced them. */
   private intermission: { ticksLeft: number; result: Extract<ServerMessage, { type: 'roundEnd' }> } | null = null;
   private nextId = 0;
+  private lastNumber = 0;
 
-  constructor(private readonly settings: LobbySettings) {
-    this.opts = {
-      maxPlayers: 16, intermissionTicks: 15 * TICK_RATE, snapshotInterval: 1, maxInputLead: 120, seed: 1, ...settings,
-    };
-    if (this.opts.maxPlayers > MAX_PLAYER_ID + 1) throw new RangeError('too many players');
-    if (this.opts.levels.length === 0) throw new RangeError('a lobby needs a level');
-    this.id = settings.id;
-    this.round = this.newRound(1);
+  constructor(private readonly options: LobbyOptions) {
+    this.opts = { intermissionTicks: 15 * TICK_RATE, snapshotInterval: 1, maxInputLead: 120, seed: 1, ...options };
+    this.id = options.id;
   }
 
-  get playing(): boolean {
-    return this.intermission === null;
+  abstract get listing(): LobbyListing;
+
+  /** Nobody needs it any more: its owner should close it. */
+  get expired(): boolean {
+    return false;
   }
 
-  get listing(): LobbyListing {
-    return {
-      id: this.id, name: this.opts.name, modeId: this.opts.mode.id, mapId: this.round.level.id,
-      players: this.members.size, maxPlayers: this.opts.maxPlayers,
-    };
-  }
+  /** Makes a newcomer a member, or returns null if there is no place. */
+  protected abstract admit(link: ClientLink, name: string): Member | null;
+  /** Decides what becomes of someone who has gone: remove() or replace(). */
+  protected abstract release(m: Member): void;
+  /** What will follow the round that just ended. */
+  protected abstract afterRound(): { readonly next: 'round' | 'room'; readonly mapId: string };
+  /** The results have been up long enough: do what afterRound() said. */
+  protected abstract proceed(): void;
+
+  /** Tells a newcomer what is going on besides the round. */
+  protected greet?(m: Member): void;
+  /** Handles a request from someone in the room, for lobbies that have one. */
+  protected command?(m: Member, c: RoomCommand): void;
+  /** The side a member plays for, for lobbies with sides. */
+  protected sideOf?(id: number): number;
 
   /** Takes over a client that has said hello, or turns it away. */
   join(link: ClientLink, wantedName: string): void {
-    if (this.members.size >= this.opts.maxPlayers) return link.reject('lobby full');
-    const m = this.add(this.uniqueName(wantedName), link);
+    const m = this.admit(link, this.uniqueName(wantedName));
+    if (!m) return link.reject('lobby full');
     link.onMessage = (msg) => this.receive(m, msg);
     link.onClose = () => this.leave(m);
     link.send({ type: 'welcome', protocol: PROTOCOL_VERSION, playerId: m.id, snapshotInterval: this.opts.snapshotInterval }, 'reliable');
-    this.fillUp();
     this.broadcastRoster();
+    this.greet?.(m);
     this.sendRound(m);
     if (this.intermission) {
-      const nextRoundMs = Math.round((this.intermission.ticksLeft * 1000) / TICK_RATE);
-      link.send({ ...this.intermission.result, nextRoundMs }, 'reliable');
+      const nextMs = Math.round((this.intermission.ticksLeft * 1000) / TICK_RATE);
+      link.send({ ...this.intermission.result, nextMs }, 'reliable');
     }
   }
 
-  /** Adds a server-side player driven by a function. Stays, unlike those from the `fill` setting. */
-  addBot(bot: Bot): number {
-    if (this.members.size >= this.opts.maxPlayers) throw new Error('lobby full');
-    const { id } = this.add(this.botName(), null, bot);
-    this.broadcastRoster();
-    return id;
-  }
-
-  /** Advances one tick: a tick of the round, or of the wait for the next one. */
+  /** Advances one tick: a tick of the round, or of showing its results. */
   tick(): void {
     for (const m of [...this.members.values()]) {
       m.link?.tick();
@@ -125,22 +122,24 @@ export class Lobby {
       else if (m.link && m.inputs.gap > INACTIVE_TICKS) m.link.close('inactive for a minute');
     }
     if (this.intermission) {
-      if (--this.intermission.ticksLeft <= 0) this.startRound();
+      if (--this.intermission.ticksLeft <= 0) this.proceed();
       return;
     }
     const { round } = this;
+    if (!round) return;
     const t = round.sim.tick;
     for (const m of this.members.values()) round.setInput(m.id, m.bot ? m.bot(round.sim, m.id) : m.inputs.take(t));
     round.step();
-    if (round.sim.tick % this.opts.snapshotInterval === 0) this.broadcastSnapshot();
-    if (round.over) return this.endRound();
-    if (round.scoreboard.changed && round.sim.tick % SCORE_INTERVAL === 0) this.broadcastScores();
+    if (round.sim.tick % this.opts.snapshotInterval === 0) this.broadcastSnapshot(round);
+    if (round.over) return this.endRound(round);
+    if (round.scoreboard.changed && round.sim.tick % SCORE_INTERVAL === 0) this.broadcastScores(round);
   }
 
   /** Disconnects everyone. */
   close(reason: string): void {
-    for (const m of [...this.members.values()]) m.link?.close(reason);
-    this.members.clear();
+    const all = [...this.members.values()];
+    this.members.clear(); // first, so nobody is told about the others going
+    for (const m of all) m.link?.close(reason);
   }
 
   /** Per-player input stats, for diagnostics. */
@@ -150,43 +149,88 @@ export class Lobby {
     }));
   }
 
-  private add(name: string, link: ClientLink | null, bot: Bot | null = null, filler = false): Member {
-    const m: Member = { id: this.takeId(), name, link, bot, filler, inputs: new InputBuffer(this.opts.maxInputLead), slack: 0 };
+  /** @param beforeRound given the new id before the member appears in the round being played */
+  protected add(name: string, link: ClientLink | null, bot: Bot | null, beforeRound?: (id: number) => void): Member {
+    const m: Member = { id: this.takeId(), name, link, bot, inputs: new InputBuffer(this.opts.maxInputLead), slack: 0 };
+    beforeRound?.(m.id);
     this.members.set(m.id, m);
-    this.round.addPlayer(m.id);
+    this.round?.addPlayer(m.id, this.sideOf?.(m.id));
     return m;
   }
 
+  /** Someone else takes a member's place, id and all: in the round only the hands on the controls change. */
+  protected replace(old: Member, name: string, link: ClientLink | null, bot: Bot | null): Member {
+    const m: Member = { id: old.id, name, link, bot, inputs: new InputBuffer(this.opts.maxInputLead), slack: 0 };
+    this.members.set(m.id, m);
+    return m;
+  }
+
+  protected remove(m: Member): void {
+    if (this.members.get(m.id) !== m) return;
+    this.members.delete(m.id);
+    this.round?.removePlayer(m.id);
+  }
+
+  protected get nextNumber(): number {
+    return (this.lastNumber % 0xffff) + 1; // u16 on the wire
+  }
+
+  protected startRound(mode: GameMode, level: Level): void {
+    const number = (this.lastNumber = this.nextNumber);
+    this.intermission = null;
+    this.round = new Round({
+      number, mode, level, seed: (this.opts.seed + number - 1) | 0, ...(this.options.config ? { config: this.options.config } : {}),
+    });
+    for (const m of this.members.values()) {
+      m.inputs = new InputBuffer(this.opts.maxInputLead);
+      m.slack = 0;
+      this.round.addPlayer(m.id, this.sideOf?.(m.id));
+    }
+    for (const m of this.members.values()) this.sendRound(m);
+  }
+
+  /** Stops playing for now. */
+  protected endRounds(): void {
+    this.intermission = null;
+    this.round = null;
+  }
+
+  protected broadcastRoster(): void {
+    this.broadcast({
+      type: 'roster', players: [...this.members.values()].map(({ id, name, bot }) => ({ id, name, side: this.sideOf?.(id) ?? -1, bot: bot !== null })),
+    });
+  }
+
+  protected broadcast(msg: ServerMessage): void {
+    for (const m of this.members.values()) m.link?.send(msg, 'reliable');
+  }
+
+  /** "Bot 1", or the first number nobody has. */
+  protected botName(): string {
+    const taken = new Set([...this.members.values()].map((m) => m.name));
+    let n = 1;
+    while (taken.has(`Bot ${n}`)) n++;
+    return `Bot ${n}`;
+  }
+
   private leave(m: Member): void {
-    if (!this.members.delete(m.id)) return;
-    this.round.removePlayer(m.id);
-    this.fillUp();
+    if (this.members.get(m.id) !== m) return;
+    this.release(m);
     this.broadcastRoster();
   }
 
-  /** Adds or removes fillers until there are as many as needed. The newest go first. */
-  private fillUp(): void {
-    const { fill } = this.settings;
-    if (!fill) return;
-    const all = [...this.members.values()], fillers = all.filter((m) => m.filler);
-    const played = all.some((m) => m.link);
-    const wanted = played ? Math.max(0, Math.min(fill.players, this.opts.maxPlayers) - (all.length - fillers.length)) : 0;
-    for (const m of fillers.splice(wanted)) {
-      this.members.delete(m.id);
-      this.round.removePlayer(m.id);
-    }
-    for (let i = fillers.length; i < wanted; i++) this.add(this.botName(), null, fill.bot(), true);
-  }
-
   private receive(m: Member, msg: ClientMessage): void {
-    const now = this.round.sim.tick;
+    const now = this.round?.sim.tick ?? 0;
     switch (msg.type) {
       case 'hello':
         break; // already in
       case 'input':
-        if (msg.round !== this.round.number || !this.playing) return;
+        if (msg.round !== this.round?.number || this.intermission) return;
         m.inputs.add(msg.firstTick, msg.frames, now);
         m.slack = msg.firstTick + msg.frames.length - 1 - now;
+        break;
+      case 'command':
+        this.command?.(m, msg.command);
         break;
       case 'ping':
         m.link?.send({ type: 'pong', id: msg.id, time: msg.time, serverTick: now }, 'unreliable');
@@ -194,82 +238,42 @@ export class Lobby {
     }
   }
 
-  private levelOf(roundNumber: number): Level {
-    return this.opts.levels[(roundNumber - 1) % this.opts.levels.length]!;
-  }
-
-  private get nextNumber(): number {
-    return (this.round.number % 0xffff) + 1; // u16 on the wire
-  }
-
-  private newRound(number: number): Round {
-    const { mode, seed } = this.opts;
-    return new Round({
-      number, mode, level: this.levelOf(number), seed: (seed + number - 1) | 0,
-      ...(this.settings.config ? { config: this.settings.config } : {}),
-    });
-  }
-
-  private startRound(): void {
-    this.intermission = null;
-    this.round = this.newRound(this.nextNumber);
-    for (const m of this.members.values()) {
-      m.inputs = new InputBuffer(this.opts.maxInputLead);
-      m.slack = 0;
-      this.round.addPlayer(m.id);
-    }
-    for (const m of this.members.values()) this.sendRound(m);
-  }
-
-  private endRound(): void {
-    const { round } = this;
+  private endRound(round: Round): void {
     const names = new Map([...this.members.values()].map((m) => [m.id, m.name]));
-    const { intermissionTicks } = this.opts;
+    const { intermissionTicks } = this.opts, { next, mapId } = this.afterRound();
     const result = {
-      type: 'roundEnd', round: round.number, winnerId: round.winner(),
-      nextRoundMs: Math.round((intermissionTicks * 1000) / TICK_RATE),
-      nextMapId: this.levelOf(this.nextNumber).id,
-      standings: round.ranked().map((s) => ({ ...s, name: names.get(s.playerId) ?? '' })),
+      type: 'roundEnd', round: round.number, winner: round.winner(), next, nextMs: Math.round((intermissionTicks * 1000) / TICK_RATE), nextMapId: mapId,
+      standings: round.ranked().map((s) => ({ ...s, name: names.get(s.playerId) ?? '' })), sides: round.sides(),
     } as const;
     this.intermission = { ticksLeft: intermissionTicks, result };
     this.broadcast(result);
   }
 
-  /** Everything one player needs to start playing (or watching) the current round. */
+  /** Everything one player needs to start playing (or watching) the current round, if there is one. */
   private sendRound(m: Member): void {
-    if (!m.link) return;
+    if (!m.link || !this.round) return;
     const { number, level, mode, endTick, sim } = this.round;
     m.link.send({
       type: 'roundStart', round: number, mapId: level.id, modeId: mode.id, endTick,
       config: writeConfig(sim.config), configHash: hashConfig(sim.config),
     }, 'reliable');
-    m.link.send({ type: 'scores', round: number, rows: this.round.ranked() }, 'reliable');
+    m.link.send({ type: 'scores', round: number, rows: this.round.ranked(), sides: this.round.sides() }, 'reliable');
     // First snapshot reliably so the client can start without waiting.
-    m.link.send(this.snapshotFor(m, sim.snapshot()), 'reliable');
+    m.link.send(this.snapshotFor(m, this.round, sim.snapshot()), 'reliable');
   }
 
-  private broadcastSnapshot(): void {
-    const state = this.round.sim.snapshot();
-    for (const m of this.members.values()) m.link?.send(this.snapshotFor(m, state), 'unreliable');
+  private broadcastSnapshot(round: Round): void {
+    const state = round.sim.snapshot();
+    for (const m of this.members.values()) m.link?.send(this.snapshotFor(m, round, state), 'unreliable');
   }
 
-  private snapshotFor(m: Member, state: Int32Array): ServerMessage {
-    return {
-      type: 'snapshot', round: this.round.number, tick: this.round.sim.tick, inputAck: m.inputs.newest, inputSlack: m.slack, state,
-    };
+  private snapshotFor(m: Member, round: Round, state: Int32Array): ServerMessage {
+    return { type: 'snapshot', round: round.number, tick: round.sim.tick, inputAck: m.inputs.newest, inputSlack: m.slack, state };
   }
 
-  private broadcastScores(): void {
-    this.round.scoreboard.changed = false;
-    this.broadcast({ type: 'scores', round: this.round.number, rows: this.round.ranked() });
-  }
-
-  private broadcastRoster(): void {
-    this.broadcast({ type: 'roster', players: [...this.members.values()].map(({ id, name }) => ({ id, name })) });
-  }
-
-  private broadcast(msg: ServerMessage): void {
-    for (const m of this.members.values()) m.link?.send(msg, 'reliable');
+  private broadcastScores(round: Round): void {
+    round.scoreboard.changed = false;
+    this.broadcast({ type: 'scores', round: round.number, rows: round.ranked(), sides: round.sides() });
   }
 
   /**
@@ -278,18 +282,10 @@ export class Lobby {
    * joins next.
    */
   private takeId(): number {
-    while (this.members.has(this.nextId)) this.nextId = (this.nextId + 1) % (MAX_PLAYER_ID + 1);
+    while (this.members.has(this.nextId)) this.nextId = (this.nextId + 1) % this.idLimit;
     const id = this.nextId;
-    this.nextId = (id + 1) % (MAX_PLAYER_ID + 1);
+    this.nextId = (id + 1) % this.idLimit;
     return id;
-  }
-
-  /** "Bot 1", or the first number nobody has. */
-  private botName(): string {
-    const taken = new Set([...this.members.values()].map((m) => m.name));
-    let n = 1;
-    while (taken.has(`Bot ${n}`)) n++;
-    return `Bot ${n}`;
   }
 
   /** Tells players with the same name apart: "moe", "moe 2". */

@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
-import type { PlayerState } from '@wiz/sim';
+import { NO_SIDE, type PlayerState } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
+import { sideLook } from '../../core/modes.js';
 import { PLAYER_COLORS } from '../draw.js';
 
 /**
@@ -16,8 +17,9 @@ export interface PlayerBodies {
   readonly height: number;
 }
 
-/** Each player's colour. */
-export const playerColor = (id: number): number => PLAYER_COLORS[id % PLAYER_COLORS.length]!;
+/** A player's colour: their side's, or one of their own. */
+export const playerColor = ({ id, side }: Readonly<PlayerState>): number =>
+  side === NO_SIDE ? PLAYER_COLORS[id % PLAYER_COLORS.length]! : sideLook(side).color;
 
 export const isDead = (p: Readonly<PlayerState>): boolean => p.respawnTicks > 0;
 

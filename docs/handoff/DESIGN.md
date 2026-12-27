@@ -5,7 +5,7 @@
 - **Movement is half the fight.** Fast, precise, forgiving (coyote time, jump buffer), with momentum. Fireball jumps are a feature.
 - **Competitive and fair.** Skill decides; a hit you saw should count.
 - **Readable.** You can always tell what hit you, what you hit and where danger is. Effects never hide players.
-- Matches of 6 to 16 players in the end, about 10 typical. Moving hazards, and later terrain that can be destroyed, created or dropped on people.
+- The main mode is for 2 to 6 players (`docs/GAME_MODE.md`); larger matches of up to 16 may come later. Moving hazards, and later terrain that can be destroyed, created or dropped on people.
 
 ## Look
 - Dark halls in emerald green and gold, with purple light; magic is the brightest thing on screen. Colours in `render/deco/palette.ts`.

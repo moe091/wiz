@@ -8,6 +8,8 @@ import { NO_SPELL, SPELL_SLOTS, type Loadout } from './spells.js';
  */
 export interface PlayerState {
   id: number;
+  /** Players on the same side can't hurt each other. NO_SIDE: on their own. */
+  side: number;
   x: number;
   y: number;
   vx: number;
@@ -82,13 +84,18 @@ export const PLAYER_FIELDS = [
   'levitating', 'aim', 'viewDelay', 'hp', 'respawnTicks', 'spawnProtect', 'castSlot', 'castTicks',
   'castAim', 'castView', 'cooldown0', 'cooldown1', 'lastHitBy', 'kills', 'deaths', 'jumped',
   'spell0', 'spell1', 'pointX', 'pointY', 'castLock',
-  'slowTicks', 'slowPct',
+  'slowTicks', 'slowPct', 'side',
 ] as const satisfies readonly ScalarKey[];
 
 type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
 // Compile error if a PlayerState field is missing from PLAYER_FIELDS.
 const _allFieldsSerialized: MissingField extends never ? true : MissingField = true;
 void _allFieldsSerialized;
+
+export const NO_SIDE = -1;
+
+/** Whether something cast by someone on `side` leaves this player alone. */
+export const isAlly = (side: number, p: Readonly<PlayerState>): boolean => side !== NO_SIDE && p.side === side;
 
 /** A spell projectile in flight. Center position; square hitbox of the spell's size. */
 export interface ProjectileState {
@@ -157,13 +164,13 @@ export interface SimState {
 
 export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [] });
 
-export const STATE_VERSION = 7;
+export const STATE_VERSION = 8;
 const HEADER = 6;
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2;
 
 export function createPlayer(id: number, x: number, y: number, maxMana: number, maxHp: number, loadout: Loadout = []): PlayerState {
   const p: PlayerState = {
-    id, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
+    id, side: NO_SIDE, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
     dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, buttons: 0, prevButtons: 0,
     levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, slowTicks: 0, slowPct: 0, hp: maxHp, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
     castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, lastHitBy: -1, kills: 0, deaths: 0,

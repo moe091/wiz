@@ -1,4 +1,4 @@
-import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState } from '@wiz/sim';
+import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState } from '@wiz/sim';
 import type { Bot } from './Lobby.js';
 import { Navigator, navGrid, type Heading } from './navigation.js';
 
@@ -38,7 +38,7 @@ export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, c
   const my = (me.y + cfg.height / 2) / SUBPX;
   const drop = nav && ground ? { left: nav.grid.dropAhead(x, my, -1), right: nav.grid.dropAhead(x, my, 1) } : { left: false, right: false };
   const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, canSpike, ground, drop } as const;
-  const others = all.filter((p) => p.id !== id && p.respawnTicks === 0 && p.spawnProtect === 0);
+  const others = all.filter((p) => p.id !== id && !isAlly(me.side, p) && p.respawnTicks === 0 && p.spawnProtect === 0);
   const plan = nav?.plan(me, others, cfg);
   if (plan) return { self, target: seen(plan.target), hidden: !plan.visible, route: plan.heading };
   let target: BotSense['target'] = null, nearest = Infinity;

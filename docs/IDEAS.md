@@ -1,6 +1,6 @@
 # Ideas
 
-Things we might build later. Nothing here is decided or scheduled; what is decided goes in `ARCHITECTURE.md`. Numbers are starting points.
+Things we might build later. Nothing here is decided or scheduled; what is decided goes in `ARCHITECTURE.md`, or in `GAME_MODE.md` for the main mode. Where this file differs from those, they win. Numbers are starting points.
 
 ⚠ marks an idea with a netcode or balance catch, explained under [Things to watch](#things-to-watch).
 

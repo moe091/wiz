@@ -2,6 +2,7 @@ export * from './EventQueue.js';
 export * from './FixedStepper.js';
 export * from './GameLoop.js';
 export * from './LobbyClient.js';
+export * from './modes.js';
 export * from './LocalSession.js';
 export * from './RenderView.js';
 export * from './OnlineSession.js';

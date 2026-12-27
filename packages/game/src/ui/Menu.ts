@@ -6,12 +6,15 @@ export interface MenuOptions {
   readonly maxNameLength: number;
   /** Shown under the buttons: why the last game ended, say. */
   readonly message?: string;
-  /** Joins the test lobby. If it fails, the menu stays and shows why. */
+  /** What the buttons do. If it fails, the menu stays and shows why. */
   readonly onJoinTest: (name: string) => Promise<void>;
+  readonly onCreateMatch: (name: string) => Promise<void>;
+  /** Joins the match we were invited to; null without an invitation. */
+  readonly onAccept: ((name: string) => Promise<void>) | null;
 }
 
 /** Planned, but nothing behind them yet. */
-const COMING_LATER = ['Create Custom Lobby', 'Character Customization', 'Queue 1v1', 'Queue 2v2', 'Queue 3v3', 'Queue FFA'];
+const COMING_LATER = ['Character Customization', 'Queue 1v1', 'Queue 2v2', 'Queue 3v3', 'Queue FFA'];
 
 /** What a new player needs to know: keys (one box each), then what they do. Matches KEYS_SOLO and MOUSE_SOLO. */
 const CONTROLS: readonly (readonly [keys: readonly string[], action: string, hint?: string])[] = [
@@ -47,8 +50,25 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
     if (clean !== name.value) name.value = clean;
   });
 
-  const join = el('button', 'menu-button primary', 'Join Test Lobby');
-  join.type = 'submit';
+  const starts: HTMLButtonElement[] = [];
+  /** A button that starts a game. The first is the main one, which Enter presses. */
+  const startButton = (label: string, busy: string, action: (name: string) => Promise<void>): void => {
+    const b = el('button', starts.length === 0 ? 'menu-button primary' : 'menu-button', label);
+    b.type = starts.length === 0 ? 'submit' : 'button';
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      for (const other of starts) other.disabled = true;
+      message.textContent = busy;
+      action(name.value.trim()).catch((err: unknown) => {
+        message.textContent = err instanceof Error ? err.message : String(err);
+        for (const other of starts) other.disabled = false;
+      });
+    });
+    starts.push(b);
+  };
+  if (o.onAccept) startButton('Join Your Friend\'s Match', 'Joining…', o.onAccept);
+  startButton('Create Match', 'Creating…', o.onCreateMatch);
+  startButton('Join Test Lobby', 'Joining…', o.onJoinTest);
   const later = COMING_LATER.map((label) => {
     const b = el('button', 'menu-button', label);
     b.type = 'button';
@@ -71,18 +91,9 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
     el('h1', '', 'WIZ'),
     el('p', 'menu-version', 'DEVELOPMENT VERSION'),
     el('label', 'menu-field', 'Name', name),
-    join, full, ...later, message,
+    ...starts, full, ...later, message,
   );
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (join.disabled) return;
-    join.disabled = true;
-    message.textContent = 'Joining…';
-    o.onJoinTest(name.value.trim()).catch((err: unknown) => {
-      message.textContent = err instanceof Error ? err.message : String(err);
-      join.disabled = false;
-    });
-  });
+  form.addEventListener('submit', (e) => e.preventDefault()); // Enter clicks the submit button
 
   const menu = el('div', 'menu', el('div', 'menu-columns', form, controls()));
   root.append(menu);

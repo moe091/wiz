@@ -19,6 +19,11 @@ describe('codec', () => {
       { type: 'hello', protocol: PROTOCOL_VERSION, ticket: 'test', name: 'moe' },
       { type: 'input', round: 3, firstTick: 123456, frames: [{ buttons: 1, aim: 0, viewDelay: 0, pointX: 0, pointY: 0 }, { buttons: BUTTON_MASK, aim: AIM_STEPS - 1, viewDelay: 0, pointX: 0, pointY: 0 }] },
       { type: 'ping', id: 9, time: 12345.678 },
+      { type: 'command', command: { kind: 'side', side: 4 } },
+      { type: 'command', command: { kind: 'format', format: { sides: 2, sideSize: 3 } } },
+      { type: 'command', command: { kind: 'addBot', side: 1 } },
+      { type: 'command', command: { kind: 'removeBot', playerId: 255 } },
+      { type: 'command', command: { kind: 'start' } },
     ];
     for (const m of msgs) expect(decodeClient(encodeClient(m))).toEqual(m);
   });
@@ -27,10 +32,11 @@ describe('codec', () => {
     const cfg = makeConfig();
     const msgs: ServerMessage[] = [
       { type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 3, snapshotInterval: 1 },
-      { type: 'roster', players: [{ id: 0, name: 'moe' }, { id: 255, name: 'x'.repeat(MAX_NAME_LENGTH) }] },
+      { type: 'roster', players: [{ id: 0, name: 'moe', side: -1, bot: false }, { id: 255, name: 'x'.repeat(MAX_NAME_LENGTH), side: 4, bot: true }] },
+      { type: 'room', modeId: 'shrines', mapId: 'level1', hostId: -1, format: { sides: 5, sideSize: 1 } },
       { type: 'roundStart', round: 65535, mapId: 'level1', modeId: 'ffa', endTick: 18000, config: writeConfig(cfg), configHash: hashConfig(cfg) },
-      { type: 'scores', round: 3, rows: [{ playerId: 0, kills: 1, deaths: 2, assists: 3, damage: 123456 }] },
-      { type: 'roundEnd', round: 3, winnerId: -1, nextRoundMs: 15000, nextMapId: 'level2', standings: [{ playerId: 255, kills: 1, deaths: 2, assists: 3, damage: 4, name: 'moe' }] },
+      { type: 'scores', round: 3, rows: [{ playerId: 0, kills: 1, deaths: 2, assists: 3, damage: 123456 }], sides: [{ side: 1, points: 70000 }, { side: 0, points: 0 }] },
+      { type: 'roundEnd', round: 3, winner: { playerId: -1, side: 2 }, next: 'room', nextMs: 15000, nextMapId: 'level2', standings: [{ playerId: 255, kills: 1, deaths: 2, assists: 3, damage: 4, name: 'moe' }], sides: [] },
       { type: 'snapshot', round: 3, tick: 999, inputAck: 1003, inputSlack: -4, state: snapshotState() },
       { type: 'pong', id: 1, time: 55.5, serverTick: 77 },
       { type: 'reject', reason: 'server full' },
@@ -65,7 +71,7 @@ describe('codec', () => {
     const rnd = (): number => ((s = (s * 1103515245 + 12345) >>> 0) >>> 16) & 0xff;
     for (let i = 0; i < 2000; i++) {
       const b = new Uint8Array(1 + (rnd() % 40)).map(() => rnd());
-      b[0] = [1, 2, 3, 64, 65, 66, 67, 68, 69, 70, 71][rnd() % 11]!;
+      b[0] = [1, 2, 3, 4, 64, 65, 66, 67, 68, 69, 70, 71, 72][rnd() % 13]!;
       for (const decode of [decodeClient, decodeServer]) {
         try {
           decode(b);
@@ -133,7 +139,7 @@ describe('ConditionedConnection', () => {
   it('knows which messages are reliable from their bytes', () => {
     expect(channelOf(hello)).toBe('reliable');
     expect(channelOf(encodeServer({ type: 'reject', reason: 'x' }))).toBe('reliable');
-    expect(channelOf(encodeServer({ type: 'scores', round: 1, rows: [] }))).toBe('reliable');
+    expect(channelOf(encodeServer({ type: 'scores', round: 1, rows: [], sides: [] }))).toBe('reliable');
     expect(channelOf(ping)).toBe('unreliable');
     expect(channelOf(pong)).toBe('unreliable');
   });

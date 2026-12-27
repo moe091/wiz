@@ -1,11 +1,12 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { parseHeartbeat, type ApiError, type JoinReply, type LobbyListing } from '@wiz/protocol';
+import { parseHeartbeat, type ApiError, type CreateReply, type JoinReply, type LobbyListing } from '@wiz/protocol';
+import { signOpenTicket } from '@wiz/protocol/tickets';
 import type { LobbyDirectory } from './LobbyDirectory.js';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
-type Body = LobbyListing[] | JoinReply | ApiError | { ok: true };
+type Body = LobbyListing[] | JoinReply | CreateReply | ApiError | { ok: true };
 
 /** The API in protocol/src/mainServerApi.ts over HTTP. */
 export function createMainServer(directory: LobbyDirectory, serverKey: string): Server {
@@ -24,6 +25,11 @@ async function handle(req: IncomingMessage, directory: LobbyDirectory, serverKey
   const path = (req.url ?? '/').split('?')[0]!;
   if (req.method === 'GET' && path === '/lobbies') return [200, directory.list()];
 
+  if (req.method === 'POST' && path === '/lobbies') {
+    const id = newLobbyId(), url = directory.reserve(id, hostName(req));
+    return url ? [200, { lobbyId: id, url, ticket: signOpenTicket(serverKey, id) }] : [503, { error: 'No game server is running right now.' }];
+  }
+
   const lobbyId = /^\/lobbies\/([\w-]{1,64})\/join$/.exec(path)?.[1];
   if (req.method === 'POST' && lobbyId) {
     const found = directory.join(lobbyId, hostName(req));
@@ -39,6 +45,9 @@ async function handle(req: IncomingMessage, directory: LobbyDirectory, serverKey
   }
   return [404, { error: 'not found' }];
 }
+
+/** Short enough for a link, and nothing anyone could guess: it is all that keeps strangers out. */
+const newLobbyId = (): string => randomBytes(8).toString('base64url');
 
 function reply(res: ServerResponse, status: number, body: Body): void {
   // Any page may call this: it holds no cookies or logins to abuse.

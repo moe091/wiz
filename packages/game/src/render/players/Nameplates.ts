@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
-import { AIM_STEPS } from '@wiz/sim';
+import { AIM_STEPS, NO_SIDE } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
-import { toPx } from '../draw.js';
-import { isDead } from './PlayerBodies.js';
+import { css, toPx } from '../draw.js';
+import { isDead, playerColor } from './PlayerBodies.js';
 
 const COLORS = { hp: 0xa3be8c, hpLow: 0xbf616a, mana: 0x81a1c1 };
+const NAME_COLOR = '#f4efe0';
 
 /** Name, health and mana above each player, plus a small aim tick. Independent of how bodies are drawn. */
 export class Nameplates {
@@ -48,14 +49,14 @@ export class Nameplates {
       g.fillRect(bx, by + 5, bw * (p.mana / cfg.maxMana), 3);
 
       const name = view.names.get(id);
-      if (name) this.nameText(id, name).setPosition(cx, by - 2).setVisible(true);
+      if (name) this.nameText(id, name).setColor(p.side === NO_SIDE ? NAME_COLOR : css(playerColor(p))).setPosition(cx, by - 2).setVisible(true);
     }
   }
 
   private nameText(id: number, name: string): Phaser.GameObjects.Text {
     let text = this.names.get(id);
     if (!text) {
-      const style = { fontFamily: 'system-ui, sans-serif', fontSize: '11px', fontStyle: 'bold', color: '#f4efe0', stroke: '#04100c', strokeThickness: 3 };
+      const style = { fontFamily: 'system-ui, sans-serif', fontSize: '11px', fontStyle: 'bold', color: NAME_COLOR, stroke: '#04100c', strokeThickness: 3 };
       // Drawn at a higher resolution, because the camera zooms in on it.
       text = this.scene.add.text(0, 0, name, style).setOrigin(0.5, 1).setDepth(15).setResolution(3);
       this.names.set(id, text);

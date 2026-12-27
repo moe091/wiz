@@ -1,4 +1,4 @@
-import { MAIN_SERVER_PORT, parseJoinReply, parseLobbies, type JoinReply, type LobbyListing } from '@wiz/protocol';
+import { MAIN_SERVER_PORT, parseCreateReply, parseJoinReply, parseLobbies, type CreateReply, type JoinReply, type LobbyListing } from '@wiz/protocol';
 
 const TIMEOUT_MS = 5000;
 
@@ -15,6 +15,13 @@ export class MainServerClient {
   /** Where to connect, and the ticket to show there. */
   async join(lobbyId: string): Promise<JoinReply> {
     const reply = parseJoinReply(await this.request(`/lobbies/${encodeURIComponent(lobbyId)}/join`, 'POST'));
+    if (!reply) throw new Error('The server sent an unexpected answer.');
+    return reply;
+  }
+
+  /** Opens a private lobby, for us to be the first in. */
+  async create(): Promise<CreateReply> {
+    const reply = parseCreateReply(await this.request('/lobbies', 'POST'));
     if (!reply) throw new Error('The server sent an unexpected answer.');
     return reply;
   }

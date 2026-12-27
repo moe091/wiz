@@ -9,7 +9,7 @@ import { compileMap, pathOffset, type CompiledMap, type MapDef } from './map.js'
 import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
-import { createPlayer, emptyState, readState, writeState, type PlayerState, type SimState } from './state.js';
+import { NO_SIDE, createPlayer, emptyState, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
 export interface SimulationOptions {
@@ -18,6 +18,13 @@ export interface SimulationOptions {
 }
 
 export const MAX_PLAYER_ID = 255;
+
+export interface PlayerOptions {
+  /** Spells to equip, by slot. Default: the config's. */
+  readonly loadout?: Loadout;
+  /** 0 or more; default: nobody's ally. */
+  readonly side?: number;
+}
 
 /**
  * Deterministic simulation. Given the same map, config, starting snapshot
@@ -62,14 +69,15 @@ export class Simulation {
     return this.st.players.find((p) => p.id === id);
   }
 
-  /** @param loadout spells to equip, by slot; the config's default when omitted */
-  addPlayer(id: number, loadout: Loadout = this.config.loadout): Readonly<PlayerState> {
+  addPlayer(id: number, { loadout = this.config.loadout, side = NO_SIDE }: PlayerOptions = {}): Readonly<PlayerState> {
     assertInt('player id', id);
+    assertInt('side', side);
     if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.map.spawns[id % this.map.spawns.length]!;
     const { player, spells } = this.config;
     const p = createPlayer(id, spawn.x, spawn.y, player.maxMana, player.maxHp, normalizeLoadout(loadout, spells.length));
+    p.side = side;
     this.st.players.push(p);
     this.st.players.sort((a, b) => a.id - b.id);
     return p;

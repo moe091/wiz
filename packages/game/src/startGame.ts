@@ -13,7 +13,7 @@ import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene, type SceneLayer } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { AbilityBar, HurtPulse, KillBanner, MatchUi } from './ui/index.js';
+import { AbilityBar, HurtPulse, KillBanner, MatchUi, RoomUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -185,7 +185,7 @@ function startOffline({ mapId, players }: Extract<GameMode, { kind: 'offline' }>
   stage.show(session, level);
 }
 
-/** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once the first is on screen. */
+/** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once there is a round or a room to show. */
 async function playOnline(
   mode: Exclude<GameMode, { kind: 'offline' }>, botDifficulty: BotDifficulty, name: string, stage: Stage, cleanup: Cleanup, onExit: (reason: string | null) => void,
 ): Promise<void> {
@@ -193,15 +193,20 @@ async function playOnline(
     let ui: MatchUi | null = null;
     let left = false;
     cleanup.push(() => (left = true));
+    // After the end screen or the room has had a frame to appear over the old level.
+    const prepare = (mapId: string): void => void setTimeout(() => {
+      if (!left && (lobby.result || lobby.room)) stage.prepare(getMap(mapId)); // unless the round has started already
+    }, 100);
     const lobby = new LobbyClient({
       connection: connect(mode, botDifficulty, cleanup),
       ticket: mode.kind === 'server' ? mode.ticket : TEST_LOBBY_ID,
       name,
       resolveMap: (id) => getMap(id).def,
-      // After the end screen has had a frame to appear over the old level.
-      onNextMap: (id) => setTimeout(() => {
-        if (!left && lobby.result) stage.prepare(getMap(id)); // unless that round has started already
-      }, 100),
+      onNextMap: prepare,
+      onRoom: (room) => {
+        prepare(room.mapId);
+        resolve();
+      },
       // Outside the current frame: the scene it replaces may be the one drawing right now.
       onRound: (session) => setTimeout(() => {
         if (left) return;
@@ -215,6 +220,8 @@ async function playOnline(
       },
     });
     cleanup.push(() => lobby.dispose());
+    const room = new RoomUi($('ui'), lobby, { invite: mode.kind === 'server' ? mode.invite : null, onLeave: () => onExit(null) });
+    cleanup.push(() => room.dispose(), everyFrame(() => room.update()));
     if (import.meta.env.DEV) Object.assign(window, { wizLobby: lobby });
     // Also runs before the first frame and while the tab is hidden; see LobbyClient.pump.
     lobby.pump(now());
