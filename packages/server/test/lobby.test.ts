@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Button, NEUTRAL_INPUT, readState, type InputFrame } from '@wiz/sim';
 import { LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, decodeServer, encodeClient, type ServerMessage } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
-import { GameServer, InputBuffer, freeForAll, type LobbySettings } from '../src/index.js';
+import { GameServer, InputBuffer, fighterBot, freeForAll, type LobbySettings } from '../src/index.js';
 
 type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
 
@@ -43,6 +43,31 @@ describe('InputBuffer', () => {
     expect(b.late).toBe(0); // older than newest: a redundant copy, not a late input
     b.add(14, Array(200).fill(r) as InputFrame[], 14);
     expect(b.received).toBeLessThanOrEqual(3 + 61);
+  });
+});
+
+describe('bots filling a lobby', () => {
+  it('makes up the numbers, one leaving for each player who joins and coming back when they go', () => {
+    const { join, net, run, lobby, errors } = setup({ fill: { players: 3, bot: () => fighterBot(1) } });
+    const inLobby = () => lobby().listing.players, inRound = () => lobby().round.sim.state.players.length;
+    run(5);
+    expect(inLobby()).toBe(0);
+    const a = join('a');
+    expect(a.last('roster').players.map((p) => p.name).sort()).toEqual(['Bot 1', 'Bot 2', 'a']);
+    const b = join('b');
+    expect(a.last('roster').players.map((p) => p.name).sort()).toEqual(['Bot 1', 'a', 'b']);
+    const c = join('c');
+    join('d');
+    run(5);
+    expect(a.last('roster').players.map((p) => p.name).sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(inRound()).toBe(4);
+    b.link.client.close();
+    c.link.client.close();
+    net.update(0);
+    run(5);
+    expect(a.last('roster').players.map((p) => p.name).sort()).toEqual(['Bot 1', 'a', 'd']);
+    expect(inRound()).toBe(3);
+    expect(errors).toEqual([]);
   });
 });
 

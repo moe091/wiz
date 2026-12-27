@@ -16,7 +16,8 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   PUBLIC_URL         ws(s):// address players reach us at; unset: the main server's own host
  *   SERVER_KEY         shared with the main server
  *   MAP                play only this level; unset: every level in turn
- *   BOTS               bots in the test lobby (0)
+ *   MIN_PLAYERS        bots fill the test lobby up to this many while anybody plays (3); 0: never
+ *   BOTS               bots that are always in the test lobby (0)
  *   BOT_DIFFICULTY     easy, medium or hard (medium)
  *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15
  *   SNAPSHOT_INTERVAL  ticks between snapshots (1)
@@ -26,19 +27,21 @@ const port = Number(env('PORT', String(GAME_SERVER_PORT)));
 const mainUrl = env('MAIN_URL', `http://localhost:${MAIN_SERVER_PORT}`);
 const publicUrl = process.env.PUBLIC_URL ?? null;
 const levels = process.env.MAP ? [getMap(process.env.MAP)] : MAPS;
-const bots = Number(env('BOTS', '0'));
+const bots = Number(env('BOTS', '0')), minPlayers = Number(env('MIN_PLAYERS', '3'));
 const difficulty = env('BOT_DIFFICULTY', DEFAULT_BOT_DIFFICULTY);
 if (!isBotDifficulty(difficulty)) throw new Error(`BOT_DIFFICULTY can't be "${difficulty}": use easy, medium or hard`);
+let botSeed = 0;
+const newBot = () => fighterBot(++botSeed, difficulty);
 const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 
 const server = new GameServer({
   onError: (e, lobbyId) => console.error(`[server] ${lobbyId ? `lobby "${lobbyId}" failed and was restarted` : 'error in a client message'}:`, e),
   onLobby: (lobby) => {
-    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(fighterBot(i + 1, difficulty));
+    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(newBot());
   },
 });
 server.openLobby({
-  id: TEST_LOBBY_ID, name: 'Test Lobby', levels, snapshotInterval, seed: Date.now() | 0,
+  id: TEST_LOBBY_ID, name: 'Test Lobby', levels, snapshotInterval, seed: Date.now() | 0, fill: { players: minPlayers, bot: newBot },
   mode: freeForAll(Number(env('ROUND_SECONDS', '300')) * TICK_RATE),
   intermissionTicks: Number(env('INTERMISSION_SECONDS', '15')) * TICK_RATE,
 });
@@ -79,4 +82,4 @@ if (mainUrl !== 'off') {
   const serverId = randomUUID();
   startHeartbeat(mainUrl, env('SERVER_KEY', 'dev'), () => ({ serverId, url: publicUrl, port, lobbies: server.listings() }));
 }
-console.log(`[server] game server on ws://localhost:${port} (${TICK_RATE} Hz, snapshot every ${snapshotInterval} tick(s), ${bots} ${difficulty} bot(s))`);
+console.log(`[server] game server on ws://localhost:${port} (${TICK_RATE} Hz, snapshot every ${snapshotInterval} tick(s), ${difficulty} bots: ${bots} always, more up to ${minPlayers} players)`);

@@ -13,7 +13,7 @@ import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene, type SceneLayer } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { AbilityBar, HurtPulse, MatchUi } from './ui/index.js';
+import { AbilityBar, HurtPulse, KillBanner, MatchUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -66,6 +66,7 @@ class Stage {
   private lookPanel: { dispose(): void } | null = null;
   private readonly inputs: LocalInputs;
   private readonly hurt: HurtPulse;
+  private readonly banner: KillBanner;
   private aimPlayer = 0;
 
   constructor(private readonly options: GameOptions, cleanup: Cleanup) {
@@ -86,7 +87,8 @@ class Stage {
     this.inputs = new LocalInputs(sources, [keyboard, pointer]);
     const abilities = new AbilityBar($('ui'));
     this.hurt = new HurtPulse($('ui'));
-    cleanup.push(() => this.hurt.dispose());
+    this.banner = new KillBanner($('ui'));
+    cleanup.push(() => this.hurt.dispose(), () => this.banner.dispose());
     cleanup.push(everyFrame(() => abilities.update(this.scene?.abilities() ?? [])), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
@@ -95,13 +97,20 @@ class Stage {
     });
   }
 
-  /** Feeds the red pulse with the damage local players take. */
-  private hurtLayer(): SceneLayer {
+  /** Tells the UI what happens to local players: damage taken, kills and deaths. */
+  private feedbackLayer(): SceneLayer {
     return {
       create: () => {},
       update: ({ view, events }, frameMs) => {
         const taken = events.reduce((sum, e) => sum + (e.type === 'hit' && view.localPlayerIds.includes(e.player) ? e.value : 0), 0);
         this.hurt.update(taken / view.playerConfig.maxHp, frameMs);
+        const name = (id: number): string => view.names.get(id) ?? `Player ${id + 1}`;
+        for (const e of events) {
+          if (e.type !== 'death') continue;
+          const credited = e.other >= 0 && e.other !== e.player;
+          if (view.localPlayerIds.includes(e.player)) this.banner.died(credited ? name(e.other) : null);
+          else if (view.localPlayerIds.includes(e.other)) this.banner.killed(name(e.player));
+        }
       },
     };
   }
@@ -126,13 +135,14 @@ class Stage {
   }
 
   private build(session: Session, level: MapEntry): void {
-    const { graphics } = this.options;
+    const { graphics, debug } = this.options;
     const loop = new GameLoop(session, this.inputs, undefined, now);
     const scene = new GameScene({
-      loop, level, graphics, character: PLAYER_CHARACTER, layers: [this.hurtLayer(), new DebugTools(level.labels, $('hud'))],
+      loop, level, graphics, character: PLAYER_CHARACTER, 
+      layers: [this.feedbackLayer(), ...(debug ? [new DebugTools(level.labels, $('hud'))] : [])],
     });
     this.lookPanel?.dispose();
-    if (graphics === 'sprites') {
+    if (debug && graphics === 'sprites') {
       this.lookPanel = createLookPanel($('look'), level.theme, THEMES[level.theme].look, (look) => scene.setLook(look));
     }
     if (this.game) {

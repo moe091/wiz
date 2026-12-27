@@ -3,11 +3,14 @@ import {
   AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, type InputFrame, type SimEvent,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
-import { getMap, level1 } from '@wiz/maps';
+import { level1 } from '@wiz/maps';
 import { GameServer, freeForAll } from '@wiz/server';
 import { FixedStepper, GameLoop, LobbyClient, type OnlineSession } from '../src/core/index.js';
 
 const FRAME = 1000 / 60;
+
+/** Level 1 with everyone starting side by side, so that they meet. */
+const arena = { ...level1, def: { ...level1.def, spawns: [150, 250].map((x) => ({ x: x * SUBPX, y: (1400 - 36) * SUBPX })) } };
 
 /** Moves around on a fixed schedule: runs, jumps, dashes, levitates and throws fireballs (some at its own feet). */
 function script(seed: number): () => InputFrame {
@@ -36,7 +39,7 @@ interface Client {
 function openServer(roundTicks?: number, intermissionTicks?: number) {
   const server = new GameServer();
   const lobby = server.openLobby({
-    id: TEST_LOBBY_ID, name: 'test', levels: [level1], mode: freeForAll(roundTicks), ...(intermissionTicks ? { intermissionTicks } : {}),
+    id: TEST_LOBBY_ID, name: 'test', levels: [arena], mode: freeForAll(roundTicks), ...(intermissionTicks ? { intermissionTicks } : {}),
   });
   return { server, lobby };
 }
@@ -45,7 +48,7 @@ function openServer(roundTicks?: number, intermissionTicks?: number) {
 function player(connection: Connection, name: string, next: () => InputFrame, now: () => number) {
   let loop: GameLoop | null = null;
   const lobby = new LobbyClient({
-    connection, ticket: TEST_LOBBY_ID, name, resolveMap: (id) => getMap(id).def,
+    connection, ticket: TEST_LOBBY_ID, name, resolveMap: () => arena.def,
     onRound: (session) => (loop = new GameLoop(session, { sample: () => [next()] }, new FixedStepper(), now)),
   });
   return {
@@ -110,7 +113,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeGreaterThan(70);
     expect(session.stats.rttMs).toBeLessThan(110);
     // The server really applied our inputs: the player moved.
-    expect(w.match.round.sim.getPlayer(0)!.x).not.toBe(level1.def.spawns[0]!.x);
+    expect(w.match.round.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
   });
 
   it('stays in sync through 10% loss and 30 ms jitter', () => {
@@ -342,13 +345,13 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeGreaterThan(115); // 2 × 60 ms, plus jitter
     expect(session.stats.rttMs).toBeLessThan(160);
     expect((session.stats.mispredictions - mis0) / (session.stats.snapshots - snaps0)).toBeLessThan(0.03);
-    expect(match.round.sim.getPlayer(0)!.x).not.toBe(level1.def.spawns[0]!.x);
+    expect(match.round.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
   });
 
   it('refuses a server whose config does not match its hash', () => {
     const net = new LoopbackNetwork();
     const link = net.connect();
-    const lobby = new LobbyClient({ connection: link.client, ticket: TEST_LOBBY_ID, name: 'c', resolveMap: (id) => getMap(id).def });
+    const lobby = new LobbyClient({ connection: link.client, ticket: TEST_LOBBY_ID, name: 'c', resolveMap: () => arena.def });
     const cfg = makeConfig();
     link.server.send(encodeServer({ type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 0, snapshotInterval: 1 }), 'reliable');
     link.server.send(encodeServer({
@@ -391,7 +394,7 @@ describe('rounds online', () => {
     expect(second.view(1).players.size).toBe(2);
     // From the very first tick: the starting lead covers the round trip, and the known jitter.
     for (const r of [first, second]) expect(r.stats.mispredictions / r.stats.snapshots).toBeLessThan(0.02);
-    expect(w.match.round.sim.getPlayer(id)!.x).not.toBe(level1.def.spawns[id]!.x); // our inputs count again
+    expect(w.match.round.sim.getPlayer(id)!.x).not.toBe(arena.def.spawns[id]!.x); // our inputs count again
   });
 
   it('shows names and running scores', () => {
@@ -443,7 +446,7 @@ describe('rounds online', () => {
       const net = new LoopbackNetwork();
       const l = net.connect();
       server.connect(l.server);
-      const c = new LobbyClient({ connection: l.client, ticket, name: 'x', resolveMap: (id) => getMap(id).def, onClosed: (r) => reasons.push(r) });
+      const c = new LobbyClient({ connection: l.client, ticket, name: 'x', resolveMap: () => arena.def, onClosed: (r) => reasons.push(r) });
       for (let t = 1; t < 4; t++) net.update(t);
       return { c, net, lobby };
     };

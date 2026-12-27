@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAP_ID } from '@wiz/maps';
 import { optionsFromUrl } from '../src/launch.js';
 
-const from = (query: string) => optionsFromUrl(new URLSearchParams(query), false);
+const from = (query: string) => optionsFromUrl(new URLSearchParams(query), { debug: true, clean: false });
 
 describe('options from the URL', () => {
   it('shows the menu when the URL asks for no game', () => {
-    expect(from('')).toEqual({ mode: null, playerName: null, settings: { graphics: 'sprites', autopilot: 'off', botDifficulty: 'medium', cleanView: false }, link: null });
+    expect(from('')).toEqual({ mode: null, playerName: null, settings: { graphics: 'sprites', autopilot: 'off', botDifficulty: 'medium', debug: true, cleanView: false }, link: null });
     expect(from('name=moe&rtt=80')).toMatchObject({ mode: null, playerName: 'moe', link: { latencyMs: 40 } });
   });
 
@@ -35,7 +35,10 @@ describe('options from the URL', () => {
   it('reads the testing switches', () => {
     expect(['auto=1', 'auto=move', 'auto=0'].map((q) => from(q).settings.autopilot)).toEqual(['full', 'move', 'off']);
     expect(['clean=1', 'clean=0'].map((q) => from(q).settings.cleanView)).toEqual([true, false]);
-    expect(['', 'clean=1', 'clean=0'].map((q) => optionsFromUrl(new URLSearchParams(q), true).settings.cleanView)).toEqual([true, true, false]);
+    expect(['', 'clean=1', 'clean=0'].map((q) => optionsFromUrl(new URLSearchParams(q), { debug: true, clean: true }).settings.cleanView)).toEqual([true, true, false]);
+    // Built without debug UI: the URL can't bring it back.
+    expect(optionsFromUrl(new URLSearchParams('clean=0&gfx=debug'), { debug: false, clean: true }).settings)
+      .toMatchObject({ debug: false, cleanView: true, graphics: 'sprites' });
     expect(['difficulty=easy', 'difficulty=hard', 'difficulty=silly'].map((q) => from(q).settings.botDifficulty)).toEqual(['easy', 'hard', 'medium']);
     expect(from('gfx=debug').settings.graphics).toBe('debug');
   });

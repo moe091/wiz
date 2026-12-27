@@ -53,7 +53,8 @@ Copy `deploy/config.example.json` to `deploy/config.json` (git ignores it) and f
 | `ssh` | `ubuntu@<ip>`, or `ec2-user@<ip>` on Amazon Linux, `admin@<ip>` on Debian |
 | `key` | Path of the `.pem` file, with `/` instead of `\` |
 | `site` | `http://<ip>`: what players type |
-| `game` | Test lobby settings from `CHEATSHEET.md`: `BOTS`, `BOT_DIFFICULTY`, `ROUND_SECONDS`, `MAP`… |
+| `debug` | `true` to have debug panels, keys and hitboxes on the deployed page (U shows them). `false` for players |
+| `game` | Test lobby settings from `CHEATSHEET.md`: `MIN_PLAYERS`, `BOTS`, `BOT_DIFFICULTY`, `ROUND_SECONDS`, `MAP`… |
 
 ### 4. Go
 ```powershell

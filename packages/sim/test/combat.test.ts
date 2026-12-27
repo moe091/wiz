@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, NO_SPELL, ONE, SPELLS, SpellId, cosA, idiv, makeConfig, px, readConfig, sinA, writeConfig,
-  type InputFrame, type ProjectileState, type SimEvent, type Simulation,
+  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, NO_SPELL, ONE, SPELLS, SpellId, Simulation, cosA, idiv, makeConfig, px, readConfig, sinA, writeConfig,
+  type InputFrame, type ProjectileState, type SimEvent,
 } from '../src/index.js';
 import { FLOOR_Y, PLAYER_H, PLAYER_W, flatMap, makeSim, standing } from './fixtures.js';
 
@@ -267,6 +267,27 @@ describe('death and respawn', () => {
     expect(respawn.tick - death!.tick).toBe(C.respawnTicks);
   });
 
+  it('respawns away from opponents, or as far as possible', () => {
+    const spots = [standing(100), standing(1000), standing(1900)];
+    for (const [at, wanted] of [[150, [1000, 1900]], [1900, [100, 1000]], [1000, [100, 1900]]] as const) {
+      for (let seed = 1; seed <= 8; seed++) {
+        const sim = new Simulation(flatMap([], spots), { seed });
+        sim.addPlayer(0);
+        const other = sim.addPlayer(1) as { x: number };
+        other.x = px(at);
+        (sim.getPlayer(0)! as { respawnTicks: number }).respawnTicks = 1;
+        sim.step();
+        expect(wanted.map(px)).toContain(sim.getPlayer(0)!.x);
+      }
+    }
+    const sim = new Simulation(flatMap([], [standing(100), standing(500)]));
+    sim.addPlayer(0);
+    (sim.addPlayer(1) as { x: number }).x = px(200);
+    (sim.getPlayer(0)! as { respawnTicks: number }).respawnTicks = 1;
+    sim.step();
+    expect(sim.getPlayer(0)!.x).toBe(px(500));
+  });
+
   it('ignores damage during spawn protection and while dead', () => {
     const sim = duel(150);
     const t = sim.getPlayer(1)! as { spawnProtect: number; hp: number };
@@ -281,9 +302,10 @@ describe('death and respawn', () => {
       solids: [...flatMap().solids, { verts: [px(80), px(0), px(140), px(0), px(140), px(100), px(80), px(100)], path: { points: [[0, 0], [0, FLOOR_Y - px(60)]], segmentTicks: [30, 30] } }],
       spawns: [standing(100)],
     });
-    crush.addPlayer(0);
+    (crush.addPlayer(0) as { lastHitBy: number }).lastHitBy = 5; // some time ago
     const events = run(crush, 40);
-    expect(events.some((e) => e.type === 'death')).toBe(true);
+    expect(events.find((e) => e.type === 'death')).toMatchObject({ player: 0, other: -1 });
+    expect(crush.getPlayer(0)!.lastHitBy).toBe(-1);
   });
 });
 

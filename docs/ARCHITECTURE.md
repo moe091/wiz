@@ -54,7 +54,7 @@ The client treats the ticket as opaque. Today it is just the lobby id **[built]*
 | | Lifetime | Responsibility |
 |---|---|---|
 | `GameServer` | process | Accepts connections, routes a ticket to its lobby, contains failures |
-| `Lobby` | until closed | Members (players and bots), names, phase: `playing` → `intermission` → `playing`… |
+| `Lobby` | until closed | Members (players and bots; `fill` bots make up the numbers and leave as people join), names, phase: `playing` → `intermission` → `playing`… |
 | `Round` | one match | A fresh `Simulation` on one map, plus its `Scoreboard` |
 | `GameMode` | constant | Round length, ranking, winner, optional early end |
 

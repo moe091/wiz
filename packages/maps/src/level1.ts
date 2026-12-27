@@ -13,6 +13,8 @@ const path = (points: [number, number][], segmentTicks: number[], phase = 0): Pa
 
 const FLOOR = 1400;
 const PLAYER_H = 36;
+/** Standing on something whose top is at `top`. */
+const spawn = (x: number, top: number): MapEntry['def']['spawns'][number] => ({ x: px(x), y: px(top - PLAYER_H) });
 
 /** Also the movement test course. Coordinates in pixels, floor top at y = 1400. */
 const def: MapEntry['def'] = {
@@ -65,7 +67,17 @@ const def: MapEntry['def'] = {
     r(3300, 1000, 120, 120, { path: path([[0, 0], [0, 280]], [50, 110]) }), // crusher
     r(1750, 800, 100, 10, { oneWay: true, path: path([[0, 0], [300, -200]], [120, 120]) }),
   ],
-  spawns: [{ x: px(150), y: px(FLOOR - PLAYER_H) }, { x: px(250), y: px(FLOOR - PLAYER_H) }],
+  // All over the level. A round fills them in this order, so neighbours are far apart in it.
+  spawns: [
+    spawn(150, FLOOR),
+    spawn(3600, FLOOR),
+    spawn(1812, 900), // top of the one-way tower
+    spawn(3050, 1250), // on the dash tunnel
+    spawn(625, 1300), // first plateau
+    spawn(3850, 700), // high ledge
+    spawn(1150, FLOOR), // between the hills
+    spawn(2420, FLOOR), // under the movers
+  ],
 };
 
 const labels: readonly MapLabel[] = [

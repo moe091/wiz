@@ -7,13 +7,15 @@ export interface CameraOptions {
   readonly baseZoom: number;
   readonly minZoom: number;
   readonly maxZoom: number;
+  /** How far the user may zoom either way, as a fraction. Players can, so nobody gains by hacking it in. */
+  readonly userRange: number;
   /** Pixels kept around the group when framing several players. */
   readonly margin: number;
   /** Fraction of the remaining distance covered per 1/60 s. */
   readonly smoothing: number;
 }
 
-const DEFAULTS: CameraOptions = { baseZoom: 1.25, minZoom: 0.25, maxZoom: 4, margin: 160, smoothing: 0.15 };
+const DEFAULTS: CameraOptions = { baseZoom: 1.125, minZoom: 0.25, maxZoom: 4, userRange: 0.4, margin: 160, smoothing: 0.15 };
 
 /**
  * Keeps the local players in view: follows one, or frames the group and
@@ -36,7 +38,8 @@ export class CameraController {
   }
 
   zoomBy(factor: number): void {
-    this.userZoom = Phaser.Math.Clamp(this.userZoom * factor, 0.1, 10);
+    const { userRange } = this.opts;
+    this.userZoom = Phaser.Math.Clamp(this.userZoom * factor, 1 - userRange, 1 + userRange);
   }
 
   /** Go straight to the players next frame, rather than glide there from wherever this is. */

@@ -6,6 +6,20 @@ export function formatClock(ms: number): string {
 
 export const winnerText = (winner: string | null): string => (winner === null ? 'Draw!' : `${winner} wins!`);
 
+/** "1st", "2nd"... */
+export function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${suffix}`;
+}
+
+type Score = { readonly playerId: number; readonly kills: number; readonly deaths: number; readonly damage: number };
+
+/** A player's place in the standings (best first), or 0 if not in them. The same score is the same place. */
+export function placeOf(standings: readonly Score[], playerId: number): number {
+  const me = standings.find((s) => s.playerId === playerId);
+  return me ? standings.findIndex((s) => s.kills === me.kills && s.deaths === me.deaths && s.damage === me.damage) + 1 : 0;
+}
+
 /** How good a round trip time is to play with. */
 export const pingQuality = (ms: number): 'good' | 'fair' | 'poor' => (ms < 80 ? 'good' : ms < 150 ? 'fair' : 'poor');
 

@@ -6,8 +6,9 @@ import { showMenu } from './ui/index.js';
 
 /** Entry point: the menu, and going between it and a game. */
 const ui = document.getElementById('ui')!;
-// Players get a built page, without debug UI; `npm run dev` shows it.
-const { settings, mode, link, playerName } = optionsFromUrl(new URLSearchParams(location.search), import.meta.env.PROD);
+// A built page has no debug UI unless the deploy config asks for it, and then starts with it hidden.
+const build = { debug: import.meta.env.DEV || import.meta.env.VITE_DEBUG === 'true', clean: import.meta.env.PROD };
+const { settings, mode, link, playerName } = optionsFromUrl(new URLSearchParams(location.search), build);
 const mainServer = new MainServerClient(mainServerUrl());
 
 const NAME_KEY = 'wiz.name';

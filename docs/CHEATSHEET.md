@@ -25,7 +25,8 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 
 | Setting | Default | What it does |
 |---|---|---|
-| `BOTS` | 0 | Bots in the test lobby (they fight you and each other) |
+| `MIN_PLAYERS` | 3 | Bots fill the test lobby up to this many while anybody plays, and leave as people join. 0: never |
+| `BOTS` | 0 | Bots that are always in the test lobby |
 | `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
 | `ROUND_SECONDS` | 300 | Match length in seconds |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
@@ -54,7 +55,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 
 | Option | What it does |
 |---|---|
-| `bots=3` | Number of bots. Only with `net=sim`; for the test lobby use `BOTS` |
+| `bots=3` | Number of bots. Only with `net=sim`; for the test lobby use `MIN_PLAYERS` or `BOTS` |
 | `difficulty=easy` | `easy`, `medium` (default) or `hard`: the bots of `net=sim`, and the autopilot. For the test lobby use `BOT_DIFFICULTY` |
 | `rtt=150` | Added ping in ms |
 | `jitter=20` | Random variation in ping, ms |
@@ -63,7 +64,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | `map=level1` | Which level (offline and `net=sim`; alone it opens the sandbox) |
 | `name=moe` | Player name |
 | `auto=1` | Plays for you; `auto=move` never shoots |
-| `clean=1`, `clean=0` | Without or with debug UI. Local default: with. Deployed default: without, so add `?clean=0` there to see it. Works with every URL here |
+| `clean=1`, `clean=0` | Without or with debug UI. Local default: with. Deployed: only if `"debug": true` in `deploy/config.json`, and hidden until you add `?clean=0` or press U. Works with every URL here |
 | `gfx=debug` | Hitboxes instead of art |
 
 A second browser window with `?server=ws://localhost:8787&name=dummy&auto=1` gives you an opponent that shoots back.

@@ -25,7 +25,9 @@ export interface GameSettings {
   readonly autopilot: 'off' | 'move' | 'full';
   /** Of the bots this page runs: the simulated server's and the autopilot. A real server has its own setting. */
   readonly botDifficulty: BotDifficulty;
-  /** Start without any debug UI. */
+  /** Whether there is any debug UI at all: panels, keys, hitboxes. */
+  readonly debug: boolean;
+  /** Start with the debug UI hidden. */
   readonly cleanView: boolean;
 }
 
@@ -58,16 +60,17 @@ export interface UrlOptions {
  *   &clean=1, &clean=0              without or with debug UI (U switches it); also works with the menu
  *   &gfx=debug                      draw exact hitboxes instead of character art
  *
- * @param cleanByDefault whether to hide the debug UI when the URL doesn't say
+ * @param build what this page was built with: whether the debug UI exists, and is hidden unless the URL says otherwise
  */
-export function optionsFromUrl(params: URLSearchParams, cleanByDefault: boolean): UrlOptions {
+export function optionsFromUrl(params: URLSearchParams, build: { readonly debug: boolean; readonly clean: boolean }): UrlOptions {
   const auto = params.get('auto'), clean = params.get('clean'), difficulty = params.get('difficulty');
   return {
     settings: {
-      graphics: params.get('gfx') === 'debug' ? 'debug' : 'sprites',
+      graphics: build.debug && params.get('gfx') === 'debug' ? 'debug' : 'sprites',
       autopilot: auto === null || auto === '0' || auto === 'false' ? 'off' : auto === 'move' ? 'move' : 'full',
       botDifficulty: isBotDifficulty(difficulty) ? difficulty : DEFAULT_BOT_DIFFICULTY,
-      cleanView: clean === null ? cleanByDefault : clean !== '0' && clean !== 'false',
+      debug: build.debug,
+      cleanView: !build.debug || (clean === null ? build.clean : clean !== '0' && clean !== 'false'),
     },
     playerName: params.get('name'),
     mode: modeFromUrl(params),

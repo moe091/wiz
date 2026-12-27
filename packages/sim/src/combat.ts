@@ -1,5 +1,6 @@
 import { HISTORY_TICKS } from './config.js';
-import { idiv, isqrt } from './fixed.js';
+import { SUBPX, idiv, isqrt } from './fixed.js';
+import type { SpawnDef } from './map.js';
 import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
 import { TerrainHit, type SpellDef } from './spells.js';
@@ -22,13 +23,38 @@ function isVulnerable(p: Readonly<PlayerState>): boolean {
   return p.respawnTicks === 0 && p.spawnProtect === 0;
 }
 
+/** Nobody respawns with an opponent closer than this, if it can be helped: about what fits on a screen. */
+const SPAWN_CLEARANCE = 700 * SUBPX;
+
+/**
+ * A random spawn with no opponent near, or else the one furthest from any.
+ * Goes through them in order from a random start, so that an opponent the
+ * client guessed slightly wrong rarely changes the outcome.
+ */
+function pickSpawn(ctx: StepContext, p: PlayerState): SpawnDef {
+  const { spawns } = ctx.map, start = nextInt(ctx.state, spawns.length);
+  let best = spawns[start]!, most = -1;
+  for (let i = 0; i < spawns.length; i++) {
+    const s = spawns[(start + i) % spawns.length]!;
+    let clear = SPAWN_CLEARANCE * 100;
+    for (const o of ctx.state.players) {
+      if (o.id !== p.id && isAlive(o)) clear = Math.min(clear, Math.max(Math.abs(o.x - s.x), Math.abs(o.y - s.y)));
+    }
+    if (clear >= SPAWN_CLEARANCE) return s;
+    if (clear > most) {
+      most = clear;
+      best = s;
+    }
+  }
+  return best;
+}
+
 /** Death timer, respawn and spawn protection. Returns false while the player is dead (skip movement). */
 export function updateLife(ctx: StepContext, p: PlayerState): boolean {
   if (p.spawnProtect > 0) p.spawnProtect--;
   if (p.respawnTicks === 0) return true;
   if (--p.respawnTicks > 0) return false;
-  const spawns = ctx.map.spawns;
-  const s = spawns[nextInt(ctx.state, spawns.length)]!;
+  const s = pickSpawn(ctx, p);
   placePlayer(ctx, p, s.x, s.y);
   p.hp = ctx.cfg.maxHp;
   p.mana = ctx.cfg.maxMana;
@@ -51,6 +77,7 @@ export function applyDamage(ctx: StepContext, target: PlayerState, amount: numbe
 export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
   if (!isAlive(p)) return;
   p.hp = 0;
+  p.lastHitBy = attacker; // clients read the killer from it: nobody, when crushed
   p.respawnTicks = Math.max(1, ctx.cfg.respawnTicks);
   p.deaths++;
   p.vx = p.vy = 0;

@@ -18,6 +18,8 @@ export interface LobbySettings {
   readonly snapshotInterval?: number;
   /** Furthest ahead of the server (ticks) a client's input may be. */
   readonly maxInputLead?: number;
+  /** Bots make up the numbers while fewer than this many play. They come and go with the players; an empty lobby has none. */
+  readonly fill?: { readonly players: number; readonly bot: () => Bot };
   readonly config?: Partial<PlayerConfig>;
   readonly seed?: number;
 }
@@ -31,6 +33,8 @@ interface Member {
   /** Null for a bot. */
   readonly link: ClientLink | null;
   readonly bot: Bot | null;
+  /** A bot that leaves when enough others play. */
+  readonly filler: boolean;
   /** This round's inputs. */
   inputs: InputBuffer;
   /** Earliness of the newest input batch, in ticks. */
@@ -62,12 +66,11 @@ const SCORE_INTERVAL = 15;
 export class Lobby {
   readonly id: string;
   round: Round;
-  private readonly opts: Required<Omit<LobbySettings, 'config'>>;
+  private readonly opts: Required<Omit<LobbySettings, 'config' | 'fill'>>;
   private readonly members = new Map<number, Member>();
   /** Set while the results are showing: how long that lasts, and the message that announced them. */
   private intermission: { ticksLeft: number; result: Extract<ServerMessage, { type: 'roundEnd' }> } | null = null;
   private nextId = 0;
-  private bots = 0;
 
   constructor(private readonly settings: LobbySettings) {
     this.opts = {
@@ -93,10 +96,11 @@ export class Lobby {
   /** Takes over a client that has said hello, or turns it away. */
   join(link: ClientLink, wantedName: string): void {
     if (this.members.size >= this.opts.maxPlayers) return link.reject('lobby full');
-    const m = this.add(this.uniqueName(wantedName), link, null);
+    const m = this.add(this.uniqueName(wantedName), link);
     link.onMessage = (msg) => this.receive(m, msg);
     link.onClose = () => this.leave(m);
     link.send({ type: 'welcome', protocol: PROTOCOL_VERSION, playerId: m.id, snapshotInterval: this.opts.snapshotInterval }, 'reliable');
+    this.fillUp();
     this.broadcastRoster();
     this.sendRound(m);
     if (this.intermission) {
@@ -105,10 +109,10 @@ export class Lobby {
     }
   }
 
-  /** Adds a server-side player driven by a function (testing, filling a lobby). */
+  /** Adds a server-side player driven by a function. Stays, unlike those from the `fill` setting. */
   addBot(bot: Bot): number {
     if (this.members.size >= this.opts.maxPlayers) throw new Error('lobby full');
-    const { id } = this.add(this.uniqueName(`Bot ${++this.bots}`), null, bot);
+    const { id } = this.add(this.botName(), null, bot);
     this.broadcastRoster();
     return id;
   }
@@ -146,8 +150,8 @@ export class Lobby {
     }));
   }
 
-  private add(name: string, link: ClientLink | null, bot: Bot | null): Member {
-    const m: Member = { id: this.takeId(), name, link, bot, inputs: new InputBuffer(this.opts.maxInputLead), slack: 0 };
+  private add(name: string, link: ClientLink | null, bot: Bot | null = null, filler = false): Member {
+    const m: Member = { id: this.takeId(), name, link, bot, filler, inputs: new InputBuffer(this.opts.maxInputLead), slack: 0 };
     this.members.set(m.id, m);
     this.round.addPlayer(m.id);
     return m;
@@ -156,7 +160,22 @@ export class Lobby {
   private leave(m: Member): void {
     if (!this.members.delete(m.id)) return;
     this.round.removePlayer(m.id);
+    this.fillUp();
     this.broadcastRoster();
+  }
+
+  /** Adds or removes fillers until there are as many as needed. The newest go first. */
+  private fillUp(): void {
+    const { fill } = this.settings;
+    if (!fill) return;
+    const all = [...this.members.values()], fillers = all.filter((m) => m.filler);
+    const played = all.some((m) => m.link);
+    const wanted = played ? Math.max(0, Math.min(fill.players, this.opts.maxPlayers) - (all.length - fillers.length)) : 0;
+    for (const m of fillers.splice(wanted)) {
+      this.members.delete(m.id);
+      this.round.removePlayer(m.id);
+    }
+    for (let i = fillers.length; i < wanted; i++) this.add(this.botName(), null, fill.bot(), true);
   }
 
   private receive(m: Member, msg: ClientMessage): void {
@@ -263,6 +282,14 @@ export class Lobby {
     const id = this.nextId;
     this.nextId = (id + 1) % (MAX_PLAYER_ID + 1);
     return id;
+  }
+
+  /** "Bot 1", or the first number nobody has. */
+  private botName(): string {
+    const taken = new Set([...this.members.values()].map((m) => m.name));
+    let n = 1;
+    while (taken.has(`Bot ${n}`)) n++;
+    return `Bot ${n}`;
   }
 
   /** Tells players with the same name apart: "moe", "moe 2". */

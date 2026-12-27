@@ -49,6 +49,7 @@ function readConfig() {
   } catch {
     throw new Stop('"site" in deploy/config.json should look like http://203.0.113.10 or https://play.example.com');
   }
+  if (c.debug !== undefined && typeof c.debug !== 'boolean') throw new Stop('"debug" in deploy/config.json should be true or false');
   const secure = site.protocol === 'https:';
   const game = { PUBLIC_URL: `${secure ? 'wss' : 'ws'}://${site.host}/play`, ...c.game };
   const gameEnv = Object.entries(game).map(([k, v]) => {
@@ -56,7 +57,7 @@ function readConfig() {
     return `${k}=${v}`;
   });
   return {
-    ssh: c.ssh, key: c.key, origin: site.origin, gameEnv: gameEnv.join('\n'),
+    ssh: c.ssh, key: c.key, debug: c.debug === true, origin: site.origin, gameEnv: gameEnv.join('\n'),
     port: site.port || (secure ? '443' : '80'),
     // Plain HTTP answers to any name, so the bare IP works.
     address: secure ? site.host : `:${site.port || '80'}`,
@@ -75,12 +76,12 @@ function remote(c, script, vars) {
   return run('ssh', [...sshArgs(c), 'sudo bash -s'], { input: text });
 }
 
-async function buildAll() {
+async function buildAll({ debug = false } = {}) {
   rmSync(out, { recursive: true, force: true });
   const vite = join(dirname(createRequire(join(root, 'packages/game/package.json')).resolve('vite/package.json')), 'bin/vite.js');
   await Promise.all([
     run(process.execPath, [vite, 'build', '--outDir', join(out, 'client'), '--emptyOutDir', '--logLevel', 'warn'], {
-      cwd: join(root, 'packages/game'), env: { VITE_MAIN_URL: '/api' },
+      cwd: join(root, 'packages/game'), env: { VITE_MAIN_URL: '/api', VITE_DEBUG: String(debug) },
     }),
     // Each server as one file with everything in it, so nothing has to be installed there.
     build({
@@ -109,7 +110,7 @@ async function release(fast) {
     await check();
   }
   console.log('Building');
-  await buildAll();
+  await buildAll(c);
 
   const now = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const commit = await run('git', ['rev-parse', '--short', 'HEAD'], { capture: true });
@@ -145,7 +146,7 @@ const commands = {
     await checkFromHere(c);
   },
   logs: () => run('ssh', ['-t', ...sshArgs(readConfig()), 'sudo journalctl -u wiz-main -u wiz-game -u wiz-caddy -n 100 -f -o cat']),
-  build: buildAll,
+  build: () => buildAll(),
 };
 
 const command = commands[process.argv[2] ?? ''];

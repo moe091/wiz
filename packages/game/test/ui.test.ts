@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { coolingPct, fadeHurt, formatClock, hurtBy, pingQuality, winnerText } from '../src/ui/format.js';
+import { coolingPct, fadeHurt, formatClock, hurtBy, ordinal, pingQuality, placeOf, winnerText } from '../src/ui/format.js';
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {
     expect([300_000, 299_001, 61_000, 9_500, 1, 0, -5].map(formatClock)).toEqual(['5:00', '5:00', '1:01', '0:10', '0:01', '0:00', '0:00']);
+  });
+
+  it('says which place you are in, shared when tied', () => {
+    expect([1, 2, 3, 4, 11, 12, 13].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th']);
+    const row = (playerId: number, kills: number) => ({ playerId, kills, deaths: 0, damage: 0 });
+    const rows = [row(4, 3), row(1, 2), row(2, 2), row(7, 0)];
+    expect([4, 1, 2, 7, 9].map((id) => placeOf(rows, id))).toEqual([1, 2, 2, 4, 0]);
   });
 
   it('rates the ping', () => {
