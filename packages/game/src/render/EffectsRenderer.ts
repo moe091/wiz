@@ -14,8 +14,8 @@ const BLAST_MS = { flash: 110, grow: 170, wave: 310, linger: 620 };
 const BLAST_SCALE = 0.82;
 
 /**
- * Short-lived visuals driven by sim events: explosions, damage numbers,
- * deaths. Events arrive de-duplicated from the session, so a rollback never
+ * Short-lived visuals driven by sim events: explosions, deaths, and numbers
+ * for the damage local players deal and take (not everyone else's). Events arrive de-duplicated from the session, so a rollback never
  * plays an effect twice.
  */
 export class EffectsRenderer {
@@ -29,14 +29,14 @@ export class EffectsRenderer {
           this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), e.other);
           break;
         case 'hit':
-          this.floatText(toPx(e.x), toPx(e.y) - 24, `-${e.value}`, '#ff5a48', 28);
+          this.damageNumber(view, e);
           break;
         case 'death': {
           const pose = view.players.get(e.player);
           if (pose) {
             const w = toPx(view.playerConfig.width);
             this.burst(pose.x + w / 2, pose.y + toPx(view.playerConfig.height) / 2);
-            this.floatText(pose.x + w / 2, pose.y - 20, e.other >= 0 ? `KO by ${view.names.get(e.other) ?? `p${e.other}`}` : 'KO', '#ffffff', 13);
+            this.floatText(pose.x + w / 2, pose.y - 20, e.other >= 0 ? `KO by ${view.names.get(e.other) ?? `p${e.other}`}` : 'KO', { color: '#ffffff', size: 13 });
           }
           break;
         }
@@ -44,6 +44,16 @@ export class EffectsRenderer {
           break;
       }
     }
+  }
+
+  /** Dealt: gold, rising from the target. Taken: red with a minus, dropping from you. Bigger hits, bigger numbers. */
+  private damageNumber(view: RenderView, e: SimEvent): void {
+    const taken = view.localPlayerIds.includes(e.player);
+    if (!taken && !view.localPlayerIds.includes(e.other)) return;
+    const size = 28 + Math.min(16, e.value * 0.4);
+    const x = toPx(e.x) + Phaser.Math.Between(-12, 12), y = toPx(e.y); // apart, for several hits in a row
+    if (taken) this.floatText(x, y + 24 + size, `-${e.value}`, { color: '#ff3d3d', size, stroke: '#2b0000', rise: -(24 + size / 2) });
+    else this.floatText(x, y - 24, `${e.value}`, { color: '#ffd84a', size });
   }
 
   /** Fills most of the area the splash reaches (radius in px), quickly, then burns out slowly enough to be read. */
@@ -84,14 +94,15 @@ export class EffectsRenderer {
     }
   }
 
-  private floatText(x: number, y: number, text: string, color: string, size: number): void {
+  private floatText(x: number, y: number, text: string, style: { color: string; size: number; stroke?: string; rise?: number }): void {
+    const { color, size, stroke = '#000', rise = 28 + size / 2 } = style;
     const t = this.scene.add
-      .text(x, y, text, { fontFamily: 'monospace', fontSize: `${size}px`, fontStyle: 'bold', color, stroke: '#000', strokeThickness: size / 5 })
+      .text(x, y, text, { fontFamily: 'monospace', fontSize: `${size}px`, fontStyle: 'bold', color, stroke, strokeThickness: size / 5 })
       .setOrigin(0.5, 1)
       .setDepth(20)
       .setResolution(2) // the camera zooms in on it
-      .setScale(1.5);
+      .setScale(1.7);
     this.scene.tweens.add({ targets: t, scale: 1, duration: 140, ease: 'Quad.easeOut' });
-    this.scene.tweens.add({ targets: t, y: y - 28 - size / 2, alpha: 0, duration: 900, ease: 'Quad.easeIn', onComplete: () => t.destroy() });
+    this.scene.tweens.add({ targets: t, y: y - rise, alpha: 0, duration: 900, ease: 'Quad.easeIn', onComplete: () => t.destroy() });
   }
 }

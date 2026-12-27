@@ -3,7 +3,7 @@ import { WebSocketServer } from 'ws';
 import { TICK_RATE } from '@wiz/sim';
 import { GAME_SERVER_PORT, MAIN_SERVER_PORT, MAX_MESSAGE_BYTES, TEST_LOBBY_ID } from '@wiz/protocol';
 import { MAPS, getMap } from '@wiz/maps';
-import { fighterBot } from './bots.js';
+import { DEFAULT_BOT_DIFFICULTY, fighterBot, isBotDifficulty } from './bots.js';
 import { freeForAll } from './GameMode.js';
 import { GameServer } from './GameServer.js';
 import { WsConnection } from './node/WsConnection.js';
@@ -17,6 +17,7 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   SERVER_KEY         shared with the main server
  *   MAP                play only this level; unset: every level in turn
  *   BOTS               bots in the test lobby (0)
+ *   BOT_DIFFICULTY     easy, medium or hard (medium)
  *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15
  *   SNAPSHOT_INTERVAL  ticks between snapshots (1)
  */
@@ -26,12 +27,14 @@ const mainUrl = env('MAIN_URL', `http://localhost:${MAIN_SERVER_PORT}`);
 const publicUrl = process.env.PUBLIC_URL ?? null;
 const levels = process.env.MAP ? [getMap(process.env.MAP)] : MAPS;
 const bots = Number(env('BOTS', '0'));
+const difficulty = env('BOT_DIFFICULTY', DEFAULT_BOT_DIFFICULTY);
+if (!isBotDifficulty(difficulty)) throw new Error(`BOT_DIFFICULTY can't be "${difficulty}": use easy, medium or hard`);
 const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 
 const server = new GameServer({
   onError: (e, lobbyId) => console.error(`[server] ${lobbyId ? `lobby "${lobbyId}" failed and was restarted` : 'error in a client message'}:`, e),
   onLobby: (lobby) => {
-    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(fighterBot(i + 1));
+    if (lobby.id === TEST_LOBBY_ID) for (let i = 0; i < bots; i++) lobby.addBot(fighterBot(i + 1, difficulty));
   },
 });
 server.openLobby({
@@ -76,4 +79,4 @@ if (mainUrl !== 'off') {
   const serverId = randomUUID();
   startHeartbeat(mainUrl, env('SERVER_KEY', 'dev'), () => ({ serverId, url: publicUrl, port, lobbies: server.listings() }));
 }
-console.log(`[server] game server on ws://localhost:${port} (${TICK_RATE} Hz, snapshot every ${snapshotInterval} tick(s), ${bots} bot(s))`);
+console.log(`[server] game server on ws://localhost:${port} (${TICK_RATE} Hz, snapshot every ${snapshotInterval} tick(s), ${bots} ${difficulty} bot(s))`);

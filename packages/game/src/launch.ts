@@ -1,5 +1,6 @@
 import { DEFAULT_MAP_ID } from '@wiz/maps';
 import { TEST_LOBBY_ID, type LinkConditions } from '@wiz/protocol';
+import { DEFAULT_BOT_DIFFICULTY, isBotDifficulty, type BotDifficulty } from '@wiz/server';
 import type { GraphicsMode } from './render/WorldRenderer.js';
 
 /** Which game to play and where it runs. */
@@ -22,6 +23,8 @@ export interface GameSettings {
   readonly graphics: GraphicsMode;
   /** Plays for you, for testing. 'move' never shoots. */
   readonly autopilot: 'off' | 'move' | 'full';
+  /** Of the bots this page runs: the simulated server's and the autopilot. A real server has its own setting. */
+  readonly botDifficulty: BotDifficulty;
   /** Start without any debug UI, for recording. */
   readonly cleanView: boolean;
 }
@@ -51,15 +54,17 @@ export interface UrlOptions {
  *   &map=level1                     which level (a real server picks its own)
  *   &name=...                       player name
  *   &auto=1                         autopilot plays for you (runs, jumps, shoots); auto=move never shoots
+ *   &difficulty=easy                bots of net=sim and the autopilot: easy, medium (default) or hard
  *   &clean=1                        no debug UI, for recording (U switches it back on); also works with the menu
  *   &gfx=debug                      draw exact hitboxes instead of character art
  */
 export function optionsFromUrl(params: URLSearchParams): UrlOptions {
-  const auto = params.get('auto'), clean = params.get('clean');
+  const auto = params.get('auto'), clean = params.get('clean'), difficulty = params.get('difficulty');
   return {
     settings: {
       graphics: params.get('gfx') === 'debug' ? 'debug' : 'sprites',
       autopilot: auto === null || auto === '0' || auto === 'false' ? 'off' : auto === 'move' ? 'move' : 'full',
+      botDifficulty: isBotDifficulty(difficulty) ? difficulty : DEFAULT_BOT_DIFFICULTY,
       cleanView: clean !== null && clean !== '0' && clean !== 'false',
     },
     playerName: params.get('name'),

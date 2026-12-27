@@ -253,6 +253,7 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   if (p.slowTicks > 0) p.slowTicks--;
   const pct = p.slowTicks > 0 ? 100 - p.slowPct : 100;
   const runSpeed = idiv(cfg.maxRunSpeed * pct, 100), dashSpeed = idiv(cfg.dashSpeed * pct, 100), riseVy = idiv(cfg.levitateTargetVy * pct, 100);
+  const wasLevitating = p.levitating !== 0;
 
   if (p.dashCooldown > 0) p.dashCooldown--;
   if (p.dropTicks > 0) p.dropTicks--;
@@ -304,7 +305,7 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
     const coasting = dirX === 0 || p.vx * dirX > runSpeed;
     const accel = grounded
       ? (coasting ? cfg.groundDecel : cfg.groundAccel)
-      : (coasting ? cfg.airDecel : cfg.airAccel);
+      : (coasting ? (wasLevitating && dirX !== 0 ? cfg.levitateDrag : cfg.airDecel) : cfg.airAccel);
     p.vx = approach(p.vx, target, accel);
 
     if (p.jumpBuffer > 0) {
@@ -323,18 +324,19 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
       }
     }
 
-    // Hold-jump levitation takes over once the jump's rise has slowed to
-    // levitation's own rise speed, so the motion flows straight from one into
-    // the other. It then keeps going until released, landed or out of mana.
+    // Levitation pushes toward its own rise speed but hardly brakes a faster
+    // one, so a jump or dash flows into it. Hold-jump levitation takes over
+    // while the jump still has some speed left, and then keeps going until
+    // released, landed or out of mana.
     const wantLevitate =
       (b & Button.Levitate) !== 0 ||
-      (cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && (p.levitating !== 0 || p.vy >= riseVy));
+      (cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && (p.levitating !== 0 || p.vy >= cfg.jumpHoldFromVy));
     p.levitating = !grounded && wantLevitate && p.mana >= cfg.levitateDrainPerTick ? 1 : 0;
 
     if (grounded) {
       p.vy = 0;
     } else if (p.levitating !== 0) {
-      p.vy = approach(p.vy, riseVy, cfg.levitateAccel);
+      p.vy = approach(p.vy, riseVy, p.vy < riseVy ? cfg.levitateRiseDrag : cfg.levitateAccel);
       spendMana(cfg, p, cfg.levitateDrainPerTick);
     } else {
       // Variable jump height: releasing Jump cuts a jump's rise short, but not a launch from knockback.

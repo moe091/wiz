@@ -11,3 +11,17 @@ export function coolingPct(left: number, total: number): number {
   if (left <= 0) return 0;
   return total <= left ? 100 : Math.max(0.1, Math.round((left / total) * 1000) / 10);
 }
+
+/** How strong the red pulse gets at most (opacity), so it never hides the game. */
+const HURT_MAX = 0.9;
+
+/** The pulse after losing this share of full health (0..1). Quick hits in a row add up. */
+export function hurtBy(level: number, damage: number): number {
+  return damage > 0 ? Math.min(HURT_MAX, level + 0.2 + damage * 1.6) : level;
+}
+
+/** The pulse this much later. */
+export function fadeHurt(level: number, ms: number): number {
+  const left = level * Math.exp(-ms / 170);
+  return left < 0.01 ? 0 : left;
+}

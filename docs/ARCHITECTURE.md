@@ -44,7 +44,7 @@ Decisions:
 The client treats the ticket as opaque. Today it is just the lobby id **[built]**. **[launch]** it becomes signed by the main server, short-lived and single-use, and carries account id, lobby, team and loadout, so the game server trusts it without calling anyone.
 
 ### How planned features fit
-- **Custom lobby:** main server picks a game server with room, asks it to `openLobby(settings)`, returns a ticket.
+- **Custom lobby:** main server picks a game server with room, asks it to `openLobby(settings)`, returns a ticket. Settings include bots and their difficulty (`fighterBot(seed, difficulty)`).
 - **Queues (FFA, 1v1, 2v2, 3v3):** main server collects players, opens a lobby for them, gives each a ticket. Team modes need a team per member, a team-aware `GameMode`, and friendly-fire rules in the sim.
 - **Character customization / classes:** choices stored per account, delivered in the ticket, validated by the server, applied through `addPlayer(id, loadout)`. Cosmetics go in the roster; anything affecting play goes in sim state or config.
 - **Results and stats:** the game server reports each finished round to the main server, which writes the database.

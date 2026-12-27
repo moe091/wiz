@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { AIM_STEPS, Button, SUBPX, Simulation } from '@wiz/sim';
+import { AIM_STEPS, Button, SUBPX, Simulation, SpellId } from '@wiz/sim';
 import { level1 } from '@wiz/maps';
-import { BotBrain, fighterBot } from '../src/index.js';
+import { BOT_DIFFICULTIES, BotBrain, fighterBot, type BotDifficulty } from '../src/index.js';
 
 /** Bots playing level 1 against each other. */
-function match(count: number, seed: number) {
+function match(count: number, seed: number, difficulty: BotDifficulty = 'hard') {
   const sim = new Simulation(level1.def, { seed });
-  const bots = Array.from({ length: count }, (_, i) => fighterBot(seed * 100 + i));
+  const bots = Array.from({ length: count }, (_, i) => fighterBot(seed * 100 + i, difficulty));
   bots.forEach((_, id) => sim.addPlayer(id));
   return {
     sim,
@@ -46,11 +46,58 @@ describe('bots', () => {
     expect(sim.state.players.reduce((n, p) => n + p.kills, 0)).toBeGreaterThan(3);
   });
 
+  it('draw ice spikes that sometimes hit, without giving up fireballs', () => {
+    const { sim, step } = match(4, 3);
+    const casts = [0, 0];
+    let hits = 0;
+    const real = sim.step.bind(sim);
+    sim.step = () => {
+      const events = real();
+      for (const e of events) {
+        if (e.type === 'cast') casts[e.other]!++;
+        if (e.type === 'explode' && e.other === SpellId.IceSpikes) hits++;
+      }
+      return events;
+    };
+    for (let t = 0; t < 60 * 60; t++) step();
+    expect(casts[SpellId.IceSpikes]).toBeGreaterThan(15);
+    expect(casts[SpellId.Fireball]).toBeGreaterThan(casts[SpellId.IceSpikes]!);
+    expect(hits / casts[SpellId.IceSpikes]!).toBeGreaterThan(0.5);
+    expect(hits / casts[SpellId.IceSpikes]!).toBeLessThan(4); // of 10
+  });
+
+  it('do more damage the harder they are', () => {
+    const damage = BOT_DIFFICULTIES.map((difficulty) => {
+      let sum = 0;
+      for (let seed = 1; seed <= 3; seed++) {
+        const { sim, step } = match(4, seed, difficulty);
+        const real = sim.step.bind(sim);
+        sim.step = () => {
+          const events = real();
+          for (const e of events) if (e.type === 'hit') sum += e.value;
+          return events;
+        };
+        for (let t = 0; t < 60 * 60; t++) step();
+      }
+      return sum;
+    });
+    expect(damage[1]).toBeGreaterThan(damage[0]! * 1.2);
+    expect(damage[2]).toBeGreaterThan(damage[1]! * 1.2);
+  });
+
+  it('never draw when told not to shoot', () => {
+    const brain = new BotBrain(5, { shoot: false });
+    for (let i = 0; i < 1800; i++) {
+      const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false, canSpike: true }, target: { x: 300, y: 0, vx: 1, vy: 0 } });
+      expect(f.buttons & (Button.Cast1 | Button.Cast2)).toBe(0);
+    }
+  });
+
   it('aim near their target, and hold fire when told to or when nobody is close', () => {
     const casts = (shoot: boolean, distance: number): number[] => {
-      const brain = new BotBrain(5, shoot), aims: number[] = [];
+      const brain = new BotBrain(5, { shoot, difficulty: 'hard' }), aims: number[] = [];
       for (let i = 0; i < 1800; i++) {
-        const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false }, target: { x: distance, y: 0, vx: 0, vy: 0 } });
+        const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false, canSpike: false }, target: { x: distance, y: 0, vx: 0, vy: 0 } });
         if (f.buttons & Button.Cast1) aims.push(f.aim);
       }
       return aims;

@@ -13,7 +13,7 @@ export { createTuningPanel } from './tuning.js';
 
 export const HELP_HTML = `
 <b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
-<b>Jump</b> Space (hold for height; keep holding to flow into levitation) · <b>Dash</b> Shift / J (0.5 s, steer with the direction keys) · <b>Levitate</b> E / L<br>
+<b>Jump</b> Space (hold for height; keep holding to flow into levitation) · <b>Dash</b> Shift / J (0.55 s, steer with the direction keys) · <b>Levitate</b> E / L<br>
 <b>Fireball</b> left click (aims at the mouse) or F (aims with the direction keys) · aim at your feet to fireball-jump<br>
 <b>Ice spikes</b> hold right click, draw a line, let go<br>
 <b>U</b> hide or show all debug UI (for recording)<br>

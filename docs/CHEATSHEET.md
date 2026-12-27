@@ -26,6 +26,7 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 | Setting | Default | What it does |
 |---|---|---|
 | `BOTS` | 0 | Bots in the test lobby (they fight you and each other) |
+| `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
 | `ROUND_SECONDS` | 300 | Match length |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
 | `MAP` | every level in turn | Play only this level, e.g. `level1` |
@@ -54,6 +55,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | Option | What it does |
 |---|---|
 | `bots=3` | Number of bots. Only with `net=sim`; for the test lobby use `BOTS` |
+| `difficulty=easy` | `easy`, `medium` (default) or `hard`: the bots of `net=sim`, and the autopilot. For the test lobby use `BOT_DIFFICULTY` |
 | `rtt=150` | Added ping in ms |
 | `jitter=20` | Random variation in ping, ms |
 | `loss=5` | Lost packets, % |

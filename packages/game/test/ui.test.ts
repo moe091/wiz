@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coolingPct, formatClock, winnerText } from '../src/ui/format.js';
+import { coolingPct, fadeHurt, formatClock, hurtBy, winnerText } from '../src/ui/format.js';
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {
@@ -15,5 +15,14 @@ describe('match UI text', () => {
     expect([150, 75, 0, -1].map((left) => coolingPct(left, 150))).toEqual([100, 50, 0, 0]);
     expect(coolingPct(1, 100_000)).toBeGreaterThan(0);
     expect(coolingPct(200, 150)).toBe(100); // the cooldown was just shortened (tuning)
+  });
+
+  it('pulses red by how much damage was taken, never fully opaque, and soon stops', () => {
+    expect(hurtBy(0, 0)).toBe(0);
+    expect(hurtBy(0, 0.1)).toBeGreaterThan(0.2);
+    expect(hurtBy(0, 0.4)).toBeGreaterThan(hurtBy(0, 0.1) * 2);
+    expect(hurtBy(hurtBy(0, 0.1), 0.1)).toBeGreaterThan(hurtBy(0, 0.1));
+    expect(hurtBy(0.8, 1)).toBeLessThan(1);
+    expect(fadeHurt(hurtBy(0, 1), 1000)).toBe(0);
   });
 });

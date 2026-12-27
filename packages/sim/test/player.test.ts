@@ -240,8 +240,8 @@ describe('levitation and mana', () => {
     expect(plain.peak - lev.peak).toBeGreaterThan(px(100));
   });
 
-  it('does not spend mana while the jump still rises faster than levitation', () => {
-    const riseTicks = Math.floor((C.jumpSpeed + C.levitateTargetVy) / C.gravity) - 1;
+  it('does not spend mana while the jump still rises too fast for levitation', () => {
+    const riseTicks = Math.floor((C.jumpSpeed + C.jumpHoldFromVy) / C.gravity) - 1;
     expect(holdJump(1, riseTicks).mana).toBe(C.maxMana);
   });
 
@@ -258,6 +258,30 @@ describe('levitation and mana', () => {
     // Never slows below levitation's rise speed by more than one tick of gravity.
     expect(slowest).toBeLessThanOrEqual(C.levitateTargetVy + C.gravity);
     expect(sim.getPlayer(0)!.levitating).toBe(1);
+  });
+
+  it('carries the speed of a jump and of a dash, easing down to its own', () => {
+    const jump = makeSim(flatMap());
+    jump.addPlayer(0);
+    jump.step();
+    hold(jump, 0, Jump, 6);
+    const rise = jump.getPlayer(0)!.vy;
+    expect(rise).toBeLessThan(C.levitateTargetVy);
+    hold(jump, 0, Levitate, 10);
+    expect(jump.getPlayer(0)!.vy).toBe(rise + 10 * C.levitateRiseDrag);
+    hold(jump, 0, Levitate, 40);
+    expect(jump.getPlayer(0)!.vy).toBe(C.levitateTargetVy);
+
+    const after = (buttons: number): number => { // speed half a second after an air dash
+      const sim = makeSim(flatMap([], [{ x: px(100), y: px(100) }]));
+      sim.addPlayer(0);
+      hold(sim, 0, Right | Dash, 1);
+      hold(sim, 0, Right, C.dashTicks - 1);
+      hold(sim, 0, buttons, 30);
+      return sim.getPlayer(0)!.vx;
+    };
+    expect(after(Right | Levitate)).toBeGreaterThan(after(Right) + 25 * (C.airDecel - C.levitateDrag));
+    expect(after(Right | Levitate)).toBeLessThan(C.dashSpeed);
   });
 
   it('the levitate button rises too, and releasing it falls', () => {
@@ -350,7 +374,7 @@ describe('dash', () => {
       expect(Math.abs(speedOf(p) - C.dashSpeed)).toBeLessThan(4);
       angles.push(Math.round((Math.atan2(-p.vy, p.vx) * 180) / Math.PI));
     }
-    expect(angles).toEqual([5, 11, 16, 21, 26, 32]);
+    expect(angles).toEqual([5, 9, 14, 19, 24, 28]);
   });
 
   it('reverses along the same line', () => {

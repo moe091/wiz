@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
-import { senseFor, type BotSense } from '@wiz/server';
+import { senseFor, type BotDifficulty, type BotSense } from '@wiz/server';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
 import {
@@ -11,9 +11,9 @@ import {
 import type { GameMode, GameOptions } from './launch.js';
 import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
-import { GameScene } from './render/GameScene.js';
+import { GameScene, type SceneLayer } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { AbilityBar, MatchUi } from './ui/index.js';
+import { AbilityBar, HurtPulse, MatchUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -46,7 +46,7 @@ export async function startGame(options: GameOptions, onExit: (reason: string | 
     const stage = new Stage(options, cleanup);
     if (options.mode.kind === 'offline') startOffline(options.mode, stage, cleanup);
     // From a timer: never tear the game down in the middle of one of its own frames.
-    else await playOnline(options.mode, options.playerName, stage, cleanup, (reason) => setTimeout(() => exit(reason), 0));
+    else await playOnline(options.mode, options.botDifficulty, options.playerName, stage, cleanup, (reason) => setTimeout(() => exit(reason), 0));
     document.body.classList.add('in-game');
     cleanup.push(() => document.body.classList.remove('in-game'));
     running = true;
@@ -65,10 +65,11 @@ class Stage {
   private level: MapEntry | null = null;
   private lookPanel: { dispose(): void } | null = null;
   private readonly inputs: LocalInputs;
+  private readonly hurt: HurtPulse;
   private aimPlayer = 0;
 
   constructor(private readonly options: GameOptions, cleanup: Cleanup) {
-    const { mode, autopilot, cleanView } = options;
+    const { mode, autopilot, botDifficulty, cleanView } = options;
     if (cleanView) setCleanView(true);
     const twoPlayers = mode.kind === 'offline' && mode.players === 2;
     $('help').innerHTML = twoPlayers ? HELP_HTML_2P : HELP_HTML;
@@ -77,19 +78,32 @@ class Stage {
     const sources: InputSource[] = twoPlayers
       ? [new KeyboardSource(keyboard, KEYS_SHARED_LEFT), new KeyboardSource(keyboard, KEYS_SHARED_RIGHT)]
       : autopilot !== 'off'
-        ? [new AutopilotSource({ shoot: autopilot === 'full', sense: () => this.sense() })]
+        ? [new AutopilotSource({ shoot: autopilot === 'full', difficulty: botDifficulty, sense: () => this.sense() })]
         : [new KeyboardSource(keyboard, KEYS_SOLO, {
           device: pointer, bindings: MOUSE_SOLO,
           origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null, toWorld: (x, y) => this.scene?.toWorld(x, y) ?? null,
         })];
     this.inputs = new LocalInputs(sources, [keyboard, pointer]);
     const abilities = new AbilityBar($('ui'));
+    this.hurt = new HurtPulse($('ui'));
+    cleanup.push(() => this.hurt.dispose());
     cleanup.push(everyFrame(() => abilities.update(this.scene?.abilities() ?? [])), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
       this.game?.destroy(true);
       this.inputs.dispose();
     });
+  }
+
+  /** Feeds the red pulse with the damage local players take. */
+  private hurtLayer(): SceneLayer {
+    return {
+      create: () => {},
+      update: ({ view, events }, frameMs) => {
+        const taken = events.reduce((sum, e) => sum + (e.type === 'hit' && view.localPlayerIds.includes(e.player) ? e.value : 0), 0);
+        this.hurt.update(taken / view.playerConfig.maxHp, frameMs);
+      },
+    };
   }
 
   /** What the autopilot goes by. */
@@ -115,7 +129,7 @@ class Stage {
     const { graphics } = this.options;
     const loop = new GameLoop(session, this.inputs, undefined, now);
     const scene = new GameScene({
-      loop, level, graphics, character: PLAYER_CHARACTER, layers: [new DebugTools(level.labels, $('hud'))],
+      loop, level, graphics, character: PLAYER_CHARACTER, layers: [this.hurtLayer(), new DebugTools(level.labels, $('hud'))],
     });
     this.lookPanel?.dispose();
     if (graphics === 'sprites') {
@@ -159,14 +173,14 @@ function startOffline({ mapId, players }: Extract<GameMode, { kind: 'offline' }>
 
 /** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once the first is on screen. */
 async function playOnline(
-  mode: Exclude<GameMode, { kind: 'offline' }>, name: string, stage: Stage, cleanup: Cleanup, onExit: (reason: string | null) => void,
+  mode: Exclude<GameMode, { kind: 'offline' }>, botDifficulty: BotDifficulty, name: string, stage: Stage, cleanup: Cleanup, onExit: (reason: string | null) => void,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let ui: MatchUi | null = null;
     let left = false;
     cleanup.push(() => (left = true));
     const lobby = new LobbyClient({
-      connection: connect(mode, cleanup),
+      connection: connect(mode, botDifficulty, cleanup),
       ticket: mode.kind === 'server' ? mode.ticket : TEST_LOBBY_ID,
       name,
       resolveMap: (id) => getMap(id).def,
@@ -213,10 +227,10 @@ function everyFrame(draw: () => void): () => void {
 }
 
 /** Opens the line to a game server, or to one simulated in this page. */
-function connect(mode: Exclude<GameMode, { kind: 'offline' }>, cleanup: Cleanup): Connection {
+function connect(mode: Exclude<GameMode, { kind: 'offline' }>, botDifficulty: BotDifficulty, cleanup: Cleanup): Connection {
   if (mode.kind === 'simulated') {
     const server = new SimulatedServer({
-      level: getMap(mode.mapId), bots: mode.bots, conditions: mode.link,
+      level: getMap(mode.mapId), bots: mode.bots, botDifficulty, conditions: mode.link,
       roundSeconds: mode.roundSeconds, intermissionSeconds: mode.intermissionSeconds,
     });
     server.start(now);

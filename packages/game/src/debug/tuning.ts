@@ -52,7 +52,10 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     title: 'Levitate',
     params: [
       P('levitateTargetVy', 'target vy (−=up)', 'speed', -600, 300, 10),
-      P('levitateAccel', 'accel', 'accel', 100, 10000, 50),
+      P('levitateAccel', 'push up', 'accel', 100, 10000, 50),
+      P('levitateRiseDrag', 'slow a fast rise', 'accel', 50, 3000, 50),
+      P('levitateDrag', 'slow a fast glide', 'accel', 50, 3000, 50),
+      P('jumpHoldFromVy', 'hold jump from vy', 'speed', -600, 0, 10),
       P('levitateDrainPerTick', 'mana/tick', 'raw', 0, 500, 5),
     ],
   },

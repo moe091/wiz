@@ -39,12 +39,19 @@ export interface PlayerConfig {
   readonly levitateDrainPerTick: number;
   /** Vertical speed levitation steers toward (negative rises). */
   readonly levitateTargetVy: number;
+  /** How hard it pushes up toward that speed, from falling or rising slower. */
   readonly levitateAccel: number;
+  /** How gently a faster rise (jump, upward dash) eases down to it. Well under gravity, so momentum carries. */
+  readonly levitateRiseDrag: number;
+  /** While levitating, how gently speed above maxRunSpeed (dash) eases off if you keep going that way. Well under airDecel. */
+  readonly levitateDrag: number;
   /**
    * 1: holding Jump while airborne also levitates, taking over once the jump's
-   * rise slows to levitation's own rise speed (so there is no sag at the apex).
+   * rise has slowed to jumpHoldFromVy.
    */
   readonly jumpHoldLevitates: number;
+  /** Negative, and faster than levitateTargetVy: then the jump's momentum carries into levitation. */
+  readonly jumpHoldFromVy: number;
 
   /** Dash speed in the held direction (diagonals are normalized). */
   readonly dashSpeed: number;
@@ -86,20 +93,22 @@ export interface SimConfig {
 
 export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.IceSpikes];
 
+// The pace of the game is one factor over all of these and the spells: to change
+// it, scale speeds (and knockback) by it, accelerations by its square and dash
+// time by its inverse. Heights and distances then stay what the levels are built for.
 export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   width: px(20),
   height: px(36),
 
-  maxRunSpeed: pxPerSec(248),
-  groundAccel: pxPerSec2(2475),
-  groundDecel: pxPerSec2(2970),
-  airAccel: pxPerSec2(1485),
-  airDecel: pxPerSec2(743),
+  maxRunSpeed: pxPerSec(223),
+  groundAccel: pxPerSec2(2005),
+  groundDecel: pxPerSec2(2406),
+  airAccel: pxPerSec2(1203),
+  airDecel: pxPerSec2(602),
 
-  // Tuned together: slowing jumps by a factor and gravity by its square keeps their height and length.
-  gravity: pxPerSec2(1307),
-  maxFallSpeed: pxPerSec(660),
-  jumpSpeed: pxPerSec(517),
+  gravity: pxPerSec2(1059),
+  maxFallSpeed: pxPerSec(594),
+  jumpSpeed: pxPerSec(465),
   jumpReleaseGravityMul: 2,
   coyoteTicks: 6,
   jumpBufferTicks: 6,
@@ -112,17 +121,20 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   manaRegenPerTick: 100,
   manaRegenDelayTicks: seconds(0.75),
 
-  levitateDrainPerTick: 60,
-  levitateTargetVy: pxPerSec(-198),
-  levitateAccel: pxPerSec2(1980),
+  levitateDrainPerTick: 54,
+  levitateTargetVy: pxPerSec(-178),
+  levitateAccel: pxPerSec2(1604),
+  levitateRiseDrag: pxPerSec2(500),
+  levitateDrag: pxPerSec2(350),
   jumpHoldLevitates: 1,
+  jumpHoldFromVy: pxPerSec(-350),
 
-  dashSpeed: pxPerSec(683),
-  dashTurn: 60, // about 5° per tick: a right angle takes over half the dash (0.3 s)
+  dashSpeed: pxPerSec(615),
+  dashTurn: 54, // under 5° per tick: a right angle takes over half the dash (0.3 s)
   // Reverses a full-speed dash in about 7 ticks on the ground, a third of a second in the air.
-  dashAccel: pxPerSec2(12600),
-  dashAirAccel: pxPerSec2(4125),
-  dashTicks: seconds(0.5),
+  dashAccel: pxPerSec2(10206),
+  dashAirAccel: pxPerSec2(3341),
+  dashTicks: seconds(0.55),
   dashCooldownTicks: seconds(2.5), // from the start of the dash
   dashManaCost: 0,
   dashEndSpeedPct: 100,
@@ -192,7 +204,7 @@ export const PLAYER_CONFIG_KEYS = [
   'manaRegenDelayTicks', 'levitateDrainPerTick', 'levitateTargetVy', 'levitateAccel',
   'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashEndSpeedPct',
   'maxHp', 'respawnTicks', 'spawnProtectTicks', 'maxRewindTicks', 'dashAccel', 'dashTurn',
-  'dashAirAccel',
+  'dashAirAccel', 'levitateRiseDrag', 'levitateDrag', 'jumpHoldFromVy',
 ] as const satisfies readonly (keyof PlayerConfig)[];
 
 type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[number]>;
@@ -200,7 +212,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 14;
+export const CONFIG_VERSION = 15;
 
 /** Layout: version, player keys, loadout (one per slot), spell count, spells (SPELL_KEYS each). */
 export function writeConfig(cfg: SimConfig): Int32Array {
