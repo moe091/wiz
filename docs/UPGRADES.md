@@ -4,7 +4,7 @@ The first real set for the main mode (`GAME_MODE.md`, step 5), the design of the
 
 **How to read this:** what is written plainly was decided by the user. *(default)* marks a gap filled in with a guess, to be changed freely. Every number is a starting point.
 
-**Status: steps 1 to 3 are built.** Mark each step under [Building it](#building-it) when it is done.
+**Status: steps 1 to 4 are built.** Mark each step under [Building it](#building-it) when it is done.
 
 ## Words
 - **Upgrade:** anything you can pick between rounds. There are four kinds:
@@ -47,7 +47,9 @@ Some upgrades come in ranks, such as Revenge 1 to 3. Each rank is an upgrade of 
 | Split Fire | Fireball | Three fireballs at slightly different angles, like a shotgun. Each is half the size and deals 15 damage instead of 25 | Legendary |
 
 - **Split Fire,** the parts not decided *(default)*: 8° between them; one mana cost and cooldown for all three; splash damage 9 instead of 15; each pushes a third as hard, so that a fireball jump is as strong as before. All three hitting is 45 damage, for being that close.
-- **Shatter with Split Fire:** the first of the three to hit ends the freeze, so only that one gets the bonus.
+- **Split Fire's explosions** reach as far as a normal fireball's, or the jump would get weaker. *(default)*
+- **Shatter** needs a direct hit: splash damage neither breaks the freeze nor gets the bonus. Breaking a freeze sends chunks of ice flying.
+- **Shatter with Split Fire:** for 50 ms after a freeze is broken, direct hits still get the bonus, so all three balls do.
 
 ### Items
 | Name | Slot | Effect | Rarity |
@@ -138,9 +140,7 @@ What is missing:
 
 | Now | Needed for |
 |---|---|
-| An upgrade can only change `PlayerConfig` numbers | Spell upgrades, triggers, items, spells |
-| Everybody shares one `SpellDef` per spell | Hail, Split Fire, Deep Freeze |
-| A projectile is known by caster, tick and slot: **only one per tick** | Hail and Split Fire, which release several at once |
+| An upgrade can't give a spell | Slam, Gravity Well |
 | Two spell slots | Five |
 | Dash is the only special movement, inside `updatePlayer` | Slam |
 | Only projectiles and drawn paths exist in the world | Gravity Well |
@@ -149,19 +149,19 @@ What is missing:
 ### The parts
 Rule for all of it: **an upgrade is an entry in a table, never an `if` with its name somewhere in the game.** Code knows about effects ("while this status is on, lifesteal is higher"), not about Revenge.
 
-1. **Upgrade catalogue** (`sim/catalogue.ts`, built). Each entry: kind, rarity, group, and a list of effects (later also the spell it needs). A player has one upgrade of each group: that covers equipment slots as well as ranks, where the rarer one is the higher rank. Only the effects are part of the game's config; the rest is about picking. There are four sorts of effect:
+1. **Upgrade catalogue** (`sim/catalogue.ts`, built). Each entry: kind, rarity, group, and a list of effects, and the spell it needs, if it changes one. A player has one upgrade of each group: that covers equipment slots as well as ranks, where the rarer one is the higher rank. Only the effects are part of the game's config; the rest is about picking. There are four sorts of effect:
    - change a player stat (exists)
-   - change a number of one spell
-   - give a status when something happens: you took damage, you hit somebody, you killed somebody
+   - change a number of one spell (exists)
+   - give a status when something happens: you took damage (exists), you hit somebody, you killed somebody
    - give a spell
 
-2. **A player's derived numbers.** `statsOf(p)` grows a sibling, `spellOf(p, spell)`: the spell as this player casts it. Same method: worked out from ids and active statuses, and remembered. The pure functions `canTake` and `addToBuild` (built) hold the rules for ranks and slots, so server and client can't disagree.
+2. **A player's derived numbers.** `statsOf(p)` has a sibling, `spellOf(p, spell)` (built): the spell as this player casts it. Same method: worked out from the ids and remembered. The pure functions `canTake` and `addToBuild` (built) hold the rules for ranks and slots, so server and client can't disagree.
 
 3. **Statuses** (`sim/statuses.ts`, built). A table of statuses, each with stat changes while it lasts. A player has a short list of (status, the tick it ends, strength): *frozen*, *vengeful* (Revenge) and *fleeing* (Escapist Boots). The same one never adds up: the stronger one counts, and an equal one starts over. Later: burning, shielded.
 
-4. **One way to deal damage.** Every source goes through a single function with attacker, target, amount and spell. In order: bonuses against the target's statuses (Shatter), damage taken, lifesteal, triggers. All new damage gets everything for free.
+4. **One way to deal damage** (`applyDamage`, built). Every source goes through a single function with attacker, target, amount and spell. In order: bonuses against the target's statuses (Shatter), damage taken, lifesteal, triggers. All new damage gets everything for free.
 
-5. **Projectiles get a number** within their cast, so several can appear in one tick. It becomes part of their identity on client and server.
+5. **Projectiles have a number** within their cast (`shot`, built), so several can appear in one tick. It is part of their identity on client and server.
 
 6. **Special movement** (`sim/motions/`). Dash moves out of `updatePlayer` into its own file, Slam is the second. This is also where teleport and other movement abilities will go.
 
@@ -187,7 +187,7 @@ Each step ends in something to play, and is finished and tested before the next.
 1. **Upgrades as a system, with items. Built.** The catalogue, rarity, ranks, equipment slots and what is on offer; the upgrade screen shows rarity and kind; `DEVGOD`. *To play with:* the plain boots and amulets, the Wizard's Amulet and the Vampiric Cloak. They only change numbers, so they test the system and not themselves.
 2. **Five spell slots and the new bar. Built.** Not yet: a picked spell going into the next free slot, which comes with the first spell to pick (step 5). Keys 1, 2 and 3 with mouse aim, larger icons with their keys. Rename ice spikes to icicles.
 3. **Statuses. Built.** Freezing moved over, then *Revenge, Deep Freeze, Escapist Boots*.
-4. **Spell upgrades.** Numbers per player's spell, several projectiles at once, bonuses against statuses: *Hail, Split Fire, Shatter*.
+4. **Spell upgrades. Built.** Numbers per player's spell, several projectiles at once, bonuses against statuses: *Hail, Split Fire, Shatter*.
 5. **Slam,** with dash moved out into its own file first. Bots use it.
 6. **Gravity Well,** the first field. Bots use it.
 

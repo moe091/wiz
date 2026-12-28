@@ -1,4 +1,5 @@
-import { AIM_STEPS, SPELL_SLOTS, type PlayerConfig, type PlayerState, type SpellDef } from '@wiz/sim';
+import { AIM_STEPS, SPELL_SLOTS, type PlayerConfig, type PlayerState } from '@wiz/sim';
+import type { RenderView } from '../../core/RenderView.js';
 
 /** Everything a character can be shown doing. A character's art covers some of these; the rest fall back. */
 export const PLAYER_ANIMS = ['idle', 'run', 'rise', 'fall', 'dash', 'levitate', 'cast'] as const;
@@ -20,7 +21,7 @@ export interface PlayerLook {
  * keeps it right through rollback and re-simulation, and for remote players
  * drawn from snapshots, where events aren't available. Pure: no Phaser.
  */
-export function pickPlayerLook(p: Readonly<PlayerState>, cfg: PlayerConfig, spells: readonly SpellDef[]): PlayerLook {
+export function pickPlayerLook(p: Readonly<PlayerState>, cfg: PlayerConfig, spellOf: RenderView['spellOf']): PlayerLook {
   const facing = p.facing < 0 ? -1 : 1;
   let base: PlayerAnim[];
   let speed = 1;
@@ -36,7 +37,7 @@ export function pickPlayerLook(p: Readonly<PlayerState>, cfg: PlayerConfig, spel
   } else {
     base = ['idle'];
   }
-  if (isCasting(p, spells)) {
+  if (isCasting(p, spellOf)) {
     // Face where the spell went, even when moving the other way.
     return { anims: ['cast', ...base], facing: aimFacing(p.castAim), speed };
   }
@@ -45,10 +46,10 @@ export function pickPlayerLook(p: Readonly<PlayerState>, cfg: PlayerConfig, spel
 }
 
 /** Winding up a spell, or just released one. */
-export function isCasting(p: Readonly<PlayerState>, spells: readonly SpellDef[]): boolean {
+export function isCasting(p: Readonly<PlayerState>, spellOf: RenderView['spellOf']): boolean {
   if (p.castSlot >= 0) return true;
   return SPELL_SLOTS.some((s) => {
-    const cd = p[s.cooldown], def = spells[p[s.spell]];
+    const cd = p[s.cooldown], def = spellOf(p, p[s.spell]);
     return def !== undefined && cd > 0 && cd > def.cooldownTicks - CAST_POSE_TICKS;
   });
 }

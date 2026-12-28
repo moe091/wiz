@@ -20,7 +20,7 @@ function duel(first: number[], second: number[]): Simulation {
 function hit(sim: Simulation): void {
   const { x, y, vx, vy } = sim.getPlayer(1)!; // it moves before the ball does
   const ball: ProjectileState = {
-    owner: 0, spawnTick: sim.tick, slot: 0, spell: SpellId.Fireball, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0,
+    owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0,
   };
   (sim.state.projectiles as ProjectileState[]).push(ball);
   sim.step();
@@ -148,7 +148,7 @@ describe('upgrades', () => {
 
   it('travel with the config', () => {
     expect(readConfig(writeConfig(cfg)).upgrades).toEqual(UPGRADES.map((u) => u.effects));
-    const other = makeConfig({ upgrades: [{ stats: [{ stat: 'maxHp', pct: 0, add: 11 }], whenHurt: [{ status: StatusId.Fleeing, ticks: 5, power: 6 }] }] });
+    const other = makeConfig({ upgrades: [{ stats: [{ stat: 'maxHp', pct: 0, add: 11 }], spells: [], whenHurt: [{ status: StatusId.Fleeing, ticks: 5, power: 6 }] }] });
     expect(readConfig(writeConfig(other))).toEqual(other);
     expect(hashConfig(other)).not.toBe(hashConfig(cfg));
     const data = writeConfig(cfg);
@@ -158,11 +158,11 @@ describe('upgrades', () => {
   it('refuse nonsense', () => {
     expect(() => duel([99], [])).toThrow(RangeError);
     expect(() => duel(Array<number>(33).fill(0), [])).toThrow(RangeError);
-    expect(() => makeConfig({ upgrades: [{ stats: [{ stat: 'maxHp', pct: -100, add: 0 }], whenHurt: [] }] })).toThrow(RangeError);
-    expect(() => makeConfig({ upgrades: [{ stats: [{ stat: 'width', pct: 5, add: 0 }], whenHurt: [] }] })).toThrow(RangeError);
+    expect(() => makeConfig({ upgrades: [{ stats: [{ stat: 'maxHp', pct: -100, add: 0 }], spells: [], whenHurt: [] }] })).toThrow(RangeError);
+    expect(() => makeConfig({ upgrades: [{ stats: [{ stat: 'width', pct: 5, add: 0 }], spells: [], whenHurt: [] }] })).toThrow(RangeError);
     for (const bad of [{ status: 99 }, { ticks: 0 }, { power: 0 }, { power: 91 }]) {
       const grant = { status: StatusId.Fleeing, ticks: 5, power: 6, ...bad } as StatusGrant;
-      expect(() => makeConfig({ upgrades: [{ stats: [], whenHurt: [grant] }] })).toThrow(RangeError);
+      expect(() => makeConfig({ upgrades: [{ stats: [], spells: [], whenHurt: [grant] }] })).toThrow(RangeError);
     }
   });
 });

@@ -29,7 +29,7 @@ function duel(gapPx: number): Simulation {
 /** Drops a projectile into the state directly (tests the projectile code in isolation). */
 function inject(sim: Simulation, q: Partial<ProjectileState>): void {
   (sim.state.projectiles as ProjectileState[]).push({
-    owner: 0, spawnTick: sim.tick, slot: 0, spell: 0, x: 0, y: 0, vx: 0, vy: 0, age: 0, rewind: 0, ...q,
+    owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: 0, x: 0, y: 0, vx: 0, vy: 0, age: 0, rewind: 0, ...q,
   });
 }
 

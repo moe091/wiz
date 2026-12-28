@@ -16,8 +16,6 @@ const SHARDS = 5;
 const MEMORY_MS = 3000;
 
 interface Spike {
-  /** Caster and spawn tick, as in 'explode' events. */
-  readonly id: string;
   readonly spell: number;
   readonly body: Phaser.GameObjects.Image;
   readonly halo: Phaser.GameObjects.Image;
@@ -36,7 +34,7 @@ interface Spike {
  */
 export class SpikeRenderer {
   private readonly live = new Map<string, Spike>();
-  /** Broken spikes by caster and spawn tick, and when they broke. */
+  /** Broken spikes by ProjectilePose.key, and when they broke. */
   private readonly broken = new Map<string, number>();
 
   constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {}
@@ -51,7 +49,7 @@ export class SpikeRenderer {
     }
     for (const [key, s] of this.live) {
       if (s.seen) continue;
-      this.shatter(s.id, s.spell, s.x, s.y, timeMs);
+      this.shatter(key, s.spell, s.x, s.y, timeMs);
       for (const o of [s.body, s.halo, s.gate]) o.destroy();
       this.live.delete(key);
     }
@@ -65,7 +63,7 @@ export class SpikeRenderer {
     const out = Math.min(1, (tip - gateY) / LENGTH);
 
     let s = this.live.get(q.key);
-    if (!s) this.live.set(q.key, (s = this.add(`${q.state.owner}:${q.state.spawnTick}`, q.state.spell, q.x, tip)));
+    if (!s) this.live.set(q.key, (s = this.add(q.state.spell, q.x, tip)));
     const { body, halo, gate } = s, h = body.frame.height;
     body.setPosition(q.x, tip).setCrop(0, h * (1 - out), body.frame.width, h * out);
     halo.setPosition(q.x, tip - LENGTH * 0.4 * out).setAlpha(0.55 * out);
@@ -76,18 +74,18 @@ export class SpikeRenderer {
     s.seen = true;
   }
 
-  private add(id: string, spell: number, x: number, y: number): Spike {
+  private add(spell: number, x: number, y: number): Spike {
     const { glow, core, radius } = spellLook(spell), { scene } = this;
     const light = (w: number, h: number, tint: number): Phaser.GameObjects.Image =>
       scene.add.image(x, y, glowTexture(scene)).setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH).setDisplaySize(w, h);
     const halo = light(radius * 6, LENGTH * 2, glow), gate = light(radius * 6, 14, core);
     const body = scene.add.image(x, y, spikeTexture(scene)).setOrigin(0.5, 1).setDepth(DEPTH).setDisplaySize(radius * 2, LENGTH);
-    return { id, spell, body, halo, gate, x, y, seen: true };
+    return { spell, body, halo, gate, x, y, seen: true };
   }
 
-  private shatter(id: string, spell: number, x: number, y: number, timeMs: number): void {
-    if (this.broken.has(id)) return;
-    this.broken.set(id, timeMs);
+  private shatter(key: string, spell: number, x: number, y: number, timeMs: number): void {
+    if (this.broken.has(key)) return;
+    this.broken.set(key, timeMs);
     const { glow } = spellLook(spell), { scene } = this;
     this.fire.burst(spell, x, y - 6, 42, 4, 12);
     const flash = scene.add.image(x, y - 6, glowTexture(scene)).setTint(glow).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH).setDisplaySize(90, 90);

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { spellLook } from './spellLooks.js';
+import { spellLook, type CastLook } from './spellLooks.js';
 import { glowTexture, sparkTexture } from './textures.js';
 
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
@@ -22,12 +22,15 @@ interface Emitters {
   readonly embers: Emitter;
 }
 
+const PLAIN: CastLook = { scale: 1, glow: 1 };
+
 /**
  * Particles in a spell's colours: soft flames that die quickly and
  * pinpoint embers that drift and cool down. Purely visual, so random.
  */
 export class Fire {
-  private readonly bySpell = new Map<number, Emitters>();
+  /** By spell and how it is drawn. */
+  private readonly known = new Map<string, Emitters>();
   /** Radius that the particles being emitted fly out to, or 0 when they are left behind in a trail. */
   private reach = 0;
 
@@ -37,8 +40,8 @@ export class Fire {
    * Leaves fire along a stretch of a projectile's path.
    * @param from how far the projectile had come (px) at x0, y0
    */
-  trail(spell: number, x0: number, y0: number, x1: number, y1: number, from: number): void {
-    const { flames, embers } = this.emitters(spell);
+  trail(spell: number, x0: number, y0: number, x1: number, y1: number, from: number, cast = PLAIN): void {
+    const { flames, embers } = this.emitters(spell, cast);
     const length = Math.hypot(x1 - x0, y1 - y0);
     this.reach = 0;
     for (const [emitter, gap, spread] of [[flames, SPACING.flame, 3], [embers, SPACING.ember, 8]] as const) {
@@ -57,20 +60,22 @@ export class Fire {
   }
 
   /** Fire flying out to at most `radius` px. */
-  burst(spell: number, x: number, y: number, radius: number, flameCount: number, emberCount: number): void {
-    const { flames, embers } = this.emitters(spell);
+  burst(spell: number, x: number, y: number, radius: number, flameCount: number, emberCount: number, cast = PLAIN): void {
+    const { flames, embers } = this.emitters(spell, cast);
     this.reach = radius;
     flames.emitParticleAt(x, y, flameCount);
     embers.emitParticleAt(x, y, emberCount);
   }
 
-  private emitters(spell: number): Emitters {
-    let e = this.bySpell.get(spell);
-    if (!e) this.bySpell.set(spell, (e = this.create(spell)));
+  private emitters(spell: number, cast = PLAIN): Emitters {
+    const key = `${spell}:${cast.scale}:${cast.glow}`;
+    let e = this.known.get(key);
+    if (!e) this.known.set(key, (e = this.create(spell, cast)));
     return e;
   }
 
-  private create(spell: number): Emitters {
+  private create(spell: number, cast: CastLook): Emitters {
+    const size = Math.sqrt(cast.scale); // particles are small already
     const colors = [...spellLook(spell).fire];
     const make = (texture: string, maxSize: number, life: Life, drift: number, rise: number): Emitter => {
       const px = this.scene.textures.getFrame(texture).width;
@@ -82,8 +87,8 @@ export class Fire {
         lifespan: () => Phaser.Math.Between(...(this.reach ? life.burst : life.trail)),
         speed: (p?: Phaser.GameObjects.Particles.Particle) =>
           this.reach ? (this.reach * Phaser.Math.FloatBetween(0.25, 1)) / (p!.life / 1000) : Math.random() * drift,
-        scale: { start: maxSize / px, end: 0, random: true },
-        alpha: { start: 1, end: 0, ease: 'Quad.easeIn' },
+        scale: { start: (maxSize * size) / px, end: 0, random: true },
+        alpha: { start: cast.glow, end: 0, ease: 'Quad.easeIn' },
         gravityY: rise,
       }).setDepth(DEPTH);
     };

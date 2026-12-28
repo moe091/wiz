@@ -88,7 +88,7 @@ describe('bots', () => {
   it('never draw when told not to shoot', () => {
     const brain = new BotBrain(5, { shoot: false });
     for (let i = 0; i < 1800; i++) {
-      const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false, icicles: Button.Cast2 }, target: { x: 300, y: 0, vx: 1, vy: 0 } });
+      const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false, icicles: { button: Button.Cast2, over: 45 } }, target: { x: 300, y: 0, vx: 1, vy: 0 } });
       expect(f.buttons & (Button.Cast1 | Button.Cast2)).toBe(0);
     }
   });
@@ -97,7 +97,7 @@ describe('bots', () => {
     const casts = (shoot: boolean, distance: number): number[] => {
       const brain = new BotBrain(5, { shoot, difficulty: 'hard' }), aims: number[] = [];
       for (let i = 0; i < 1800; i++) {
-        const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false, icicles: 0 }, target: { x: distance, y: 0, vx: 0, vy: 0 } });
+        const f = brain.decide({ self: { x: i % 7, y: 0, mana: 1, canDash: false, icicles: null }, target: { x: distance, y: 0, vx: 0, vy: 0 } });
         if (f.buttons & Button.Cast1) aims.push(f.aim);
       }
       return aims;

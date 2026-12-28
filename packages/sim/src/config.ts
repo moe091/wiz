@@ -1,10 +1,11 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
-import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
+import { AIM_STEPS } from './input.js';
+import { DEFAULT_LOADOUT, MAX_SHOTS, SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 import { DEFAULT_RULES, RULES_KEYS, checkRules, type RulesConfig } from './rules.js';
 import { UPGRADES } from './catalogue.js';
 import { MAX_STATUS_POWER, type StatusGrant, type StatusId } from './statuses.js';
-import { MAX_GRANTS, MAX_STAT_CHANGES, checkUpgrades, type StatChange, type UpgradeEffects } from './upgrades.js';
+import { MAX_GRANTS, MAX_SPELL_CHANGES, MAX_STAT_CHANGES, changedSpells, checkUpgrades, type SpellChange, type StatChange, type UpgradeEffects } from './upgrades.js';
 
 /**
  * Movement tuning, all integers in world units and ticks. Config is not part
@@ -114,8 +115,6 @@ export interface SimConfig {
   readonly rules: RulesConfig;
 }
 
-export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.Icicles];
-
 // The pace of the game is one factor over all of these and the spells: to change
 // it, scale speeds (and knockback) by it, accelerations by its square, dash time
 // by its inverse, and dash turning and the mana levitation drains by it. Heights and distances then stay what the levels are built for.
@@ -186,7 +185,29 @@ export interface ConfigOverrides {
 export const MAX_SPELLS = 32;
 /** Bound the size of a drawing in the state. */
 export const MAX_DRAW_TICKS = 120;
-export const MAX_DRAW_COUNT = 32;
+
+function checkSpell(what: string, s: SpellDef, player: PlayerConfig): void {
+  for (const k of SPELL_KEYS) assertInt(`${what}.${k}`, s[k]);
+  if (!isSpellKind(s.kind)) throw new RangeError(`${what} has unknown kind ${s.kind}`);
+  if (s.size <= 0 || s.size > player.height) throw new RangeError(`${what}.size must be 1..player height`);
+  if (s.terrainSize <= 0 || s.terrainSize > player.height) throw new RangeError(`${what}.terrainSize must be 1..player height`);
+  if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`${what} has invalid radius or lifetime`);
+  if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
+    throw new RangeError(`${what} needs 1 <= minSpeedPct <= maxSpeedPct`);
+  }
+  if (s.count < 1 || s.count > MAX_SHOTS || s.fanAngle < 0 || s.fanAngle >= AIM_STEPS) throw new RangeError(`${what} needs a count of 1..${MAX_SHOTS} and an angle below a full turn`);
+  if (s.shatterPct < 0) throw new RangeError(`${what} can't take damage away from the frozen`);
+  if (s.tail < 0 || s.freezeTicks < 0 || s.freezePct < 0 || s.freezePct > MAX_STATUS_POWER) throw new RangeError(`${what} has an invalid tail or freeze`);
+  if (s.kind === SpellKind.Drawn) {
+    if (s.drawMinTicks < 1 || s.drawMaxTicks < s.drawMinTicks || s.drawMaxTicks > MAX_DRAW_TICKS) {
+      throw new RangeError(`${what} needs 1 <= drawMinTicks <= drawMaxTicks <= ${MAX_DRAW_TICKS}`);
+    }
+    if (s.drawCount < 2 || s.drawCount > MAX_SHOTS) throw new RangeError(`${what}.drawCount must be 2..${MAX_SHOTS}`);
+    if (s.castTicks < 0 || s.drawSpreadTicks < 0 || s.cooldownTicks + s.drawMinTicks < s.castTicks + s.drawSpreadTicks) {
+      throw new RangeError(`${what} could be cast again before its last projectile has appeared`);
+    }
+  }
+}
 
 export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   const player = { ...DEFAULT_PLAYER_CONFIG, ...overrides.player };
@@ -198,30 +219,12 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   }
   const spells = (overrides.spells ?? SPELLS).map((s) => ({ ...s }));
   if (spells.length > MAX_SPELLS) throw new RangeError(`at most ${MAX_SPELLS} spells`);
-  spells.forEach((s, i) => {
-    for (const k of SPELL_KEYS) assertInt(`spells[${i}].${k}`, s[k]);
-    if (!isSpellKind(s.kind)) throw new RangeError(`spells[${i}] has unknown kind ${s.kind}`);
-    if (s.size <= 0 || s.size > player.height) throw new RangeError(`spells[${i}].size must be 1..player height`);
-    if (s.terrainSize <= 0 || s.terrainSize > player.height) throw new RangeError(`spells[${i}].terrainSize must be 1..player height`);
-    if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`spells[${i}] has invalid radius or lifetime`);
-    if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
-      throw new RangeError(`spells[${i}] needs 1 <= minSpeedPct <= maxSpeedPct`);
-    }
-    if (s.tail < 0 || s.freezeTicks < 0 || s.freezePct < 0 || s.freezePct > MAX_STATUS_POWER) throw new RangeError(`spells[${i}] has an invalid tail or freeze`);
-    if (s.kind === SpellKind.Drawn) {
-      if (s.drawMinTicks < 1 || s.drawMaxTicks < s.drawMinTicks || s.drawMaxTicks > MAX_DRAW_TICKS) {
-        throw new RangeError(`spells[${i}] needs 1 <= drawMinTicks <= drawMaxTicks <= ${MAX_DRAW_TICKS}`);
-      }
-      if (s.drawCount < 2 || s.drawCount > MAX_DRAW_COUNT) throw new RangeError(`spells[${i}].drawCount must be 2..${MAX_DRAW_COUNT}`);
-      // Projectiles are told apart by caster and tick.
-      if (s.drawSpreadTicks < s.drawCount) throw new RangeError(`spells[${i}] can release at most one projectile per tick`);
-      if (s.castTicks < 0 || s.cooldownTicks + s.drawMinTicks < s.castTicks + s.drawSpreadTicks) {
-        throw new RangeError(`spells[${i}] could be cast again before its last projectile has appeared`);
-      }
-    }
-  });
-  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => ({ stats: u.stats.map((c) => ({ ...c })), whenHurt: u.whenHurt.map((g) => ({ ...g })) }));
+  spells.forEach((s, i) => checkSpell(`spells[${i}]`, s, player));
+  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => ({ stats: u.stats.map((c) => ({ ...c })), spells: u.spells.map((c) => ({ ...c })), whenHurt: u.whenHurt.map((g) => ({ ...g })) }));
   checkUpgrades(upgrades);
+  upgrades.forEach((u, i) => {
+    if (u.spells.length > 0) changedSpells(spells, [u]).forEach((s, j) => checkSpell(`spells[${j}] with upgrades[${i}]`, s, player));
+  });
   const rules = { ...DEFAULT_RULES, ...overrides.rules };
   checkRules(rules);
   return { rules, player, spells, upgrades, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
@@ -249,12 +252,13 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 21;
+export const CONFIG_VERSION = 22;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells
  * (SPELL_KEYS each), upgrade count, upgrades (number of changes, then stat,
- * pct and add of each; number of statuses when hurt, then status, ticks and power of each).
+ * pct and add of each; number of changes to spells, then spell, key, pct and add of
+ * each; number of statuses when hurt, then status, ticks and power of each).
  */
 export function writeConfig(cfg: SimConfig): Int32Array {
   return Int32Array.from([
@@ -267,6 +271,7 @@ export function writeConfig(cfg: SimConfig): Int32Array {
     cfg.upgrades.length,
     ...cfg.upgrades.flatMap((u) => [
       u.stats.length, ...u.stats.flatMap((c) => [PLAYER_CONFIG_KEYS.indexOf(c.stat), c.pct, c.add]),
+      u.spells.length, ...u.spells.flatMap((c) => [c.spell, SPELL_KEYS.indexOf(c.stat), c.pct, c.add]),
       u.whenHurt.length, ...u.whenHurt.flatMap((g) => [g.status, g.ticks, g.power]),
     ]),
   ]);
@@ -299,13 +304,17 @@ function readUpgrades(data: Int32Array, at: number): UpgradeEffects[] {
   };
   const upgrades: UpgradeEffects[] = [];
   for (let left = next(data.length); left > 0; left--) {
-    const stats: StatChange[] = [], whenHurt: StatusGrant[] = [];
+    const stats: StatChange[] = [], spells: SpellChange[] = [], whenHurt: StatusGrant[] = [];
     for (let k = next(MAX_STAT_CHANGES); k > 0; k--) {
       const stat = PLAYER_CONFIG_KEYS[next(PLAYER_CONFIG_KEYS.length - 1)]!;
       stats.push({ stat, pct: data[at++]!, add: data[at++]! });
     }
+    for (let k = next(MAX_SPELL_CHANGES); k > 0; k--) {
+      const spell = next(MAX_SPELLS), stat = SPELL_KEYS[next(SPELL_KEYS.length - 1)]!;
+      spells.push({ spell, stat, pct: data[at++]!, add: data[at++]! });
+    }
     for (let k = next(MAX_GRANTS); k > 0; k--) whenHurt.push({ status: data[at++] as StatusId, ticks: data[at++]!, power: data[at++]! });
-    upgrades.push({ stats, whenHurt });
+    upgrades.push({ stats, spells, whenHurt });
   }
   if (at !== data.length) throw new RangeError('config length mismatch');
   return upgrades;

@@ -9,7 +9,7 @@ import { Button } from './input.js';
 
 /** How a spell behaves when cast. A new kind needs an entry in casting.ts (compile error otherwise). */
 export const SpellKind = {
-  /** One projectile, launched along the aim. */
+  /** Launched along the aim: one projectile, or `count` of them fanned out. */
   Projectile: 0,
   /** Hold to draw a path with the pointer; projectiles then appear along it, one after the other (strokes.ts). */
   Drawn: 1,
@@ -17,6 +17,9 @@ export const SpellKind = {
 export type SpellKind = (typeof SpellKind)[keyof typeof SpellKind];
 
 export const isSpellKind = (n: number): n is SpellKind => (Object.values(SpellKind) as number[]).includes(n);
+
+/** Most projectiles that one cast can release. */
+export const MAX_SHOTS = 32;
 
 /** What a projectile does when it touches terrain. */
 export const TerrainHit = { Vanish: 0, Explode: 1 } as const;
@@ -33,6 +36,9 @@ export interface SpellDef {
   readonly cooldownTicks: number;
   /** Startup: ticks between pressing cast and the projectile appearing. */
   readonly castTicks: number;
+  /** Projectiles launched at once, and the angle between neighbours (AIM_STEPS to a full turn). For drawn spells, see drawCount. */
+  readonly count: number;
+  readonly fanAngle: number;
   /** Units/tick at launch. */
   readonly speed: number;
   /**
@@ -60,6 +66,8 @@ export interface SpellDef {
   /** A directly hit player is frozen for this long: freezePct percent slower. Another hit starts the time again. */
   readonly freezeTicks: number;
   readonly freezePct: number;
+  /** Direct hits deal this much more damage (%) to a frozen player, and end the freeze. 0: they leave it alone. */
+  readonly shatterPct: number;
   /** TerrainHit value. */
   readonly onTerrain: number;
   /** Splash reaches this far (units) from the impact, falling off linearly to 0. */
@@ -86,7 +94,7 @@ export interface SpellDef {
   readonly drawMinLength: number;
   /** Projectiles, evenly spaced along the path from its first point to its last. */
   readonly drawCount: number;
-  /** Ticks over which they appear: one every drawSpreadTicks / drawCount. */
+  /** Ticks over which they appear: one every drawSpreadTicks / drawCount. 0: all at once. */
   readonly drawSpreadTicks: number;
 }
 
@@ -95,7 +103,7 @@ export const SPELL_KEYS = [
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
   'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct', 'terrainSize',
   'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'drawRange', 'drawMinLength', 'drawCount', 'drawSpreadTicks',
-  'tail', 'freezeTicks', 'freezePct',
+  'tail', 'freezeTicks', 'freezePct', 'count', 'fanAngle', 'shatterPct',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
@@ -107,6 +115,8 @@ export const FIREBALL: SpellDef = {
   manaCost: 1500,
   cooldownTicks: seconds(0.4),
   castTicks: 0,
+  count: 1,
+  fanAngle: 0,
   speed: pxPerSec(574),
   inheritVelocityPct: 90,
   minSpeedPct: 80,
@@ -120,6 +130,7 @@ export const FIREBALL: SpellDef = {
   directKnockback: pxPerSec(158),
   freezeTicks: 0,
   freezePct: 0,
+  shatterPct: 0,
   onTerrain: TerrainHit.Explode,
   splashRadius: px(144),
   splashDamage: 15,
@@ -139,6 +150,8 @@ export const ICICLES: SpellDef = {
   manaCost: 1500,
   cooldownTicks: seconds(4),
   castTicks: 0,
+  count: 1,
+  fanAngle: 0,
   speed: 0, // they just drop
   inheritVelocityPct: 0,
   minSpeedPct: 100,
@@ -152,6 +165,7 @@ export const ICICLES: SpellDef = {
   directKnockback: 0,
   freezeTicks: seconds(2.5),
   freezePct: 30,
+  shatterPct: 0,
   onTerrain: TerrainHit.Vanish,
   splashRadius: 0,
   splashDamage: 0,
@@ -200,6 +214,8 @@ export const slotOf = (p: Readonly<Record<SpellSlot['spell'], number>>, spell: S
 
 /** Spell ids by slot. Missing slots are empty. */
 export type Loadout = readonly number[];
+
+export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.Icicles];
 
 /** One entry per slot, checked against the number of spells there are. */
 export function normalizeLoadout(loadout: Loadout, spellCount: number): Loadout {

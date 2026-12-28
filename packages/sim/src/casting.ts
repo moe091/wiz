@@ -35,7 +35,7 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
   }
   for (let slot = 0; slot < SPELL_SLOTS.length; slot++) {
     const s = SPELL_SLOTS[slot]!;
-    const def = ctx.spells[p[s.spell]]; // undefined: nothing equipped
+    const def = ctx.spellOf(p, p[s.spell]); // undefined: nothing equipped
     if (!def || !(p.buttons & s.button) || p[s.cooldown] > 0 || p.mana < def.manaCost) continue;
     if (def.kind === SpellKind.Drawn) {
       beginStroke(ctx, p, slot);
@@ -60,7 +60,7 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
 function release(ctx: StepContext, p: PlayerState, slot: number): void {
   const s = SPELL_SLOTS[slot];
   if (!s) return;
-  const spell = p[s.spell], def = ctx.spells[spell];
+  const spell = p[s.spell], def = ctx.spellOf(p, spell);
   if (def) BEHAVIOURS[def.kind as PressedKind](ctx, p, slot, spell, def); // makeConfig checked the kind
 }
 
@@ -74,20 +74,27 @@ function launchSpeed(def: SpellDef, p: Readonly<PlayerState>): number {
   );
 }
 
+/** The direction of one of the projectiles launched together: a fan around the aim. */
+export const shotAngle = (aim: number, def: SpellDef, shot: number): number => aim + idiv((2 * shot - (def.count - 1)) * def.fanAngle, 2);
+
 function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell: number, def: SpellDef): void {
   const { width, height } = ctx.cfg;
   const speed = launchSpeed(def, p);
-  ctx.state.projectiles.push({
-    owner: p.id,
-    spawnTick: ctx.tick,
-    slot,
-    spell,
-    // From shoulder height, so level shots clear the ground for a while.
-    x: p.x + (width >> 1),
-    y: p.y + idiv(height, 3),
-    vx: idiv(speed * cosA(p.castAim), ONE),
-    vy: idiv(speed * sinA(p.castAim), ONE),
-    age: 0,
-    rewind: rewindFor(ctx, p.castView),
-  });
+  for (let shot = 0; shot < def.count; shot++) {
+    const angle = shotAngle(p.castAim, def, shot);
+    ctx.state.projectiles.push({
+      owner: p.id,
+      spawnTick: ctx.tick,
+      slot,
+      shot,
+      spell,
+      // From shoulder height, so level shots clear the ground for a while.
+      x: p.x + (width >> 1),
+      y: p.y + idiv(height, 3),
+      vx: idiv(speed * cosA(angle), ONE),
+      vy: idiv(speed * sinA(angle), ONE),
+      age: 0,
+      rewind: rewindFor(ctx, p.castView),
+    });
+  }
 }

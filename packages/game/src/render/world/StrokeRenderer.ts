@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { dropDelay, type SpellDef } from '@wiz/sim';
+import { dropDelay } from '@wiz/sim';
 import type { RenderView, StrokePose, Vec } from '../../core/RenderView.js';
 import type { Fire } from '../Fire.js';
 import { spellLook } from '../spellLooks.js';
@@ -57,9 +57,8 @@ export class StrokeRenderer {
       else this.strokes.set(pose.key, { pose, gems: [], shown: 0, gone: 0 });
     }
     for (const [key, s] of this.strokes) {
-      const def = view.spells[s.pose.spell];
-      if (def && s.gone < Math.max(FADE.line, FADE.gem, FADE.cancelled)) {
-        this.draw(s, def, timeMs);
+      if (s.gone < Math.max(FADE.line, FADE.gem, FADE.cancelled)) {
+        this.draw(s, timeMs);
       } else {
         for (const gem of s.gems) gem.destroy();
         this.strokes.delete(key);
@@ -67,8 +66,8 @@ export class StrokeRenderer {
     }
   }
 
-  private draw(s: Stroke, def: SpellDef, timeMs: number): void {
-    const { pose, gone } = s, look = spellLook(pose.spell), drawing = pose.sinceCast < 0;
+  private draw(s: Stroke, timeMs: number): void {
+    const { pose, gone } = s, { def } = pose, look = spellLook(pose.spell), drawing = pose.sinceCast < 0;
     // Once out of the state it keeps fading by itself.
     const since = pose.sinceCast + gone, strength = drawing ? 1 - clamp01(gone / FADE.cancelled) : 1;
     /** How bright the line is at a fraction of its length: it goes out behind the falling projectiles. */

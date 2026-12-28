@@ -1,13 +1,13 @@
 import { HISTORY_TICKS } from './config.js';
-import { SUBPX, idiv, isqrt } from './fixed.js';
+import { SUBPX, idiv, isqrt, seconds } from './fixed.js';
 import type { SpawnDef } from './map.js';
 import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
 import { inArea } from './shrines.js';
 import { TerrainHit, type SpellDef } from './spells.js';
-import { MAX_STATUS_POWER, StatusId, giveStatus } from './statuses.js';
+import { MAX_STATUS_POWER, StatusId, endStatus, giveStatus, statusOf } from './statuses.js';
 import { HP_FRACTIONS } from './upgrades.js';
-import { NO_SIDE, isAlly, type PlayerState, type ProjectileState } from './state.js';
+import { NO_SIDE, isAlly, shotId, type PlayerState, type ProjectileState } from './state.js';
 import { NO_ONE_WAY } from './world.js';
 
 /*
@@ -86,6 +86,7 @@ export function updateLife(ctx: StepContext, p: PlayerState): boolean {
   return true;
 }
 
+/** The one way to hurt somebody: bonuses, protection, lifesteal and what being hurt sets off are the same for all damage. */
 export function applyDamage(ctx: StepContext, target: PlayerState, amount: number, attacker: number): void {
   if (amount <= 0 || !isVulnerable(target)) return;
   const before = target.hp;
@@ -176,7 +177,7 @@ export function hitTail(def: SpellDef, top: number, y: number): number {
 }
 
 function stepProjectile(ctx: StepContext, q: ProjectileState): boolean {
-  const def = ctx.spells[q.spell];
+  const def = ctx.spellOf(ctx.state.players.find((p) => p.id === q.owner), q.spell);
   const top = def ? dropStart(q, def) : 0;
   if (!def || ++q.age > def.lifetimeTicks) return false;
   q.vy += def.gravity;
@@ -259,9 +260,23 @@ function playerAt(ctx: StepContext, q: ProjectileState, side: number, x: number,
   return null;
 }
 
+/** After a freeze is broken, direct hits still count for this long, so that all of a fan does: 50 ms, and the tick of the hit itself. */
+const SHATTER_TICKS = seconds(0.05) + 1;
+
+/** The damage of a direct hit. More if it breaks a freeze, or one has only just been broken. */
+function shatter(ctx: StepContext, victim: PlayerState, def: SpellDef): number {
+  const frozen = statusOf(victim, StatusId.Frozen) !== undefined;
+  if (def.shatterPct <= 0 || !isVulnerable(victim) || !(frozen || statusOf(victim, StatusId.Shattered))) return def.directDamage;
+  if (frozen) {
+    endStatus(victim, StatusId.Frozen);
+    giveStatus(victim, { status: StatusId.Shattered, ticks: SHATTER_TICKS, power: 1 }, ctx.tick);
+  }
+  return idiv(def.directDamage * (100 + def.shatterPct), 100);
+}
+
 function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {
   knockback(victim, q.vx, q.vy, def.directKnockback);
-  applyDamage(ctx, victim, def.directDamage, q.owner);
+  applyDamage(ctx, victim, shatter(ctx, victim, def), q.owner);
   if (def.freezeTicks > 0 && isAlive(victim)) {
     const caster = ctx.state.players.find((p) => p.id === q.owner), { freezeBonusPct, freezeBonusTicks } = caster ? ctx.statsOf(caster) : ctx.cfg;
     const power = Math.min(MAX_STATUS_POWER, def.freezePct + freezeBonusPct);
@@ -278,7 +293,7 @@ function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: 
  * caster feel nothing.
  */
 function explode(ctx: StepContext, q: ProjectileState, def: SpellDef, hitDirectly: PlayerState | null): void {
-  emit(ctx, 'explode', q.owner, q.spell, q.spawnTick, q.x, q.y);
+  emit(ctx, 'explode', q.owner, q.spell, shotId(q), q.x, q.y);
   const R = def.splashRadius;
   if (R <= 0) return;
   const { width, height } = ctx.cfg;

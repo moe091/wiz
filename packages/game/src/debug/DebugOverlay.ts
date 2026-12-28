@@ -106,10 +106,10 @@ export class DebugOverlay implements SceneLayer {
       // Many hit someone the moment they appear, so also show where.
       for (const e of events) {
         if (e.type !== 'explode') continue;
-        const { size, tail } = this.boxes.get(`${e.player}:${e.value}`) ?? { size: toPx(view.spells[e.other]?.size ?? 0), tail: 0 };
+        const { size, tail } = this.boxes.get(`${e.player}:${e.value}`) ?? { size: toPx(view.spellOf(view.players.get(e.player)?.state, e.other)?.size ?? 0), tail: 0 };
         this.impacts.push({ x: toPx(e.x), y: toPx(e.y), size, tail, age: 0 });
       }
-      this.boxes = new Map(view.projectiles.map((q) => [`${q.state.owner}:${q.state.spawnTick}`, q]));
+      this.boxes = new Map(view.projectiles.map((q) => [q.key, q]));
       for (const q of view.projectiles) box(q.x, q.y, q.size, q.tail, 1);
       this.impacts = this.impacts.filter((i) => (i.age += frameMs) < IMPACT_MS);
       for (const i of this.impacts) box(i.x, i.y, i.size, i.tail, 1 - i.age / IMPACT_MS);

@@ -135,7 +135,7 @@ class Stage {
     const view = this.scene?.view;
     if (!view || !this.scene) return null;
     const nav = this.finds(this.scene.loop.session.map, view.playerConfig);
-    return senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig, nav, view.shrine?.state);
+    return senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig, view.spellOf, nav, view.shrine?.state);
   }
 
   /** Builds a level ahead of time, showing it empty. That freezes the page for a moment, so do it when nobody is playing. */

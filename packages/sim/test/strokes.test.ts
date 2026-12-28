@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Button, DEFAULT_PLAYER_CONFIG as C, ICICLES as DEF, NEUTRAL_INPUT, SPELLS, SUBPX, Simulation, dropDelay, idiv, makeConfig, px, rect, strokeDrops,
+  Button, DEFAULT_PLAYER_CONFIG as C, ICICLES as DEF, NEUTRAL_INPUT, SPELLS, SUBPX, Simulation, dropDelay, idiv, makeConfig, px, rect, shotId, strokeDrops,
   strokeLength, type MapDef, type SimEvent,
 } from '../src/index.js';
 import { flatMap, makeSim, standing } from './fixtures.js';
@@ -107,7 +107,7 @@ describe('icicles', () => {
     const sim = setup([500]);
     const events = draw(sim, [510, 580, 510, 400]); // the first one right on them
     expect(events.filter((e) => e.type === 'hit')).toHaveLength(1);
-    expect(events.find((e) => e.type === 'explode')).toMatchObject({ player: 0, other: 1, value: sim.tick, x: px(510) });
+    expect(events.find((e) => e.type === 'explode')).toMatchObject({ player: 0, other: 1, value: shotId({ spawnTick: sim.tick, slot: 1, shot: 0 }), x: px(510) });
   });
 
   it('hit with their whole length, not just the tip', () => {
@@ -181,7 +181,7 @@ describe('icicles', () => {
   it('rejects definitions the sim could not run', () => {
     const with_ = (o: object) => () => makeConfig({ spells: [SPELLS[0]!, { ...DEF, ...o }] });
     expect(with_({})).not.toThrow();
-    for (const o of [{ drawCount: 1 }, { drawMinTicks: 0 }, { drawMaxTicks: 5 }, { drawSpreadTicks: 5 }, { cooldownTicks: 10 }, { freezePct: 100 }]) expect(with_(o)).toThrow(RangeError);
+    for (const o of [{ drawCount: 1 }, { drawMinTicks: 0 }, { drawMaxTicks: 5 }, { drawSpreadTicks: -1 }, { drawCount: 33 }, { count: 0 }, { count: 33 }, { fanAngle: -1 }, { shatterPct: -1 }, { cooldownTicks: 10 }, { freezePct: 100 }]) expect(with_(o)).toThrow(RangeError);
   });
 });
 

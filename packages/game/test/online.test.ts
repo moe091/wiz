@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SpellId, NO_SPELL,
+  AIM_STEPS, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SpellId, NO_SPELL,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -139,7 +139,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(worst(500)).toBe(0);
     const before = me.stats.mispredictions;
     (sim.state.projectiles as ProjectileState[]).push({
-      owner: 1, spawnTick: sim.tick, slot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0,
+      owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0,
     });
     const shift = worst(500);
     expect(shift).toBeGreaterThan(0); // nobody can know of the hit before the server says so
@@ -221,7 +221,33 @@ describe('OnlineSession over a simulated network', () => {
     expect(w.match.round!.sim.state.players[0]).toMatchObject({ spell2: SpellId.Fireball, spell4: SpellId.Icicles });
   });
 
-  it('spikes that hit the moment they appear break once on every screen', () => {
+  it('changed spells are predicted exactly, and everybody sees them as they are', () => {
+    let n = 0;
+    const caster = (): InputFrame => {
+      const t = n++ % 300;
+      const buttons = (t % 60 < 3 ? Button.Cast1 : 0) | (t > 20 && t < 60 ? Button.Cast2 : 0) | (t % 100 < 40 ? Button.Right : Button.Left);
+      return { ...NEUTRAL_INPUT, buttons, aim: t < 150 ? AIM_STEPS / 4 : (t * 37) % AIM_STEPS, pointX: 200 + t * 9, pointY: 1100 }; // first at its feet: thrown by its own fire
+    };
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [caster, () => NEUTRAL_INPUT]);
+    w.run(1500);
+    w.match.round!.sim.state.players[0]!.upgrades = [UpgradeId.SplitFire, UpgradeId.Hail];
+    w.run(1000);
+    const [a, b] = w.clients, before = a!.session.stats.mispredictions;
+    let ice = 0, fire = 0;
+    for (let i = 0; i < 700; i++) {
+      w.run(16);
+      const { projectiles } = b!.session.view(1);
+      ice = Math.max(ice, projectiles.filter((q) => q.state.spell === SpellId.Icicles).length);
+      const balls = projectiles.filter((q) => q.state.spell === SpellId.Fireball);
+      fire = Math.max(fire, balls.length);
+      for (const q of balls) expect(q.size).toBe(12);
+    }
+    expect(ice).toBeGreaterThan(6); // those over a platform break sooner
+    expect(fire).toBe(3);
+    expect(a!.session.stats.mispredictions).toBe(before);
+  });
+
+  it.each<[string, Build]>([['', []], [' (Hail)', [UpgradeId.Hail]]])('spikes that hit the moment they appear break once on every screen%s', (_, upgrades) => {
     let n = 0;
     const artist = (): InputFrame => {
       const t = n++ % 420; // right across the other player, who stands at 250
@@ -231,6 +257,7 @@ describe('OnlineSession over a simulated network', () => {
     const real = new Set<string>();
     const sim = w.match.round!.sim, step = sim.step.bind(sim);
     sim.step = () => {
+      for (const p of sim.state.players) p.upgrades = upgrades;
       const events = step();
       for (const e of events) if (e.type === 'explode') real.add(`${e.player}:${e.value}`);
       return events;
@@ -336,7 +363,9 @@ describe('OnlineSession over a simulated network', () => {
     expect(a!.session.stats.mispredictions).toBeLessThan(a!.session.stats.snapshots * 0.05);
   });
 
-  it('shows every explosion once, on players too, for the caster and for others', () => {
+  it.each<[string, Build]>([
+    ['', []], [' with Split Fire and Shatter', [UpgradeId.SplitFire, UpgradeId.Shatter]],
+  ])('shows every explosion once, on players too, for the caster and for others%s', (_, upgrades) => {
     // Everyone strafes and shoots sideways, so shots hit moving players whose position clients can only guess.
     const strafe = (phase: number): (() => InputFrame) => {
       let t = phase;
@@ -354,7 +383,8 @@ describe('OnlineSession over a simulated network', () => {
       apply(events);
     };
     w.run(1500);
-    const from = sim.tick;
+    for (const p of sim.state.players) p.upgrades = upgrades;
+    const from = sim.tick, damage = spellOf(sim.config, { upgrades }, SpellId.Fireball)!.directDamage;
     for (let i = 0; i < 12; i++) {
       // Back together: knockback drives them apart.
       sim.state.players.forEach((p, k) => Object.assign(p, { x: (400 + k * 90) * SUBPX, y: 1200 * SUBPX, vx: 0, vy: 0 }));
@@ -363,11 +393,11 @@ describe('OnlineSession over a simulated network', () => {
     const to = sim.tick - 60;
     w.run(1500);
     const id = (e: SimEvent): string => `${e.player}:${e.value}`;
-    expect(real.filter((e) => e.type === 'hit' && e.value === FIREBALL.directDamage).length).toBeGreaterThan(10);
-    const truth = new Set(real.filter((e) => e.type === 'explode' && e.value > from && e.value < to).map(id));
+    expect(real.filter((e) => e.type === 'hit' && e.value === damage).length).toBeGreaterThan(10);
+    const truth = new Set(real.filter((e) => e.type === 'explode' && shotTick(e.value) > from && shotTick(e.value) < to).map(id));
     expect(truth.size).toBeGreaterThan(30);
     for (const c of w.clients) {
-      const shown = c.events.filter((e) => e.type === 'explode' && e.value > from && e.value < to).map(id);
+      const shown = c.events.filter((e) => e.type === 'explode' && shotTick(e.value) > from && shotTick(e.value) < to).map(id);
       const missing = [...truth].filter((k) => !shown.includes(k));
       const repeats = shown.length - new Set(shown).size;
       expect(missing.length).toBeLessThanOrEqual(truth.size * 0.02);

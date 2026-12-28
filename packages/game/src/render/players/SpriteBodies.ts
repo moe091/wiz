@@ -90,7 +90,7 @@ export class SpriteBodies implements PlayerBodies {
         continue;
       }
 
-      const look = pickPlayerLook(p, view.statsOf(p), view.spells);
+      const look = pickPlayerLook(p, view.statsOf(p), view.spellOf);
       const key = look.anims.map((a) => this.anims.get(a)).find((k) => k !== undefined) ?? this.anims.get('idle')!;
       if (sprite.anims.currentAnim?.key !== key) sprite.play(key);
       sprite.anims.timeScale = look.speed;

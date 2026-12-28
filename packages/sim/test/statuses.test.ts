@@ -16,7 +16,7 @@ function duel(first: number[] = [], second: number[] = []): Simulation {
 /** `by` hits the other player directly. */
 function hit(sim: Simulation, by = 0, spell: number = SpellId.Fireball): void {
   const { x, y, vx, vy } = sim.getPlayer(1 - by)!; // it moves before the projectile does
-  const q: ProjectileState = { owner: by, spawnTick: sim.tick, slot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0 };
+  const q: ProjectileState = { owner: by, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0 };
   (sim.state.projectiles as ProjectileState[]).push(q);
   sim.step();
 }

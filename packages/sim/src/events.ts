@@ -19,7 +19,7 @@ export interface SimEvent {
   readonly player: number;
   /** Counterpart: attacker for 'hit'/'death' (-1 if none), SpellId for 'cast'/'explode', the side for 'shrineClaim'/'shrineHelp', else -1. */
   readonly other: number;
-  /** Health removed ('hit'), the projectile's spawnTick ('explode': with the caster, that identifies it), the area (all about shrines), else 0. */
+  /** Health removed ('hit'), the projectile's shotId ('explode': with the caster, that identifies it), the area (all about shrines), else 0. */
   readonly value: number;
   /** World position for 'explode' and 'hit' (units), else 0. */
   readonly x: number;

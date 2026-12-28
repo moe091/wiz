@@ -7,7 +7,7 @@ import type { PlayerState, StrokeState } from './state.js';
 /*
  * Drawn spells. Holding the button traces the pointer; letting go casts the
  * spell: it is paid for, and its projectiles appear along the path one by
- * one. Letting go before drawMinTicks, dying, or hardly moving the pointer
+ * one, or all at once. Letting go before drawMinTicks, dying, or hardly moving the pointer
  * calls it off for free.
  *
  * The path is recorded here from the players' inputs, so it is predicted for
@@ -17,6 +17,8 @@ import type { PlayerState, StrokeState } from './state.js';
 
 /** Ticks between the points kept. The path between them is straight. */
 export const STROKE_SAMPLE_TICKS = 2;
+/** A stroke stays for this long after its last projectile, so that clients see it was cast even if they miss a few snapshots. */
+const LINGER_TICKS = 10;
 
 /** Stable key for a stroke (rendering). */
 export function strokeKey(k: Readonly<StrokeState>): string {
@@ -39,7 +41,7 @@ export function updateStrokes(ctx: StepContext): void {
   }
   if (ctx.state.strokes.length === 0) return;
   ctx.state.strokes = ctx.state.strokes.filter((k) => {
-    const def = ctx.spells[k.spell];
+    const def = ctx.spellOf(ctx.state.players.find((p) => p.id === k.owner), k.spell);
     if (!def) return false;
     return k.castTick < 0 ? draw(ctx, k, def) : release(ctx, k, def);
   });
@@ -89,7 +91,7 @@ export function dropDelay(def: SpellDef, i: number): number {
   return def.castTicks + idiv(i * def.drawSpreadTicks, def.drawCount);
 }
 
-/** Lets go of the projectile that is due, if any. Returns false after the last. */
+/** Lets go of the projectiles that are due, if any. Returns false when it is over. */
 function release(ctx: StepContext, k: StrokeState, def: SpellDef): boolean {
   const since = ctx.tick - k.castTick;
   for (let i = 0; i < def.drawCount; i++) {
@@ -99,11 +101,11 @@ function release(ctx: StepContext, k: StrokeState, def: SpellDef): boolean {
     const [x, y] = strokeDrops(k.points, def.drawCount)[i]!;
     const caster = ctx.state.players.find((p) => p.id === k.owner);
     ctx.state.projectiles.push({
-      owner: k.owner, spawnTick: ctx.tick, slot: k.slot, spell: k.spell, x, y, vx: 0, vy: 0, age: 0,
+      owner: k.owner, spawnTick: ctx.tick, slot: k.slot, shot: i, spell: k.spell, x, y, vx: 0, vy: 0, age: 0,
       rewind: rewindFor(ctx, caster?.viewDelay ?? 0),
     });
   }
-  return false;
+  return since < dropDelay(def, def.drawCount - 1) + LINGER_TICKS;
 }
 
 const segmentLength = (pts: readonly number[], i: number): number => {

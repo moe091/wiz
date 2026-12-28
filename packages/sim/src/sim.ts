@@ -11,7 +11,7 @@ import { firstShrine, updateShrine } from './shrines.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
 import { expireStatuses } from './statuses.js';
-import { normalizeBuild, statsOf, whenHurt, type Build } from './upgrades.js';
+import { normalizeBuild, spellOf, statsOf, whenHurt, type Build } from './upgrades.js';
 import { NO_SIDE, createPlayer, emptyState, isAlly, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
@@ -59,7 +59,7 @@ export class Simulation {
     this.collider.setTick(0);
     this.ctx = {
       map: this.map, collider: this.collider, cfg: this.config.player, statsOf: (p) => statsOf(this.config, p),
-      whenHurt: (p) => whenHurt(this.config, p), spells: this.config.spells, rules: this.config.rules,
+      whenHurt: (p) => whenHurt(this.config, p), spellOf: (p, spell) => spellOf(this.config, p, spell), rules: this.config.rules,
       events: this.events, tick: 0, state: this.st,
     };
   }
@@ -100,8 +100,11 @@ export class Simulation {
     return group[this.st.players.filter((p) => isAlly(side, p)).length % group.length]!;
   }
 
+  /** Their spells go with them. */
   removePlayer(id: number): void {
     this.st.players = this.st.players.filter((p) => p.id !== id);
+    this.st.projectiles = this.st.projectiles.filter((q) => q.owner !== id);
+    this.st.strokes = this.st.strokes.filter((k) => k.owner !== id);
   }
 
   /** Input used from the next step on, until changed. Values are sanitized. */

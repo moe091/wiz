@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { AIM_STEPS, FIREBALL, createPlayer, makeConfig, type PlayerState } from '@wiz/sim';
+import { AIM_STEPS, FIREBALL, createPlayer, makeConfig, spellOf, type PlayerState } from '@wiz/sim';
 import atlas from '../public/assets/characters/player.json';
 import { CHARACTERS } from '../src/render/anim/characters.js';
 import { edgePoint, viewport } from '../src/render/viewport.js';
 import { CAST_POSE_TICKS, PLAYER_ANIMS, aimFacing, isCasting, pickPlayerLook } from '../src/render/anim/playerAnim.js';
 
 const cfg = makeConfig();
-const spells = cfg.spells;
+const spells = (p: Readonly<PlayerState> | undefined, spell: number) => spellOf(cfg, p, spell);
 const player = (over: Partial<PlayerState> = {}): PlayerState => ({ ...createPlayer(0, 0, 0, cfg.player.maxMana, cfg.player.maxHp, cfg.loadout), grounded: 1, ...over });
 const first = (over: Partial<PlayerState>): string => pickPlayerLook(player(over), cfg.player, spells).anims[0]!;
 

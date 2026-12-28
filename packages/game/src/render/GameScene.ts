@@ -134,7 +134,7 @@ export class GameScene extends Phaser.Scene {
       return [
         { local, button: Button.Dash, icon: 'dash', color: css(vivid(playerColor(p))), ...cooling(p.dashCooldown, v!.statsOf(p).dashCooldownTicks) },
         ...SPELL_SLOTS.map((s): AbilityState => {
-          const def = v!.spells[p[s.spell]], look = spellLook(p[s.spell]);
+          const def = v!.spellOf(p, p[s.spell]), look = spellLook(p[s.spell]);
           return { local, button: s.button, icon: def ? look.icon : null, color: css(look.glow), ...cooling(p[s.cooldown], def?.cooldownTicks ?? 0) };
         }),
       ];

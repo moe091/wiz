@@ -1,4 +1,4 @@
-import { AIM_STEPS, Button, FIREBALL, ICICLES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, seconds, slotOf, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState } from '@wiz/sim';
+import { AIM_STEPS, Button, FIREBALL, ICICLES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, seconds, slotOf, spellOf, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState, type SpellDef } from '@wiz/sim';
 import type { Bot } from './Lobby.js';
 import { Navigator, navGrid, type Heading } from './navigation.js';
 
@@ -11,8 +11,8 @@ export interface BotSense {
     /** 0..1 */
     readonly mana: number;
     readonly canDash: boolean;
-    /** The button that casts icicles, or 0 while they aren't equipped, ready and affordable. */
-    readonly icicles: number;
+    /** The button that casts icicles, and the ticks over which they then fall. Null while they aren't equipped, ready and affordable. */
+    readonly icicles: { readonly button: number; readonly over: number } | null;
     /** What it stands on, if anything. Drop through a ledge with Down and Jump. */
     readonly ground?: 'solid' | 'ledge' | null;
     /** There is a drop to its left or right. */
@@ -32,13 +32,17 @@ export interface BotSense {
 const SHRINE_AHEAD = seconds(12);
 
 /** Player `id`'s view of the others; null while it is dead or gone. With a navigator it also knows the way to them, and to a shrine. */
-export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, cfg: PlayerConfig, nav?: Navigator, shrine: Readonly<ShrineState> | null = null): BotSense | null {
+export function senseFor(
+  players: Iterable<Readonly<PlayerState>>, id: number, cfg: PlayerConfig,
+  spellOf: (p: Readonly<PlayerState>, spell: number) => SpellDef | undefined, nav?: Navigator, shrine: Readonly<ShrineState> | null = null,
+): BotSense | null {
   const all = [...players], me = all.find((p) => p.id === id);
   if (!me || me.respawnTicks > 0) return null;
   const x = (me.x + cfg.width / 2) / SUBPX, y = (me.y + cfg.height / 3) / SUBPX;
   const seen = (p: Readonly<PlayerState>): NonNullable<BotSense['target']> =>
     ({ x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX, vx: p.vx / SUBPX, vy: p.vy / SUBPX });
-  const slot = slotOf(me, SpellId.Icicles), icicles = slot && me[slot.cooldown] === 0 && me.mana >= ICICLES.manaCost ? slot.button : 0;
+  const slot = slotOf(me, SpellId.Icicles), ice = spellOf(me, SpellId.Icicles);
+  const icicles = slot && ice && me[slot.cooldown] === 0 && me.mana >= ice.manaCost ? { button: slot.button, over: ice.drawSpreadTicks } : null;
   const ground = me.grounded ? (nav?.map.solids[me.groundId]?.oneWay ? 'ledge' : 'solid') : null;
   const my = (me.y + cfg.height / 2) / SUBPX;
   const drop = nav && ground ? { left: nav.grid.dropAhead(x, my, -1), right: nav.grid.dropAhead(x, my, 1) } : { left: false, right: false };
@@ -138,8 +142,8 @@ export class BotBrain {
   private stuck = { x: 0, y: 0, ticks: 0, wander: 0 };
   private castIn = 60;
   private dashIn = 90;
-  /** The line it is drawing: for how long so far and in all (ticks), and how wrong it is about the target. */
-  private drawing: { button: number; age: number; ticks: number; error: number; lead: number; way: number; phase: number } | null = null;
+  /** The line it is drawing: with which button, over how long the spikes then fall, for how long so far and in all (ticks), and how wrong it is about the target. */
+  private drawing: { button: number; over: number; age: number; ticks: number; error: number; lead: number; way: number; phase: number } | null = null;
   /** Its target over the last skill.reaction ticks, oldest first. */
   private readonly seen: NonNullable<BotSense['target']>[] = [];
   private readonly skill: BotSkill;
@@ -180,7 +184,7 @@ export class BotBrain {
     this.castIn = this.wait(skill.attack);
     if (self.icicles && this.rand(100) < skill.spikes) {
       this.drawing = {
-        button: self.icicles, age: 0, ticks: 20 + this.rand(15), error: this.either(skill.spikeError), lead: this.rand(101) / 100,
+        ...self.icicles, age: 0, ticks: 20 + this.rand(15), error: this.either(skill.spikeError), lead: this.rand(101) / 100,
         way: (Math.sign(target.vx) || (this.rand(2) ? 1 : -1)) * (this.rand(100) < skill.spikeFollow ? 1 : -1), phase: this.rand(628) / 100,
       };
       return { ...NEUTRAL_INPUT, buttons, aim }; // starts next tick
@@ -208,7 +212,7 @@ export class BotBrain {
   private draw(d: NonNullable<BotBrain['drawing']>, target: NonNullable<BotSense['target']>): { x: number; y: number } | null {
     if (d.age > d.ticks) return null;
     const along = d.age / d.ticks; // 0: first spike, 1: last
-    const until = d.ticks - d.age + ICICLES.castTicks + along * ICICLES.drawSpreadTicks + SPIKE_FALL;
+    const until = d.ticks - d.age + ICICLES.castTicks + along * d.over + SPIKE_FALL;
     d.age++;
     const { spikeExtra, spikeWobble } = this.skill;
     return {
@@ -306,7 +310,7 @@ function aimAt(dx: number, dy: number, vx: number, vy: number): number {
 /** A server-side opponent. */
 export function fighterBot(seed: number, difficulty?: BotDifficulty): Bot {
   const brain = new BotBrain(seed, { ...(difficulty ? { difficulty } : {}) }), finds = pathfinder(seed);
-  return (sim, id) => brain.decide(senseFor(sim.state.players, id, sim.config.player, finds(sim.map, sim.config.player), sim.state.shrine));
+  return (sim, id) => brain.decide(senseFor(sim.state.players, id, sim.config.player, (p, spell) => spellOf(sim.config, p, spell), finds(sim.map, sim.config.player), sim.state.shrine));
 }
 
 /** Gives one bot its navigator for the level being played. */

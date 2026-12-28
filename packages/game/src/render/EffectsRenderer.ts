@@ -3,7 +3,7 @@ import type { SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import { toPx } from './draw.js';
 import type { Fire } from './Fire.js';
-import { spellLook } from './spellLooks.js';
+import { castLook, spellLook } from './spellLooks.js';
 import { blastTexture, glowTexture } from './textures.js';
 
 /** Players are drawn at 10. */
@@ -26,7 +26,7 @@ export class EffectsRenderer {
       switch (e.type) {
         case 'explode':
           if (spellLook(e.other).shape !== 'ball') break; // spikes shatter: SpikeRenderer
-          this.explosion(toPx(e.x), toPx(e.y), toPx(view.spells[e.other]?.splashRadius ?? 0), e.other);
+          this.explosion(view, e);
           break;
         case 'hit':
           this.damageNumber(view, e);
@@ -56,13 +56,14 @@ export class EffectsRenderer {
     else this.floatText(x, y - 24, `${e.value}`, { color: '#ffd84a', size });
   }
 
-  /** Fills most of the area the splash reaches (radius in px), quickly, then burns out slowly enough to be read. */
-  private explosion(x: number, y: number, radius: number, spell: number): void {
-    const { core, glow, fire } = spellLook(spell), r = Math.max(12, radius * BLAST_SCALE);
+  /** Fills most of the area the splash reaches, quickly, then burns out slowly enough to be read. */
+  private explosion(view: RenderView, e: SimEvent): void {
+    const spell = e.other, def = view.spellOf(view.players.get(e.player)?.state, spell), cast = castLook(def, view.spells[spell]);
+    const { core, glow, fire } = spellLook(spell), x = toPx(e.x), y = toPx(e.y), r = Math.max(12, toPx(def?.splashRadius ?? 0) * BLAST_SCALE);
     /** One additive layer: grows from `from` to `to` px across, then fades. */
     const layer = (key: string, color: number, from: number, to: number, alpha: number, fadeMs: number, depth = DEPTH.blaze): void => {
       const image = this.scene.add.image(x, y, key).setTint(color).setBlendMode(Phaser.BlendModes.ADD)
-        .setDisplaySize(from, from).setAlpha(alpha).setDepth(depth).setAngle(Math.random() * 360);
+        .setDisplaySize(from, from).setAlpha(alpha * cast.glow).setDepth(depth).setAngle(Math.random() * 360);
       const scale = to / image.width;
       this.scene.tweens.add({ targets: image, scaleX: scale, scaleY: scale, duration: BLAST_MS.grow, ease: 'Cubic.easeOut' });
       this.scene.tweens.add({ targets: image, angle: `+=${Phaser.Math.Between(-40, 40)}`, duration: fadeMs });
@@ -81,7 +82,7 @@ export class EffectsRenderer {
     this.scene.tweens.add({ targets: wave, radius: r, duration: BLAST_MS.grow, ease: 'Cubic.easeOut' });
     this.scene.tweens.add({ targets: wave, alpha: 0, duration: BLAST_MS.wave, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
 
-    this.fire.burst(spell, x, y, r, 30, 100);
+    this.fire.burst(spell, x, y, r, Math.round(30 * cast.glow), Math.round(100 * cast.glow), cast);
   }
 
   private burst(x: number, y: number): void {

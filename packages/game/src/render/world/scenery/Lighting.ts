@@ -5,7 +5,7 @@ import { findPits } from '../../deco/edges.js';
 import { bakeLight, occluder, type Area, type Light, type Occluder } from '../../deco/light.js';
 import type { DecoPalette } from '../../deco/palette.js';
 import { mapBounds, solidPolygon, toPx } from '../../draw.js';
-import { spellLook } from '../../spellLooks.js';
+import { castLook, spellLook } from '../../spellLooks.js';
 import type { LightLook } from './look.js';
 import { glowTexture } from '../../textures.js';
 import { hex, type SceneryContext, type Switchable, type Visible } from './Scenery.js';
@@ -160,8 +160,8 @@ export class Lighting implements Switchable {
     for (const q of view.projectiles) {
       let f = this.spells.get(q.key);
       if (!f) {
-        const { color, size, alpha } = spellLook(q.state.spell).light;
-        this.spells.set(q.key, (f = { image: this.glow(color, size), alpha, left: 0 }));
+        const { color, size, alpha } = spellLook(q.state.spell).light, { glow } = castLook(q.def, view.spells[q.state.spell]);
+        this.spells.set(q.key, (f = { image: this.glow(color, size), alpha: alpha * glow, left: 0 }));
       }
       f.left = SPELL_FADE_MS;
       f.image.setPosition(q.x, q.y).setAlpha(f.alpha * (1 + 0.1 * Math.sin(timeMs / 45 + q.state.spawnTick)));

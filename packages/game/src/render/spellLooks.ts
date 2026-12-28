@@ -1,4 +1,4 @@
-import { SpellId } from '@wiz/sim';
+import { SpellId, type SpellDef } from '@wiz/sim';
 
 /** How a spell is drawn. Pure data: the renderers never ask which spell it is. */
 export interface SpellLook {
@@ -30,6 +30,24 @@ const LOOKS: Readonly<Record<SpellId, SpellLook>> = {
     light: { color: 0x5ab4ff, size: 150, alpha: 0.2 }, // ten at once add up,
   },
 };
+
+/** How big and how bright a projectile is drawn, compared to the look of its spell. */
+export interface CastLook {
+  readonly scale: number;
+  readonly glow: number;
+}
+
+/**
+ * Upgrades can change how big projectiles are and how many there are at once.
+ * Those of a fan share the light of one, or together they would outshine
+ * everything around them.
+ * @param base the spell without upgrades
+ */
+export function castLook(def: SpellDef | undefined, base: SpellDef | undefined): CastLook {
+  if (!def || !base) return { scale: 1, glow: 1 };
+  const fan = def.count > 1;
+  return { scale: (def.size / base.size) * (fan ? 0.88 : 1), glow: fan ? 1 / Math.pow(def.count, 0.75) : 1 };
+}
 
 /** The look of a spell by id, as found in projectiles and events. */
 export const spellLook = (id: number): SpellLook => (LOOKS as Readonly<Record<number, SpellLook>>)[id] ?? LOOKS[SpellId.Fireball];

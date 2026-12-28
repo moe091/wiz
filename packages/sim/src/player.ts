@@ -19,7 +19,8 @@ export interface StepContext {
   readonly statsOf: (p: Readonly<PlayerState>) => PlayerConfig;
   /** The statuses a player's upgrades put them under when somebody hurts them. */
   readonly whenHurt: (p: Readonly<PlayerState>) => readonly StatusGrant[];
-  readonly spells: readonly SpellDef[];
+  /** A spell as this player casts it, or as it is without upgrades if they are gone. Undefined if there is no such spell. */
+  readonly spellOf: (p: Readonly<PlayerState> | undefined, spell: number) => SpellDef | undefined;
   readonly rules: RulesConfig;
   readonly events: SimEvent[];
   /** Tick being produced by the current step. */

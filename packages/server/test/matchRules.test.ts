@@ -80,8 +80,7 @@ describe('Drafts', () => {
       d.begin([{ id: 0, extraOptions: 0 }]);
       seen[UPGRADES[d.offerFor(0)!.options[0]!]!.rarity]!++;
     }
-    // Nothing is legendary yet, so the others share its part: 60, 25 and 12 out of 97.
-    expect(seen.map((n) => Math.round((n / 3000) * 97))).toEqual([expect.closeTo(60, -1), expect.closeTo(25, -0.7), expect.closeTo(12, -0.6), 0]);
+    expect(seen.map((n) => Math.round((n / 3000) * 100))).toEqual([60, 25, 12, 3].map((pct) => expect.closeTo(pct, -1) as number));
     expect([Rarity.Common, Rarity.Legendary]).toEqual([0, 3]);
   });
 

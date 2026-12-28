@@ -1,7 +1,8 @@
 import { HISTORY_TICKS } from './config.js';
+import { idiv } from './fixed.js';
 import { isStatus, type Status } from './statuses.js';
 import type { Build } from './upgrades.js';
-import { NO_SPELL, SPELL_SLOTS, type Loadout } from './spells.js';
+import { MAX_SHOTS, NO_SPELL, SPELL_SLOTS, type Loadout } from './spells.js';
 
 /**
  * Everything that changes during a match lives in SimState, and every field
@@ -113,9 +114,11 @@ export const isAlly = (side: number, p: Readonly<PlayerState>): boolean => side 
 /** A spell projectile in flight. Center position; square hitbox of the spell's size. */
 export interface ProjectileState {
   owner: number;
-  /** Tick the projectile appeared. With owner and slot, a stable identity across client and server. */
+  /** Tick the projectile appeared. With owner, slot and shot, a stable identity across client and server (projectileKey). */
   spawnTick: number;
   slot: number;
+  /** Which one it is of those from the same cast, below MAX_SHOTS. */
+  shot: number;
   /** SpellId. */
   spell: number;
   x: number;
@@ -128,16 +131,24 @@ export interface ProjectileState {
 }
 
 export const PROJECTILE_FIELDS = [
-  'owner', 'spawnTick', 'slot', 'spell', 'x', 'y', 'vx', 'vy', 'age', 'rewind',
+  'owner', 'spawnTick', 'slot', 'shot', 'spell', 'x', 'y', 'vx', 'vy', 'age', 'rewind',
 ] as const satisfies readonly (keyof ProjectileState)[];
 
 type MissingProjectileField = Exclude<keyof ProjectileState, (typeof PROJECTILE_FIELDS)[number]>;
 const _allProjectileFields: MissingProjectileField extends never ? true : MissingProjectileField = true;
 void _allProjectileFields;
 
+/** Leaves room for more slots than there are. */
+const SHOTS_PER_TICK = MAX_SHOTS * 16;
+
+/** Tells a caster's projectiles apart, in one number: what 'explode' events carry. */
+export const shotId = (q: Pick<ProjectileState, 'spawnTick' | 'slot' | 'shot'>): number => q.spawnTick * SHOTS_PER_TICK + q.slot * MAX_SHOTS + q.shot;
+/** The tick at which the projectile with this shotId appeared. */
+export const shotTick = (id: number): number => idiv(id, SHOTS_PER_TICK);
+
 /** Stable key for a projectile (rendering, event de-duplication). */
-export function projectileKey(p: Readonly<ProjectileState>): string {
-  return `${p.owner}:${p.spawnTick}:${p.slot}`;
+export function projectileKey(q: Pick<ProjectileState, 'owner' | 'spawnTick' | 'slot' | 'shot'>): string {
+  return `${q.owner}:${shotId(q)}`;
 }
 
 /**
@@ -203,7 +214,7 @@ export interface SimState {
 
 export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], shrine: null });
 
-export const STATE_VERSION = 12;
+export const STATE_VERSION = 13;
 const HEADER = 7;
 /** Without the upgrades and statuses themselves, but with how many there are. */
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 2;

@@ -15,7 +15,7 @@ Last updated 2026-12-27, when the level for the main mode was built.
 ## Next, in order
 The goal is a first session with friends that makes them want to play again.
 
-1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 to 4 are done; next is step 5, real upgrades. How often shrines get claimed still needs a look after playing ("Still open" there). The first set is agreed and split into six steps in `docs/UPGRADES.md`; steps 1 to 3 are built, step 4 (spell upgrades: Hail, Split Fire, Shatter) is next. Later upgrades are designed together with the user: ask, don't invent a set.
+1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 to 4 are done; next is step 5, real upgrades. How often shrines get claimed still needs a look after playing ("Still open" there). The first set is agreed and split into six steps in `docs/UPGRADES.md`; steps 1 to 4 are built, step 5 (Slam, the first spell to pick, with dash moved to its own file first) is next. Later upgrades are designed together with the user: ask, don't invent a set.
 2. **The rest of game feel** (agreed), alongside it:
    - Sound: there is none at all. Casts, explosions, hits dealt and taken, dash, kills, plus a volume setting. Play it from de-duplicated `SimEvent`s, like the effects.
    - A small kill feed.

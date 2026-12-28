@@ -1,7 +1,7 @@
 import {
   MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, SpellKind, TICK_RATE, copyState, cosA, emptyState, pathOffset,
-  readState, sinA, statsOf, strokeDrops, dropDelay, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type SimConfig,
-  type SimEvent, type SimState,
+  projectileKey, readState, shotAngle, shotId, shotTick, sinA, spellOf, statsOf, strokeDrops, dropDelay, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ProjectileState, type SimConfig,
+  type SimEvent, type SimState, type SpellDef,
 } from '@wiz/sim';
 import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
 import { EventQueue } from './EventQueue.js';
@@ -234,7 +234,7 @@ export class OnlineSession implements Session {
 
     // Projectiles are deterministic once launched, so all of them are drawn at the present, from prediction.
     const spells = this.config.spells;
-    const projectiles: ProjectilePose[] = interpolateProjectiles(this.prev, sim.state, alpha, spells).map((q) => {
+    const projectiles: ProjectilePose[] = interpolateProjectiles(this.prev, sim.state, alpha, this.config).map((q) => {
       if (spells[q.state.spell]?.kind === SpellKind.Drawn) return q; // appears where it was drawn, not at the caster
       let b = this.castBlend.get(q.key);
       if (!b && q.state.owner !== this.playerId) {
@@ -252,9 +252,9 @@ export class OnlineSession implements Session {
     }
 
     return {
-      map, playerConfig: cfg, statsOf: (p) => statsOf(this.config, p), spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
+      map, playerConfig: cfg, statsOf: (p) => statsOf(this.config, p), spellOf: (p, spell) => spellOf(this.config, p, spell), spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
       solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
-      strokes: strokePoses(this.prev, sim.state, alpha, spells), names: this.link.names,
+      strokes: strokePoses(this.prev, sim.state, alpha, this.config), names: this.link.names,
       shrine: shrineView(map, this.config, this.snaps.at(-1)),
     };
   }
@@ -423,7 +423,7 @@ export class OnlineSession implements Session {
     // Trust prediction for our own movement and casts. Explosions are exact on terrain and a good guess on
     // players; see showMissedBlasts for when it was wrong. Damage, deaths, respawns and shrines come from snapshots.
     this.events.push(events.filter((e) => {
-      if (e.type === 'explode') return (e.player === this.playerId || e.value <= this.lastAuthTick) && this.isNewBlast(e);
+      if (e.type === 'explode') return (e.player === this.playerId || shotTick(e.value) <= this.lastAuthTick) && this.isNewBlast(e);
       return e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn' && e.type !== 'shrineHelp';
     }));
     this.events.prune(sim.tick);
@@ -450,31 +450,32 @@ export class OnlineSession implements Session {
 
   /** Explosions that happened on the server between two snapshots without us predicting them there. */
   private showMissedBlasts(a: SimState, b: SimState): void {
-    const { spells } = this.config, gap = b.tick - a.tick;
-    const show = (owner: number, spell: number, spawnTick: number, x: number, y: number): void => {
-      const e: SimEvent = { tick: b.tick, type: 'explode', player: owner, other: spell, value: spawnTick, x: Math.round(x), y: Math.round(y) };
+    const gap = b.tick - a.tick;
+    type Shot = Pick<ProjectileState, 'owner' | 'spawnTick' | 'slot' | 'shot' | 'spell'>;
+    const defOf = (owner: number, spell: number): SpellDef | undefined => spellOf(this.config, b.players.find((p) => p.id === owner), spell);
+    const show = (q: Shot, x: number, y: number): void => {
+      const e: SimEvent = { tick: b.tick, type: 'explode', player: q.owner, other: q.spell, value: shotId(q), x: Math.round(x), y: Math.round(y) };
       if (this.isNewBlast(e)) this.events.push([e]);
     };
-    const flying = (owner: number, spawnTick: number): boolean =>
-      b.projectiles.some((q) => q.owner === owner && q.spawnTick === spawnTick);
+    const inFlight = new Set(b.projectiles.map(projectileKey)), flying = (q: Shot): boolean => inFlight.has(projectileKey(q));
 
     for (const q of a.projectiles) {
-      const def = spells[q.spell];
-      if (!def || def.splashRadius <= 0 || q.age + gap > def.lifetimeTicks || flying(q.owner, q.spawnTick)) continue;
+      const def = defOf(q.owner, q.spell);
+      if (!def || def.splashRadius <= 0 || q.age + gap > def.lifetimeTicks || flying(q)) continue;
       if (!b.players.some((p) => p.id === q.owner)) continue; // left, and took it along
-      const shown = this.blasts.get(`${q.owner}:${q.spawnTick}`);
+      const shown = this.blasts.get(projectileKey(q));
       // With snapshots lost it may have ended anywhere on the way: take what we showed if that was on its path.
       const t = shown ? nearestOnPath(q, gap, shown) : (gap - 1) / 2;
-      show(q.owner, q.spell, q.spawnTick, q.x + q.vx * t, q.y + q.vy * t);
+      show(q, q.x + q.vx * t, q.y + q.vy * t);
     }
 
     // Projectiles of drawn spells that hit someone the moment they appeared.
     for (const k of [...b.strokes, ...a.strokes]) {
-      const def = spells[k.spell];
+      const def = defOf(k.owner, k.spell);
       if (!def || k.castTick < 0) continue;
       strokeDrops(k.points, def.drawCount).forEach(([x, y], i) => {
-        const spawnTick = k.castTick + dropDelay(def, i);
-        if (spawnTick > a.tick && spawnTick <= b.tick && !flying(k.owner, spawnTick)) show(k.owner, k.spell, spawnTick, x, y);
+        const q = { owner: k.owner, spawnTick: k.castTick + dropDelay(def, i), slot: k.slot, shot: i, spell: k.spell };
+        if (q.spawnTick > a.tick && q.spawnTick <= b.tick && !flying(q)) show(q, x, y);
       });
     }
 
@@ -482,14 +483,17 @@ export class OnlineSession implements Session {
     for (const p of b.players) {
       const old = a.players.find((x) => x.id === p.id);
       if (!old || p.id === this.playerId) continue;
-      for (const s of SPELL_SLOTS) {
-        const def = spells[p[s.spell]];
-        if (!def || def.splashRadius <= 0 || def.castTicks > 0 || p[s.cooldown] <= old[s.cooldown]) continue;
+      SPELL_SLOTS.forEach((s, slot) => {
+        const spell = p[s.spell], def = defOf(p.id, spell);
+        if (!def || def.splashRadius <= 0 || def.castTicks > 0 || p[s.cooldown] <= old[s.cooldown]) return;
         const spawnTick = b.tick - (def.cooldownTicks - p[s.cooldown]);
-        if (spawnTick <= a.tick || flying(p.id, spawnTick)) continue;
+        if (spawnTick <= a.tick) return;
         const { width, height } = this.config.player, reach = def.speed / ONE;
-        show(p.id, p[s.spell], spawnTick, p.x + width / 2 + cosA(p.castAim) * reach, p.y + height / 3 + sinA(p.castAim) * reach);
-      }
+        for (let shot = 0; shot < def.count; shot++) {
+          const q = { owner: p.id, spawnTick, slot, shot, spell }, angle = shotAngle(p.castAim, def, shot);
+          if (!flying(q)) show(q, p.x + width / 2 + cosA(angle) * reach, p.y + height / 3 + sinA(angle) * reach);
+        }
+      });
     }
   }
 

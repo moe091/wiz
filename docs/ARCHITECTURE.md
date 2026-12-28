@@ -116,7 +116,7 @@ Rules:
 
 **Remote players: interpolated**, as little behind the newest snapshot as the link allows (`PlaybackClock`). Each frame measures how old the newest snapshot is; the delay covers 98% of the last 3 s. So it follows jitter, loss and the snapshot rate, not ping: a steady 100 ms needs no more smoothing than a steady 10 ms. Compared with the fixed 3 ticks before, it saves about 30 ms on steady links and 15 to 20 ms on bad ones. Never extrapolated: direction changes are too sharp here. Players pass through each other, so remote players can't cause mispredictions of our movement. Keep it that way.
 
-**Projectiles: deterministic, drawn at the present.** They are sim entities launched by the same code on both sides, with identity (owner, spawnTick, slot).
+**Projectiles: deterministic, drawn at the present.** They are sim entities launched by the same code on both sides, with identity (owner, spawnTick, slot, shot).
 - Our own appear on the tick we cast; no waiting for the server.
 - Remote ones arrive late, already some way out. They are simulated to the predicted present, so what you dodge is where it really is, and drawn blending from the caster's hand onto the true path.
 
@@ -153,7 +153,7 @@ Answer these before writing code; put the answers in the PR or commit.
 3. **What does the target see?** They learn of it one trip late. Anything strong needs a visible warning: a wind-up (`castTicks`) or travel time. Avoid instant hits; if one is needed, give it a wind-up and decide its rewind explicitly.
 4. **Does it move or disable someone else?** Forced movement can't be predicted by the target, so it always causes a correction for them. Prefer one impulse to continuous pulling, and check how it looks at 150 ms.
 5. **Which position does it hit?** Projectiles use the stored rewind. Beams and melee need the same rule. Persistent areas (walls, pools) test the present: people react to them where they are drawn.
-6. **Does it create an entity?** Stable identity from (owner, spawnTick, slot), so prediction and server agree. Bounded lifetime and count per player.
+6. **Does it create an entity?** Stable identity from (owner, spawnTick, slot, shot), so prediction and server agree. Bounded lifetime and count per player.
 7. **Does it add state?** Every int per player is sent 60 times a second to everyone. Derive what you can.
 8. **Can a modified client abuse it?** The server must check range, cost, cooldown and target itself. Never add an input that says "I hit X".
 9. **Tested online?** A case in `packages/game/test/online.test.ts` over a simulated network, then played at `?net=sim&rtt=150&jitter=20&loss=5`. Watch mispredictions and correction size in the debug HUD: a steady link should show 0 mispredictions.

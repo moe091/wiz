@@ -1,5 +1,5 @@
 import {
-  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
+  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, spellOf, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
   type ShrineState, type SimConfig, type SimState, type SpellDef,
 } from '@wiz/sim';
 
@@ -15,6 +15,8 @@ export interface RenderView {
   readonly playerConfig: PlayerConfig;
   /** One player's own stats, upgrades included. */
   readonly statsOf: (p: Readonly<PlayerState>) => PlayerConfig;
+  /** A spell as a player casts it, upgrades included; without the player, as it is. */
+  readonly spellOf: (p: Readonly<PlayerState> | undefined, spell: number) => SpellDef | undefined;
   readonly localPlayerIds: readonly number[];
   /** Tick of the newest state shown (the predicted tick online). */
   readonly tick: number;
@@ -26,7 +28,7 @@ export interface RenderView {
   readonly projectiles: readonly ProjectilePose[];
   /** Spells being drawn, or drawn and still going off. */
   readonly strokes: readonly StrokePose[];
-  /** Every spell, indexed by SpellId. */
+  /** Every spell without upgrades, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
   /** Names to show over players, by id. Players without one show none. */
   readonly names: ReadonlyMap<number, string>;
@@ -56,12 +58,14 @@ export function shrineView(map: CompiledMap, config: SimConfig, state: Readonly<
 }
 
 export interface ProjectilePose extends Vec {
-  /** Stable across frames and corrections (owner:spawnTick:slot). */
+  /** Stable across frames and corrections (projectileKey). 'explode' events make the same from player and value. */
   readonly key: string;
   readonly state: Readonly<ProjectileState>;
   /** Side of its square hitbox against players, in pixels, and how much further up that reaches. */
   readonly size: number;
   readonly tail: number;
+  /** The spell as its caster casts it. Undefined if there is no such spell. */
+  readonly def: SpellDef | undefined;
   /** Height it fell from, if it is one that just drops. */
   readonly top: number;
 }
@@ -71,8 +75,9 @@ export interface StrokePose {
   /** Stable across frames and corrections (owner:startTick). */
   readonly key: string;
   readonly owner: number;
-  /** SpellId. */
+  /** SpellId, and the spell as its caster casts it. */
   readonly spell: number;
+  readonly def: SpellDef;
   readonly path: readonly Vec[];
   /** Where its projectiles will appear, in order. While drawing: if it were cast now, empty as long as it can't be. */
   readonly drops: readonly Vec[];
@@ -139,7 +144,7 @@ export function interpolateProjectiles(
   prev: Readonly<SimState>,
   curr: Readonly<SimState>,
   alpha: number,
-  spells: readonly SpellDef[],
+  config: SimConfig,
 ): ProjectilePose[] {
   const before = new Map<string, Readonly<ProjectileState>>();
   for (const q of prev.projectiles) before.set(projectileKey(q), q);
@@ -148,9 +153,9 @@ export function interpolateProjectiles(
     const key = projectileKey(q);
     const b = before.get(key);
     const x = b ? b.x + (q.x - b.x) * alpha : q.x, y = b ? b.y + (q.y - b.y) * alpha : q.y;
-    const def = spells[q.spell], top = def ? dropStart(q, def) : y;
+    const def = spellOf(config, curr.players.find((p) => p.id === q.owner), q.spell), top = def ? dropStart(q, def) : y;
     out.push({
-      key, state: q, x: x / SUBPX, y: y / SUBPX, top: top / SUBPX,
+      key, state: q, def, x: x / SUBPX, y: y / SUBPX, top: top / SUBPX,
       size: (def?.size ?? 0) / SUBPX, tail: (def ? hitTail(def, top, y) : 0) / SUBPX,
     });
   }
@@ -158,8 +163,10 @@ export function interpolateProjectiles(
 }
 
 /** Strokes of `curr`; the end of one still being drawn moves smoothly between ticks. */
-export function strokePoses(prev: Readonly<SimState>, curr: Readonly<SimState>, alpha: number, spells: readonly SpellDef[]): StrokePose[] {
-  return curr.strokes.map((k) => {
+export function strokePoses(prev: Readonly<SimState>, curr: Readonly<SimState>, alpha: number, config: SimConfig): StrokePose[] {
+  return curr.strokes.flatMap((k) => {
+    const def = spellOf(config, curr.players.find((p) => p.id === k.owner), k.spell);
+    if (!def) return [];
     const key = strokeKey(k), drawing = k.castTick < 0, path: Vec[] = [];
     for (let i = 0; i < k.points.length; i += 2) path.push({ x: k.points[i]! / SUBPX, y: k.points[i + 1]! / SUBPX });
     const before = drawing ? prev.strokes.find((q) => strokeKey(q) === key)?.points : undefined, tip = path.at(-1);
@@ -168,10 +175,9 @@ export function strokePoses(prev: Readonly<SimState>, curr: Readonly<SimState>, 
       tip.x = x + (tip.x - x) * alpha;
       tip.y = y + (tip.y - y) * alpha;
     }
-    const def = spells[k.spell];
-    const drops = def && (!drawing || isCastable(k, curr.tick - k.startTick, def)) ? strokeDrops(k.points, def.drawCount) : [];
+    const drops = (!drawing || isCastable(k, curr.tick - k.startTick, def)) ? strokeDrops(k.points, def.drawCount) : [];
     return {
-      key, owner: k.owner, spell: k.spell, path, drops: drops.map(([x, y]) => ({ x: x / SUBPX, y: y / SUBPX })),
+      key, owner: k.owner, spell: k.spell, def, path, drops: drops.map(([x, y]) => ({ x: x / SUBPX, y: y / SUBPX })),
       sinceCast: drawing ? -1 : Math.max(0, curr.tick - k.castTick - 1 + alpha),
     };
   });
@@ -192,10 +198,10 @@ export function buildRenderView(
   const { player: playerConfig, spells } = config;
   interpolatePlayers(previous, current, alpha, playerConfig, players);
   return {
-    map, playerConfig, statsOf: (p) => statsOf(config, p), spells, localPlayerIds, tick: current.tick, players,
+    map, playerConfig, statsOf: (p) => statsOf(config, p), spellOf: (p, spell) => spellOf(config, p, spell), spells, localPlayerIds, tick: current.tick, players,
     solidOffsets: platformOffsets(map, current.tick, alpha),
-    projectiles: interpolateProjectiles(previous, current, alpha, spells),
-    strokes: strokePoses(previous, current, alpha, spells),
+    projectiles: interpolateProjectiles(previous, current, alpha, config),
+    strokes: strokePoses(previous, current, alpha, config),
     names: NO_NAMES, shrine: shrineView(map, config, current),
   };
 }

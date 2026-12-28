@@ -5,11 +5,11 @@ import { toPx } from '../draw.js';
 import type { Fire } from '../Fire.js';
 import { spellLook } from '../spellLooks.js';
 import { glowTexture, spikeTexture } from '../textures.js';
-import { statusStrength } from './PlayerBodies.js';
+import { isDead, statusStrength } from './PlayerBodies.js';
 
 /** Over the players (10): it has to be seen that they were hit. */
 const DEPTH = 13, BEHIND = 9;
-const CRYSTALS = 8;
+const CRYSTALS = 8, CHUNKS = 14;
 const REACH = 38;
 /** Per second and chilled player: flakes and puffs of cold mist coming off them. */
 const FLAKES = 16, PUFFS = 26;
@@ -29,8 +29,8 @@ interface Aura {
  * it says whose side they are on. From state, so the same for everybody.
  */
 export class Chills {
-  /** When each player's freeze ends, as last seen. */
-  private readonly ends = new Map<number, number>();
+  /** When each player's freeze ends, as last seen, and at which tick that was. */
+  private readonly seen = new Map<number, { readonly until: number; readonly tick: number }>();
 
   private readonly auras = new Map<number, Aura>();
   private readonly mist: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -47,9 +47,11 @@ export class Chills {
   update(view: RenderView, frameMs: number, timeMs: number): void {
     const w = toPx(view.playerConfig.width), h = toPx(view.playerConfig.height);
     for (const [id, pose] of view.players) {
-      const { x, y } = pose, until = statusOf(pose.state, StatusId.Frozen)?.until ?? 0;
-      if (until > (this.ends.get(id) ?? 0)) this.burst(x + w / 2, y + h / 2); // only a hit puts it off
-      this.ends.set(id, until);
+      const { x, y, tick } = pose, until = statusOf(pose.state, StatusId.Frozen)?.until ?? 0, before = this.seen.get(id);
+      if (until > (before?.until ?? 0)) this.burst(x + w / 2, y + h / 2); // only a hit puts it off
+      // Over before its time: broken by a hit. The next round starts at tick 0.
+      else if (until === 0 && before && tick >= before.tick && before.until > tick + 1 && !isDead(pose.state)) this.shatter(x + w / 2, y + h / 2);
+      this.seen.set(id, { until, tick });
       const cold = statusStrength(pose, StatusId.Frozen);
       this.aura(id, x + w / 2, y + h / 2, cold, timeMs);
       if (cold === 0) continue;
@@ -57,9 +59,9 @@ export class Chills {
       if (often(FLAKES)) this.fire.sparks(SpellId.Icicles, x + w / 2, y + h * Math.random(), 1, w * 0.8);
       if (often(PUFFS)) this.mist.emitParticleAt(x + w * (Math.random() * 1.6 - 0.3), y + h * (0.3 + 0.7 * Math.random()));
     }
-    for (const id of this.ends.keys()) {
+    for (const id of this.seen.keys()) {
       if (view.players.has(id)) continue;
-      this.ends.delete(id);
+      this.seen.delete(id);
       this.aura(id, 0, 0, 0, 0);
     }
   }
@@ -84,6 +86,20 @@ export class Chills {
       // A flat circle seen from the side: half the time behind the player.
       shard.setPosition(x + Math.cos(angle) * ORBIT, y + 4 + Math.sin(angle) * 9).setDepth(front ? DEPTH : BEHIND).setAlpha(cold * (front ? 1 : 0.6));
     });
+  }
+
+  /** The ice around someone breaks: chunks of it fly off and fall. */
+  private shatter(x: number, y: number): void {
+    const { scene } = this;
+    this.burst(x, y);
+    for (let i = 0; i < CHUNKS; i++) {
+      const a = Math.random() * Math.PI * 2, far = REACH * Phaser.Math.FloatBetween(1.2, 2.4), size = Phaser.Math.FloatBetween(0.6, 1.3), ms = Phaser.Math.Between(420, 680);
+      const chunk = scene.add.image(x, y, spikeTexture(scene)).setDepth(DEPTH).setRotation(a).setDisplaySize(11 * size, 24 * size);
+      const land = y + Math.sin(a) * far * 0.6 + 46;
+      scene.tweens.add({ targets: chunk, x: x + Math.cos(a) * far, angle: `+=${Phaser.Math.Between(-420, 420)}`, duration: ms, ease: 'Quad.easeOut' });
+      scene.tweens.add({ targets: chunk, y: land, duration: ms, ease: 'Back.easeIn' });
+      scene.tweens.add({ targets: chunk, alpha: 0, duration: ms, ease: 'Quint.easeIn', onComplete: () => chunk.destroy() });
+    }
   }
 
   /** A star of ice crystals shooting out, in a flash and a ring of frost. */

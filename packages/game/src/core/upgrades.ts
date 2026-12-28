@@ -1,4 +1,4 @@
-import { Rarity, UPGRADES, UpgradeId, type Build, type EquipmentSlot } from '@wiz/sim';
+import { Rarity, SpellId, UPGRADES, UpgradeId, type Build, type EquipmentSlot } from '@wiz/sim';
 
 /** What players read about an upgrade. What it does, its kind and its rarity are in the sim's UPGRADES. */
 export interface UpgradeLook {
@@ -27,6 +27,9 @@ const LOOKS: Readonly<Record<UpgradeId, UpgradeLook>> = {
   [UpgradeId.Revenge2]: { name: 'Revenge 2', text: 'After taking damage, heal for 25% of the damage you deal for 3.5 s' },
   [UpgradeId.Revenge3]: { name: 'Revenge 3', text: 'After taking damage, heal for 30% of the damage you deal for 4 s' },
   [UpgradeId.EscapistBoots]: { name: 'Escapist Boots', text: '+35% movement speed for 2.5 s after taking damage' },
+  [UpgradeId.Hail]: { name: 'Hail', text: 'All icicles fall at once instead of one after the other' },
+  [UpgradeId.Shatter]: { name: 'Shatter', text: 'Your fireball deals 40% more damage to frozen players, but ends the freeze' },
+  [UpgradeId.SplitFire]: { name: 'Split Fire', text: 'Throw three smaller fireballs, fanned out. Each deals 15 damage instead of 25' },
 };
 
 /** How a rarity is shown. Its colour is only for upgrade names and frames: players are in the colour of their side. */
@@ -46,9 +49,12 @@ export const rarityLook = (id: number): RarityLook => RARITIES[UPGRADES[id]?.rar
 
 const SLOTS: Readonly<Record<EquipmentSlot, string>> = { shoes: 'Shoes', armor: 'Armor', staff: 'Staff', cloak: 'Cloak', amulet: 'Amulet' };
 
-/** "Talent", or where an item is worn. */
+const SPELLS: Readonly<Record<SpellId, string>> = { [SpellId.Fireball]: 'Fireball', [SpellId.Icicles]: 'Icicles' };
+
+/** "Talent", where an item is worn, or the spell that is changed. */
 export function kindName(id: number): string {
   const def = UPGRADES[id];
+  if (def && def.spell !== null) return SPELLS[def.spell];
   return def?.kind === 'item' ? SLOTS[def.group as EquipmentSlot] : 'Talent';
 }
 
