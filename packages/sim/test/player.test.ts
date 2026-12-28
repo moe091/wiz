@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Button, DEFAULT_PLAYER_CONFIG as C, px, rect, type SimEvent } from '../src/index.js';
+import { AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, px, rect, type SimEvent } from '../src/index.js';
 import { FLOOR_Y, PLAYER_H, flatMap, hold, makeSim, press, standing } from './fixtures.js';
 
 const { Left, Right, Down, Jump, Levitate, Dash } = Button;
@@ -272,16 +272,31 @@ describe('levitation and mana', () => {
     hold(jump, 0, Levitate, 40);
     expect(jump.getPlayer(0)!.vy).toBe(C.levitateTargetVy);
 
-    const after = (buttons: number): number => { // speed half a second after an air dash
+    const after = (buttons: number): number => { // speed a quarter of a second after an air dash
       const sim = makeSim(flatMap([], [{ x: px(100), y: px(100) }]));
       sim.addPlayer(0);
       hold(sim, 0, Right | Dash, 1);
       hold(sim, 0, Right, C.dashTicks - 1);
-      hold(sim, 0, buttons, 30);
+      hold(sim, 0, buttons, 15);
       return sim.getPlayer(0)!.vx;
     };
-    expect(after(Right | Levitate)).toBeGreaterThan(after(Right) + 25 * (C.airDecel - C.levitateDrag));
+    expect(after(Right | Levitate)).toBeGreaterThan(after(Right) + 12 * (C.airDecel - C.levitateDrag));
     expect(after(Right | Levitate)).toBeLessThan(C.dashSpeed);
+  });
+
+  it('makes a sideways boost last, from the moment Jump is held for it', () => {
+    const boosted = (buttons: number): number => { // speed 0.75 s after being thrown forward and up, faster than levitation takes over
+      const sim = makeSim(flatMap([], [{ x: px(100), y: px(-1000) }]));
+      sim.addPlayer(0);
+      Object.assign(sim.getPlayer(0)!, { vx: 2 * C.maxRunSpeed, vy: -2 * C.jumpSpeed });
+      hold(sim, 0, buttons, 45);
+      return sim.getPlayer(0)!.vx;
+    };
+    const kept = 2 * C.maxRunSpeed - 45 * C.levitateDrag;
+    expect(boosted(Right | Jump)).toBe(kept);
+    expect(boosted(Right | Levitate)).toBeGreaterThanOrEqual(kept - C.airDecel);
+    expect(boosted(Right)).toBe(C.maxRunSpeed);
+    expect(boosted(Jump)).toBeLessThan(kept); // only for those who keep going that way
   });
 
   it('the levitate button rises too, and releasing it falls', () => {
@@ -372,9 +387,11 @@ describe('dash', () => {
       hold(sim, 0, Button.Up, 1);
       const p = sim.getPlayer(0)!;
       expect(Math.abs(speedOf(p) - C.dashSpeed)).toBeLessThan(4);
-      angles.push(Math.round((Math.atan2(-p.vy, p.vx) * 180) / Math.PI));
+      angles.push((Math.atan2(-p.vy, p.vx) * 180) / Math.PI);
     }
-    expect(angles).toEqual([5, 9, 14, 19, 24, 28]);
+    const perTick = (C.dashTurn / AIM_STEPS) * 360;
+    angles.forEach((a, i) => expect(Math.abs(a - perTick * (i + 1))).toBeLessThan(0.5));
+    expect(perTick * C.dashTicks).toBeGreaterThan(90); // a right angle fits into one dash
   });
 
   it('reverses along the same line', () => {
@@ -423,9 +440,26 @@ describe('dash', () => {
     return n;
   }
 
+  it('keeps half of its extra sideways speed when it ends, and all of its rise', () => {
+    const end = (buttons: number) => {
+      const sim = makeSim(flatMap([], [{ x: px(100), y: px(-2000) }]));
+      sim.addPlayer(0);
+      sim.step();
+      hold(sim, 0, buttons | Dash, C.dashTicks);
+      const before = { ...sim.getPlayer(0)! };
+      hold(sim, 0, buttons, 1);
+      return { before, after: sim.getPlayer(0)! };
+    };
+    const half = C.maxRunSpeed + Math.trunc((C.dashSpeed - C.maxRunSpeed) / 2);
+    expect(end(Right).after.vx).toBe(half - C.airDecel);
+    expect(end(Left).after.vx).toBe(-half + C.airDecel);
+    const up = end(Button.Up);
+    expect(up.after.vy).toBe(up.before.vy + C.gravity);
+  });
+
   it('carries its speed into the air, fading slowly, but loses it fast on the ground', () => {
     const inAir = { x: px(100), y: px(-2000) };
-    const extra = C.dashSpeed - C.maxRunSpeed;
+    const extra = Math.trunc(((C.dashSpeed - C.maxRunSpeed) * C.dashCarryPct) / 100);
     expect(coastTicks(inAir, Right)).toBe(Math.ceil(extra / C.airDecel));
     // Holding forward never brakes harder than letting go; pulling back does.
     expect(coastTicks(inAir, 0)).toBe(coastTicks(inAir, Right));

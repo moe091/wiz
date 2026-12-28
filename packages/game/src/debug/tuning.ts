@@ -69,7 +69,7 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
       P('dashTicks', 'duration ticks', 'raw', 1, 120, 1),
       P('dashCooldownTicks', 'cooldown ticks', 'raw', 0, 600, 5),
       P('dashManaCost', 'mana cost', 'raw', 0, 10000, 100),
-      P('dashEndSpeedPct', 'end speed %', 'raw', 0, 100, 5),
+      P('dashCarryPct', 'extra speed kept %', 'raw', 0, 100, 5),
     ],
   },
   {

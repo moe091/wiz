@@ -107,23 +107,23 @@ export const FIREBALL: SpellDef = {
   manaCost: 1500,
   cooldownTicks: seconds(0.4),
   castTicks: 0,
-  speed: pxPerSec(675),
+  speed: pxPerSec(574),
   inheritVelocityPct: 90,
   minSpeedPct: 80,
   maxSpeedPct: 180,
-  gravity: pxPerSec2(194),
+  gravity: pxPerSec2(140),
   size: px(24), // a little bigger than it looks (render/spellLooks.ts), so near misses hit
   tail: 0,
   terrainSize: px(16),
-  lifetimeTicks: seconds(3),
+  lifetimeTicks: seconds(3.5),
   directDamage: 25,
-  directKnockback: pxPerSec(186),
+  directKnockback: pxPerSec(158),
   slowTicks: 0,
   slowPct: 0,
   onTerrain: TerrainHit.Explode,
   splashRadius: px(144),
   splashDamage: 15,
-  splashKnockback: pxPerSec(520),
+  splashKnockback: pxPerSec(442),
   terrainGraceTicks: 0,
   drawMinTicks: 0,
   drawMaxTicks: 0,
@@ -143,7 +143,7 @@ export const ICE_SPIKES: SpellDef = {
   inheritVelocityPct: 0,
   minSpeedPct: 100,
   maxSpeedPct: 100,
-  gravity: pxPerSec2(2916),
+  gravity: pxPerSec2(2107),
   size: px(34), // the drawn spike touching the drawn player counts, head included
   tail: px(21), // with size, the length it is drawn at
   terrainSize: px(12),
@@ -156,8 +156,8 @@ export const ICE_SPIKES: SpellDef = {
   splashRadius: 0,
   splashDamage: 0,
   splashKnockback: 0,
-  terrainGraceTicks: seconds(0.3),
-  drawMinTicks: seconds(0.2),
+  terrainGraceTicks: seconds(0.35),
+  drawMinTicks: 8, // 0.13 s: short enough for a hasty flick in a fight
   drawMaxTicks: seconds(2), // plenty; every point drawn is sent to everybody 60 times a second
   drawRange: px(1000), // about the corner of a full HD screen
   drawMinLength: px(80), // or ten spikes would fall on one spot

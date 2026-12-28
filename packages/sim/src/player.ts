@@ -277,14 +277,14 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
 
   // Dash: a burst to dashSpeed in the held 8-way direction, gravity-free for
   // dashTicks ticks. Holding another direction bends its path (steerDash);
-  // with nothing held it keeps going the way it was. Its speed carries on
-  // afterwards. On the ground, holding Down can't dash into the floor.
+  // with nothing held it keeps going the way it was. Half of its
+  // extra sideways speed carries on afterwards (dashCarryPct). On the ground, holding Down can't dash into the floor.
   const dashY = grounded && dirY > 0 ? 0 : dirY;
   if (p.dashTicks > 0) {
     p.dashTicks--;
     if (p.dashTicks === 0) {
-      p.vx = idiv(p.vx * cfg.dashEndSpeedPct, 100);
-      p.vy = idiv(p.vy * cfg.dashEndSpeedPct, 100);
+      const most = runSpeed + idiv(Math.max(0, dashSpeed - runSpeed) * cfg.dashCarryPct, 100);
+      p.vx = clamp(p.vx, -most, most);
     } else if (dirX !== 0 || dashY !== 0) {
       steerDash(cfg, p, dashSpeed, dirX, dashY, grounded);
     }
@@ -305,11 +305,14 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   if (!dashing) {
     const target = dirX * runSpeed;
     // Faster than running (dash, knockback) and holding that way: coast down
-    // to run speed, never braking harder than letting go would.
+    // to run speed, never braking harder than letting go would. Levitating
+    // makes it last, already on the way up when Jump is held for it: a launch
+    // rises too fast for levitation to take over until most of it is gone.
     const coasting = dirX === 0 || p.vx * dirX > runSpeed;
+    const rising = cfg.jumpHoldLevitates !== 0 && (b & Button.Jump) !== 0 && p.mana >= cfg.levitateDrainPerTick;
     const accel = grounded
       ? (coasting ? cfg.groundDecel : cfg.groundAccel)
-      : (coasting ? (wasLevitating && dirX !== 0 ? cfg.levitateDrag : cfg.airDecel) : cfg.airAccel);
+      : (coasting ? ((wasLevitating || rising) && dirX !== 0 ? cfg.levitateDrag : cfg.airDecel) : cfg.airAccel);
     p.vx = approach(p.vx, target, accel);
 
     if (p.jumpBuffer > 0) {

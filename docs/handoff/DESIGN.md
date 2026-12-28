@@ -15,7 +15,8 @@
 - UI: small and quiet, ivory on dark green with gold. Gold is good for you (damage dealt, leading), red is bad (damage taken, death).
 
 ## Tuning
-- The pace is one factor over all speeds; the comment above `DEFAULT_PLAYER_CONFIG` says how to scale it. The current pace was chosen after slowing everything by 10%.
+- The pace is one factor over all speeds; the comment above `DEFAULT_PLAYER_CONFIG` says how to scale it. The current pace was chosen after slowing everything by 10%, and later by another 15% (December 2026) to leave room for speed upgrades. Running was then made 10% faster again. Cooldowns were left alone.
+- Being thrown sideways by your own fireball is a way to travel: while levitating (or holding jump) that speed fades slowly, `levitateDrag`. A dash leaves only half of its extra speed, `dashCarryPct`, or dashing and gliding would be too fast.
 - Hitboxes against players are a little larger than drawn, so near misses hit.
 - Numbers live in `packages/sim/src/config.ts` and `spells.ts`. Try them in the tuning panel at `?offline=1`.
 
@@ -29,7 +30,7 @@ Principles are in `docs/IDEAS.md` under "Level design". Sizes to build with, fro
 | Jump: quick tap / full, without levitating | about 60 / 100 |
 | Dash distance | 338 |
 | Height reached holding jump on into levitation, with full mana | about 630 |
-| Running for 1 s | 223 |
+| Running for 1 s | 209 |
 | Steepest walkable slope | 50° |
 | Fireball splash radius | 144 |
 | Furthest an ice spike can be drawn | 1000 |

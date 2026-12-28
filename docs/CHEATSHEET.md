@@ -81,7 +81,7 @@ Keep it visible: browsers pause hidden and minimized windows.
 | Key | What it does |
 |---|---|
 | Left click | Fireball, at the mouse |
-| Right click + drag | Ice spikes: draw a line and let go (hold for at least 0.2 s), they fall from ten points along it |
+| Right click + drag | Ice spikes: draw a line and let go (hold for at least 0.13 s), they fall from ten points along it |
 | Tab (hold) | Scoreboard |
 | Esc | Leave to the menu. In full screen, the first press only leaves full screen |
 | Alt+Enter | Full screen on or off (also a button in the menu) |

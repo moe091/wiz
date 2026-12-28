@@ -45,7 +45,11 @@ export interface PlayerConfig {
   readonly levitateAccel: number;
   /** How gently a faster rise (jump, upward dash) eases down to it. Well under gravity, so momentum carries. */
   readonly levitateRiseDrag: number;
-  /** While levitating, how gently speed above maxRunSpeed (dash) eases off if you keep going that way. Well under airDecel. */
+  /**
+   * While levitating (or holding Jump on the way up into it), how gently speed
+   * above maxRunSpeed eases off if you keep going that way. Far under airDecel:
+   * whoever throws themselves forward with a fireball gets to keep it a while.
+   */
   readonly levitateDrag: number;
   /**
    * 1: holding Jump while airborne also levitates, taking over once the jump's
@@ -66,8 +70,11 @@ export interface PlayerConfig {
   readonly dashTicks: number;
   readonly dashCooldownTicks: number;
   readonly dashManaCost: number;
-  /** Percentage of velocity kept when a dash ends (100: it carries on, slowed only by airDecel / groundDecel). */
-  readonly dashEndSpeedPct: number;
+  /**
+   * How much of its sideways speed above maxRunSpeed a dash leaves you with (%),
+   * at once when it ends: levitating would carry all of it too far.
+   */
+  readonly dashCarryPct: number;
 
   readonly maxHp: number;
   /** Health regained every tick, in HP_FRACTIONS of a point. */
@@ -105,21 +112,21 @@ export interface SimConfig {
 export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.IceSpikes];
 
 // The pace of the game is one factor over all of these and the spells: to change
-// it, scale speeds (and knockback) by it, accelerations by its square and dash
-// time by its inverse. Heights and distances then stay what the levels are built for.
+// it, scale speeds (and knockback) by it, accelerations by its square, dash time
+// by its inverse, and dash turning and the mana levitation drains by it. Heights and distances then stay what the levels are built for.
 export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   width: px(20),
   height: px(36),
 
-  maxRunSpeed: pxPerSec(223),
-  groundAccel: pxPerSec2(2005),
-  groundDecel: pxPerSec2(2406),
-  airAccel: pxPerSec2(1203),
-  airDecel: pxPerSec2(602),
+  maxRunSpeed: pxPerSec(209),
+  groundAccel: pxPerSec2(1449),
+  groundDecel: pxPerSec2(1738),
+  airAccel: pxPerSec2(869),
+  airDecel: pxPerSec2(435),
 
-  gravity: pxPerSec2(1059),
-  maxFallSpeed: pxPerSec(594),
-  jumpSpeed: pxPerSec(465),
+  gravity: pxPerSec2(765),
+  maxFallSpeed: pxPerSec(505),
+  jumpSpeed: pxPerSec(395),
   jumpReleaseGravityMul: 2,
   coyoteTicks: 6,
   jumpBufferTicks: 6,
@@ -132,23 +139,23 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   manaRegenPerTick: 100,
   manaRegenDelayTicks: seconds(0.75),
 
-  levitateDrainPerTick: 54,
-  levitateTargetVy: pxPerSec(-178),
-  levitateAccel: pxPerSec2(1604),
-  levitateRiseDrag: pxPerSec2(500),
-  levitateDrag: pxPerSec2(350),
+  levitateDrainPerTick: 46,
+  levitateTargetVy: pxPerSec(-151),
+  levitateAccel: pxPerSec2(1159),
+  levitateRiseDrag: pxPerSec2(361),
+  levitateDrag: pxPerSec2(110),
   jumpHoldLevitates: 1,
-  jumpHoldFromVy: pxPerSec(-350),
+  jumpHoldFromVy: pxPerSec(-298),
 
-  dashSpeed: pxPerSec(615),
-  dashTurn: 54, // under 5° per tick: a right angle takes over half the dash (0.3 s)
-  // Reverses a full-speed dash in about 7 ticks on the ground, a third of a second in the air.
-  dashAccel: pxPerSec2(10206),
-  dashAirAccel: pxPerSec2(3341),
-  dashTicks: seconds(0.55),
+  dashSpeed: pxPerSec(523),
+  dashTurn: 46, // about 4° per tick: a right angle takes over half the dash (0.4 s)
+  // Reverses a full-speed dash in about 8 ticks on the ground, 0.4 s in the air.
+  dashAccel: pxPerSec2(7374),
+  dashAirAccel: pxPerSec2(2414),
+  dashTicks: seconds(0.65),
   dashCooldownTicks: seconds(2.5), // from the start of the dash
   dashManaCost: 0,
-  dashEndSpeedPct: 100,
+  dashCarryPct: 50,
 
   maxHp: 100,
   hpRegenPerTick: 0,
@@ -223,7 +230,7 @@ export const PLAYER_CONFIG_KEYS = [
   'gravity', 'maxFallSpeed', 'jumpSpeed', 'jumpReleaseGravityMul', 'coyoteTicks', 'jumpBufferTicks',
   'dropThroughTicks', 'maxSlopePct', 'walkableNormalY', 'maxMana', 'manaRegenPerTick',
   'manaRegenDelayTicks', 'levitateDrainPerTick', 'levitateTargetVy', 'levitateAccel',
-  'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashEndSpeedPct',
+  'jumpHoldLevitates', 'dashSpeed', 'dashTicks', 'dashCooldownTicks', 'dashManaCost', 'dashCarryPct',
   'maxHp', 'respawnTicks', 'spawnProtectTicks', 'maxRewindTicks', 'dashAccel', 'dashTurn',
   'dashAirAccel', 'levitateRiseDrag', 'levitateDrag', 'jumpHoldFromVy',
   'hpRegenPerTick', 'damageTakenPermille', 'lifestealPct',
@@ -234,7 +241,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 18;
+export const CONFIG_VERSION = 19;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells
