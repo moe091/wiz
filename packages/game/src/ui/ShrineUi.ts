@@ -4,7 +4,6 @@ import { SHRINE_CSS, sideCss } from '../core/modes.js';
 import { el } from './dom.js';
 import { shrineFill } from './format.js';
 import { shrineCloseTo } from '../core/shrine.js';
-import { ICONS } from './icons.js';
 
 /** Where to point the player to the shrine, on the page. */
 export interface ShrinePointer {
@@ -20,7 +19,6 @@ export interface ShrinePointer {
  * Plus an arrow at the edge of the screen while the shrine is out of sight.
  */
 export class ShrineUi {
-  private readonly icon = el('div', 'shrine-icon');
   private readonly title = el('b');
   private readonly text = el('span');
   private readonly fill = el('div', 'shrine-fill');
@@ -28,14 +26,13 @@ export class ShrineUi {
   private readonly left = el('div', 'shrine-inside');
   private readonly right = el('div', 'shrine-inside');
   private readonly row = el('div', 'shrine-row', this.left, this.bar, this.right);
-  private readonly root = el('div', 'shrine', this.icon, this.row, el('div', 'shrine-line', this.title, this.text));
+  private readonly root = el('div', 'shrine', this.row, el('div', 'shrine-line', this.title, this.text));
   private readonly head = el('div', 'shrine-arrow-head');
   private readonly label = el('div', 'shrine-arrow-label');
   private readonly arrow = el('div', 'shrine-arrow', this.head, this.label);
   private shown = '';
 
   constructor(parent: HTMLElement) {
-    this.icon.innerHTML = ICONS.shrine;
     this.root.hidden = this.arrow.hidden = true;
     parent.append(this.root, this.arrow);
   }
@@ -58,10 +55,8 @@ export class ShrineUi {
     if (!shrine) return;
     const { progress, inside, state: { side } } = shrine, open = seconds === 0, close = shrineCloseTo(side, progress);
     const color = close >= 0 ? sideCss(close) : SHRINE_CSS;
-    this.root.style.setProperty('--shrine', color);
     this.arrow.style.setProperty('--shrine', color);
     this.root.classList.toggle('waiting', !open);
-    this.root.classList.toggle('close', close >= 0);
     this.title.textContent = name;
     this.text.textContent = open ? '' : `opens in ${seconds}`;
     this.label.textContent = open ? name : `${name} ${this.text.textContent}`;

@@ -25,6 +25,11 @@ export class Room {
     return this.current.sides * this.current.sideSize;
   }
 
+  /** How many players the largest side has now. */
+  get largestSide(): number {
+    return Math.max(0, ...Array.from({ length: this.current.sides }, (_, side) => [...this.seats.values()].filter((s) => s.side === side).length));
+  }
+
   /** Whoever has been here longest, or -1 when there are only bots. */
   get hostId(): number {
     return this.people()[0]?.[0] ?? -1;

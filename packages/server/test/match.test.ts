@@ -169,7 +169,12 @@ describe('a match among friends', () => {
     expect(a.last('roster').players.every((p) => p.upgrades.length === 0)).toBe(true);
     a.ask({ kind: 'start' });
     run(10);
-    expect(b.last('roundStart').round).toBe(2);
+    expect(b.last('roundStart')).toMatchObject({ round: 2, pointsToWin: 200 });
+    run(200);
+    a.ask({ kind: 'removeBot', playerId: 2 });
+    a.ask({ kind: 'start' });
+    run(10);
+    expect(b.last('roundStart')).toMatchObject({ round: 3, pointsToWin: 80 }); // one against one
   });
 
   it('gives the place of someone who leaves to a bot, and back to whoever joins', () => {

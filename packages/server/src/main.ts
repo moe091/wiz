@@ -23,7 +23,7 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   BOTS               bots that are always in the test lobby (0)
  *   BOT_DIFFICULTY     easy, medium or hard (medium)
  *   ROUND_SECONDS, INTERMISSION_SECONDS   300, 15: of the test lobby
- *   MATCH_POINTS   team points that win a round of matches that players create (200)
+ *   MATCH_POINTS   team points that win a round of matches that players create (200, or 80 when everybody is on their own)
  *   MATCH_MAP          level of matches among friends (triad)
  *   MATCH_RESULTS_SECONDS  that the results of each of their rounds stay up (10)
  *   DRAFT_SECONDS      to pick upgrades before each of their rounds (30)
@@ -43,7 +43,8 @@ const newBot = () => fighterBot(++botSeed, difficulty);
 const snapshotInterval = Number(env('SNAPSHOT_INTERVAL', '1'));
 
 const serverKey = env('SERVER_KEY', 'dev');
-const matchMode = shrineBattle({ pointsToWin: Number(env('MATCH_POINTS', '200')) }), matchLevel = getMap(env('MATCH_MAP', DEFAULT_MATCH_MAP_ID));
+const matchPoints = Number(env('MATCH_POINTS', '0')); // 0: the mode's own
+const matchMode = shrineBattle({ pointsToWin: matchPoints || undefined }), matchLevel = getMap(env('MATCH_MAP', DEFAULT_MATCH_MAP_ID));
 const resultTicks = Number(env('MATCH_RESULTS_SECONDS', '10')) * TICK_RATE;
 const draftTicks = Number(env('DRAFT_SECONDS', '30')) * TICK_RATE;
 

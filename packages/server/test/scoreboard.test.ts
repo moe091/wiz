@@ -53,6 +53,13 @@ describe('shrine battle', () => {
     expect(round.ranked().map((r) => [r.playerId, r.shrines])).toEqual([[0, 1], [1, 0], [2, 0]]);
   });
 
+  it('asks for less from players on their own', () => {
+    const teams = shrineBattle(), solo = teams.forSideSize!(1), shrine = { shrines: 1, kills: 0, damage: 0 };
+    expect([teams.pointsToWin, teams.teamPoints!(shrine), solo.pointsToWin, solo.teamPoints!(shrine)]).toEqual([200, 50, 80, 30]);
+    expect(teams.forSideSize!(2).pointsToWin).toBe(200);
+    expect(shrineBattle({ pointsToWin: 60 }).forSideSize!(1).pointsToWin).toBe(60);
+  });
+
   it('goes on until a side has enough points, however long that takes', () => {
     const round = new Round({ number: 1, level: triad, mode: shrineBattle({ pointsToWin: 60 }), seed: 1 });
     for (const id of [0, 1]) round.addPlayer(id, { side: id, upgrades: [] });

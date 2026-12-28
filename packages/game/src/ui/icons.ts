@@ -9,7 +9,4 @@ export const ICONS = {
   /** Icicles under a drawn line. */
   spikes: icon(`<path stroke-width="3" opacity=".75" d="M6 15c8-8 14 5 21-1s10-3 15-1"/>
     <path fill="currentColor" stroke-width="2" d="M8 21h7l-3.5 14zM20.500 20h7l-3.5 21zM33 20h7l-3.5 15z"/>`),
-  /** A crystal floating over an altar. */
-  shrine: icon(`<path fill="currentColor" fill-opacity=".35" stroke-width="3" d="M24 4l8 11-8 13-8-13z"/><path stroke-width="2" d="M16 15h16"/>
-    <path fill="currentColor" stroke-width="2.500" d="M13 35h22l3 8H10z"/><path stroke-width="2.500" opacity=".75" d="M7 14v8M41 14v8"/>`),
 } as const;

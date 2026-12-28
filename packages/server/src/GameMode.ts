@@ -21,6 +21,8 @@ export interface GameMode {
   readonly roundTicks: number | null;
   /** The first side with this many team points wins the round at once. */
   readonly pointsToWin?: number;
+  /** What scores differently in a round in which the largest side has this many players. */
+  forSideSize?(players: number): Pick<GameMode, 'pointsToWin' | 'teamPoints'>;
   /** What its physics and rules in the simulation are like, where they differ from the usual. */
   readonly config?: ConfigOverrides;
   /** Sort order for scores, best first; 0 means a tie. */
@@ -40,27 +42,38 @@ export function freeForAll(roundTicks = 5 * 60 * TICK_RATE): GameMode {
   return { id: 'ffa', roundTicks, compare: byKills };
 }
 
-const POINTS_PER_SHRINE = 50, POINTS_PER_KILL = 5, POINTS_PER_ASSIST = 3, DAMAGE_PER_POINT = 20;
+/**
+ * Team points that win a round, and that a shrine is worth. Players on their
+ * own score far slower than teams; with these numbers both take 3 to 5 minutes.
+ */
+const TEAMS = { pointsToWin: 200, shrine: 50 }, SOLO = { pointsToWin: 80, shrine: 30 };
+const POINTS_PER_KILL = 5, POINTS_PER_ASSIST = 3, DAMAGE_PER_POINT = 20;
 /** Player score for being there when your side claims a shrine. */
 const SCORE_PER_SHRINE = 15;
 /** Wait after dying: at the start of a round, and the longest, reached after a while. */
 const RESPAWN = { first: seconds(4), last: seconds(10), after: seconds(180) };
 
 export interface ShrineBattleOptions {
-  readonly pointsToWin?: number;
+  /** Default: depends on the size of the sides. */
+  readonly pointsToWin?: number | undefined;
   /** Ends a round that nobody has won by then. Default: no limit. */
   readonly roundTicks?: number | null;
 }
 
 /** The main mode, docs/GAME_MODE.md: sides fight over shrines. The numbers of the shrines are in the sim's DEFAULT_RULES. */
-export function shrineBattle({ pointsToWin = 200, roundTicks = null }: ShrineBattleOptions = {}): GameMode {
+export function shrineBattle(options: ShrineBattleOptions = {}): GameMode {
+  const { roundTicks = null } = options;
+  const scoring = (points: typeof TEAMS) => ({
+    pointsToWin: options.pointsToWin ?? points.pointsToWin,
+    teamPoints: ({ shrines, kills, damage }: SideTotals): number => shrines * points.shrine + kills * POINTS_PER_KILL + Math.floor(damage / DAMAGE_PER_POINT),
+  });
   return {
     id: 'shrines',
     roundTicks,
-    pointsToWin,
+    ...scoring(TEAMS),
+    forSideSize: (players) => scoring(players > 1 ? TEAMS : SOLO),
     config: { player: { respawnTicks: RESPAWN.first }, rules: { shrines: 1, lateAfterTicks: RESPAWN.after, lateRespawnTicks: RESPAWN.last - RESPAWN.first } },
     compare: (a, b) => b.shrines - a.shrines || byKills(a, b),
-    teamPoints: ({ shrines, kills, damage }) => shrines * POINTS_PER_SHRINE + kills * POINTS_PER_KILL + Math.floor(damage / DAMAGE_PER_POINT),
     playerScore: ({ shrines, kills, assists, damage }) => shrines * SCORE_PER_SHRINE + kills * POINTS_PER_KILL + assists * POINTS_PER_ASSIST + Math.floor(damage / DAMAGE_PER_POINT),
   };
 }

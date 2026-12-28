@@ -193,7 +193,8 @@ export class MatchLobby extends Lobby {
     for (const id of match.drafts.waiting) match.drafts.finish(id);
     match.draftLeft = null;
     this.broadcastRoster();
-    this.startRound(this.settings.mode, this.settings.level);
+    const { mode, level } = this.settings;
+    this.startRound({ ...mode, ...mode.forSideSize?.(this.room.largestSide) }, level);
   }
 
   private seat(name: string, side: number, link: ClientLink | null, bot: Bot | null): Member {

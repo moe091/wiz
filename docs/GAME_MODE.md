@@ -17,9 +17,9 @@ This is the smallest version that can tell us whether the idea is fun. The rules
 |---|---|
 | Room: join by link, pick sides, host starts | as long as needed |
 | First upgrades | 30 s |
-| Round, until a side has 200 points | 3 to 5 min for teams, 10 min or more for 1v1 and solo (bots) |
+| Round, until a side has enough points | 3 to 5 min |
 | Break: results, then upgrades | 10 s + 30 s |
-| … five rounds, four breaks | about 20 to 30 min in all for teams |
+| … five rounds, four breaks | about 20 to 30 min in all |
 | Final results, then back to the room | as long as you like |
 
 ## Sides
@@ -32,11 +32,11 @@ This is the smallest version that can tell us whether the idea is fun. The rules
 ## Rounds
 
 ### Team points
-The first side with **200 team points** wins the round at once. There is no time limit.
+The first side with **200 team points** wins the round at once. There is no time limit. When everybody is on their own (1v1, or 3 to 5 solo players) it is **80**, since single players score far slower than teams.
 
 | | Points for the side |
 |---|---|
-| Claiming a shrine | 50 |
+| Claiming a shrine | 50 (30 when everybody is on their own) |
 | Killing an enemy | 5 |
 | Damage to enemies | 1 per 20, counted over the whole side |
 
@@ -64,7 +64,7 @@ If two sides get there at the same moment, the one with more points wins. If tho
 - A shrine stays active until it is claimed. Unfinished progress is worth nothing when the round ends.
 
 **Reward**, when the bar is full:
-- 50 team points.
+- 50 team points (30 when everybody is on their own).
 - The whole side gets a **simple buff for 30 s**, such as movement speed, 10% lifesteal or 1 health per second.
 - Each player of that side **in the zone at that moment** gets a random piece of equipment. It is usually a small bonus and very rarely a great one. This may turn out to be too much, so it must be easy to switch off.
 
@@ -208,5 +208,6 @@ If a test fails, change the rules before adding content.
 - **Does playing well snowball?** Up to 8 options against 3 is a real advantage, and so is shrine equipment. If leaders run away with matches, narrow the range first, then reduce the equipment.
 - **Are the zones the right size?** If players can hide in a corner of a zone and still count, make it smaller than the area around it.
 - **Are shrines claimed often enough?** Hard bots, 3 min rounds, 6 rounds each, average claims per round at 10% / 15% / 20% per pulse: 1v1 0.8 / 1.5 / 1.7, 2v2 0.8 / 1.3 / 2.2, 3v3 1.8 / 2.0 / 3.2, 2v2v2 0.2 / 0.5 / 0.7, five solo 0 / 0 / 0.3. We hoped for about three. It is at the agreed 10% until people have played it. With more than two sides more is needed than a faster bar.
-- **How long are rounds?** To 200 points, hard bots, 8 rounds each: 1v1 10.5 min (7.5 to 14), 2v2 4.8, 3v3 2.7, 2v2v2 5.1, five solo 11.5. Five rounds of 1v1 would take most of an hour. The goal could depend on the number of players.
+- **How long are rounds?** Average with hard bots: 2v2 4.8 min, 3v3 2.7, 2v2v2 5.1; to 80 points 1v1 4.4, three solo 5.3, four 4.5, five 4.1.
+- **Shrines with many solo players.** With three or more on their own, bots almost never claim one: two are level nearly all the time, so nothing moves, and kills decide the round.
 - **The starting secondary spell**, and all specific upgrades.
