@@ -74,6 +74,23 @@ describe('icicles', () => {
     }
   });
 
+  it('need their ends 120 px apart, however long the line in between', () => {
+    const drawn = (path: (t: number) => [number, number]): boolean => {
+      const sim = setup();
+      for (let i = 0; i <= 40; i++) {
+        const [x, y] = path(i / 40);
+        sim.setInput(0, { ...NEUTRAL_INPUT, buttons: Button.Cast2, pointX: Math.round(x), pointY: Math.round(y) });
+        sim.step();
+      }
+      sim.setInput(0, NEUTRAL_INPUT);
+      return sim.step().some((e) => e.type === 'cast');
+    };
+    expect(drawn((t) => [400 + 60 * Math.cos(t * 6.28), 300 + 60 * Math.sin(t * 6.28)])).toBe(false); // a circle: 377 px long
+    expect(drawn((t) => [400 + 119 * t, 300])).toBe(false);
+    expect(drawn((t) => [400 + 120 * t, 300])).toBe(true);
+    expect(drawn((t) => [400, 300 - 120 * t])).toBe(true);
+  });
+
   it('are not drawn again until the button has been let go', () => {
     const sim = setup();
     draw(sim, [300, 200, 700, 200]);
@@ -112,7 +129,7 @@ describe('icicles', () => {
 
   it('hit with their whole length, not just the tip', () => {
     const sim = setup([500]), victim = sim.getPlayer(1)! as { y: number };
-    draw(sim, [510, 300, 600, 300]);
+    draw(sim, [510, 300, 640, 300]);
     steps(sim, 12); // well below 340 by now
     expect(sim.getPlayer(1)!.hp).toBe(C.maxHp);
     const q = sim.state.projectiles[0]!;
@@ -123,7 +140,7 @@ describe('icicles', () => {
   it('slow who they hit by 30% for 2.5 s, not adding up', () => {
     const sim = setup([500]);
     Object.assign(sim.getPlayer(1)!, { hp: 1000 }); // or all ten would kill
-    const hits = [...draw(sim, [510, 590, 510, 500]), ...steps(sim, 60)].filter((e) => e.type === 'hit');
+    const hits = [...draw(sim, [510, 590, 510, 465]), ...steps(sim, 60)].filter((e) => e.type === 'hit');
     expect(hits.length).toBeGreaterThan(2);
     sim.setInput(1, { ...NEUTRAL_INPUT, buttons: Button.Right });
     steps(sim, 20);

@@ -3,6 +3,7 @@ import type { SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import { toPx } from './draw.js';
 import type { Fire } from './Fire.js';
+import { floatText } from './floatText.js';
 import { castLook, spellLook } from './spellLooks.js';
 import { blastTexture, glowTexture } from './textures.js';
 
@@ -43,7 +44,7 @@ export class EffectsRenderer {
           if (pose) {
             const w = toPx(view.playerConfig.width);
             this.burst(pose.x + w / 2, pose.y + toPx(view.playerConfig.height) / 2);
-            this.floatText(pose.x + w / 2, pose.y - 20, e.other >= 0 ? `KO by ${view.names.get(e.other) ?? `p${e.other}`}` : 'KO', { color: '#ffffff', size: 13 });
+            floatText(this.scene, pose.x + w / 2, pose.y - 20, e.other >= 0 ? `KO by ${view.names.get(e.other) ?? `p${e.other}`}` : 'KO', { color: '#ffffff', size: 13 });
           }
           break;
         }
@@ -59,8 +60,8 @@ export class EffectsRenderer {
     if (!taken && !view.localPlayerIds.includes(e.other)) return;
     const size = 28 + Math.min(16, e.value * 0.4);
     const x = toPx(e.x) + Phaser.Math.Between(-12, 12), y = toPx(e.y); // apart, for several hits in a row
-    if (taken) this.floatText(x, y + 24 + size, `-${e.value}`, { color: '#ff3d3d', size, stroke: '#2b0000', rise: -(24 + size / 2) });
-    else this.floatText(x, y - 24, `${e.value}`, { color: '#ffd84a', size });
+    if (taken) floatText(this.scene, x, y + 24 + size, `-${e.value}`, { color: '#ff3d3d', size, stroke: '#2b0000', rise: -(24 + size / 2) });
+    else floatText(this.scene, x, y - 24, `${e.value}`, { color: '#ffd84a', size });
   }
 
   /** In place of a number. Once for a volley of hits, or the words would cover each other. */
@@ -69,7 +70,7 @@ export class EffectsRenderer {
     if (!mine.includes(e.player) && !mine.includes(e.other)) return;
     if (now - (this.immuneAt.get(e.player) ?? -Infinity) < IMMUNE_MS) return;
     this.immuneAt.set(e.player, now);
-    this.floatText(toPx(e.x), toPx(e.y) - 40, 'Immune', { color: '#ffffff', size: 26 });
+    floatText(this.scene, toPx(e.x), toPx(e.y) - 40, 'Immune', { color: '#ffffff', size: 26 });
   }
 
   /** Fills most of the area the splash reaches, quickly, then burns out slowly enough to be read. */
@@ -109,17 +110,5 @@ export class EffectsRenderer {
         targets: dot, x: x + Math.cos(a) * 40, y: y + Math.sin(a) * 40, alpha: 0, duration: 500, onComplete: () => dot.destroy(),
       });
     }
-  }
-
-  private floatText(x: number, y: number, text: string, style: { color: string; size: number; stroke?: string; rise?: number }): void {
-    const { color, size, stroke = '#000', rise = 28 + size / 2 } = style;
-    const t = this.scene.add
-      .text(x, y, text, { fontFamily: 'monospace', fontSize: `${size}px`, fontStyle: 'bold', color, stroke, strokeThickness: size / 5 })
-      .setOrigin(0.5, 1)
-      .setDepth(20)
-      .setResolution(2) // the camera zooms in on it
-      .setScale(1.7);
-    this.scene.tweens.add({ targets: t, scale: 1, duration: 140, ease: 'Quad.easeOut' });
-    this.scene.tweens.add({ targets: t, y: y - rise, alpha: 0, duration: 900, ease: 'Quad.easeIn', onComplete: () => t.destroy() });
   }
 }

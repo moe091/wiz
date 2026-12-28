@@ -253,7 +253,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 25;
+export const CONFIG_VERSION = 26;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells

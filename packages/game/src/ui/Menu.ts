@@ -23,7 +23,7 @@ const CONTROLS: readonly (readonly [keys: readonly string[], action: string, hin
   [['E'], 'Levitate', 'Uses mana'],
   [['Shift'], 'Dash', 'Steer with W A S D'],
   [['Left click'], 'Fireball', 'Aim at your feet to blast yourself up'],
-  [['Right click'], 'Icicles', 'Hold, draw a line above someone, let go'],
+  [['Right click'], 'Icicles', 'Hold, draw a line out of the circle, above someone, let go'],
   [['1', '2', '3'], 'More spells', 'Once you have picked some. Aim with the mouse'],
   [['Tab'], 'Scores'],
   [['Esc'], 'Leave the match', 'In full screen, press it twice'],

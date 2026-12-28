@@ -97,8 +97,8 @@ export interface SpellDef {
   readonly drawMaxTicks: number;
   /** Furthest from the caster the path can go, in units. */
   readonly drawRange: number;
-  /** Shortest path that counts, in units. Anything less isn't cast, and costs nothing. */
-  readonly drawMinLength: number;
+  /** How far apart the two ends of the path have to be, in units. Anything less isn't cast, and costs nothing. */
+  readonly drawMinSpan: number;
   /** Projectiles, evenly spaced along the path from its first point to its last. */
   readonly drawCount: number;
   /** Ticks over which they appear: one every drawSpreadTicks / drawCount. 0: all at once. */
@@ -109,7 +109,7 @@ export const SPELL_KEYS = [
   'kind', 'manaCost', 'cooldownTicks', 'castTicks', 'speed', 'gravity', 'size', 'lifetimeTicks',
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
   'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct', 'terrainSize',
-  'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'drawRange', 'drawMinLength', 'drawCount', 'drawSpreadTicks',
+  'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'drawRange', 'drawMinSpan', 'drawCount', 'drawSpreadTicks',
   'tail', 'freezeTicks', 'freezePct', 'count', 'fanAngle', 'shatterPct', 'splashHeight', 'immuneTicks',
 ] as const satisfies readonly (keyof SpellDef)[];
 
@@ -148,7 +148,7 @@ export const FIREBALL: SpellDef = {
   drawMinTicks: 0,
   drawMaxTicks: 0,
   drawRange: 0,
-  drawMinLength: 0,
+  drawMinSpan: 0,
   drawCount: 0,
   drawSpreadTicks: 0,
 };
@@ -185,7 +185,7 @@ export const ICICLES: SpellDef = {
   drawMinTicks: 8, // 0.13 s: short enough for a hasty flick in a fight
   drawMaxTicks: seconds(2), // plenty; every point drawn is sent to everybody 60 times a second
   drawRange: px(1000), // about the corner of a full HD screen
-  drawMinLength: px(80), // or ten spikes would fall on one spot
+  drawMinSpan: px(120), // between the ends, or a small circle would drop ten spikes on one player
   drawCount: 10,
   drawSpreadTicks: seconds(0.75),
 };
@@ -222,7 +222,7 @@ export const SLAM: SpellDef = {
   drawMinTicks: 0,
   drawMaxTicks: 0,
   drawRange: 0,
-  drawMinLength: 0,
+  drawMinSpan: 0,
   drawCount: 0,
   drawSpreadTicks: 0,
 };

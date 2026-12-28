@@ -7,8 +7,8 @@ import type { PlayerState, StrokeState } from './state.js';
 /*
  * Drawn spells. Holding the button traces the pointer; letting go casts the
  * spell: it is paid for, and its projectiles appear along the path one by
- * one, or all at once. Letting go before drawMinTicks, dying, or hardly moving the pointer
- * calls it off for free.
+ * one, or all at once. Letting go before drawMinTicks, dying, or ending too close to
+ * where it began calls it off for free.
  *
  * The path is recorded here from the players' inputs, so it is predicted for
  * the one drawing, checked by the server, and visible to everybody as it is
@@ -60,9 +60,9 @@ function draw(ctx: StepContext, k: StrokeState, def: SpellDef): boolean {
   return true;
 }
 
-/** Drawn for long enough, and long enough a line, to be cast by letting go after `age` ticks. */
+/** Drawn for long enough, and its ends far enough apart, to be cast by letting go after `age` ticks. */
 export function isCastable(k: Readonly<StrokeState>, age: number, def: SpellDef): boolean {
-  return age >= def.drawMinTicks && strokeLength(k.points) >= def.drawMinLength;
+  return age >= def.drawMinTicks && strokeSpan(k.points) >= def.drawMinSpan;
 }
 
 function cast(ctx: StepContext, p: PlayerState, k: StrokeState, def: SpellDef): boolean {
@@ -112,6 +112,13 @@ const segmentLength = (pts: readonly number[], i: number): number => {
   const dx = pts[i + 2]! - pts[i]!, dy = pts[i + 3]! - pts[i + 1]!;
   return isqrt(dx * dx + dy * dy);
 };
+
+/** How far apart the ends of a path are. */
+export function strokeSpan(pts: readonly number[]): number {
+  if (pts.length < 4) return 0;
+  const dx = pts.at(-2)! - pts[0]!, dy = pts.at(-1)! - pts[1]!;
+  return isqrt(dx * dx + dy * dy);
+}
 
 export function strokeLength(pts: readonly number[]): number {
   let sum = 0;
