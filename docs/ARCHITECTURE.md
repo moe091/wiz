@@ -59,10 +59,11 @@ The client treats the ticket as opaque. For a lobby that is running it is just t
 | – `DropInLobby` | always | The test lobby. Round after round, people come and go, `fill` bots make up the numbers |
 | – `MatchLobby` | until empty for a minute | A match among friends: room → (draft → round → results) × 5 → room. `Room` holds who is on which side, the format and the host; `MatchScore` what each round is worth and whether anybody can still catch up; `Drafts` everybody's upgrades and what they can pick from |
 | `Round` | one round | A fresh `Simulation` on one map, plus its `Scoreboard` |
-| `GameMode` | constant | Round length, ranking, winner, optional early end |
+| `GameMode` | constant | When a round ends (time, `pointsToWin`, or both), ranking, winner |
 
 - **Rules stay out of the sim.** Scores come from the authoritative `SimEvent`s, so a new mode can't break prediction. If a mode needs a world object that players interact with (a flag, a capture zone), that object belongs in the sim and its scoring here.
-- **Sides are in the sim** (`PlayerState.side`), since they decide who a spell can hurt and that is predicted. What a side's kills and damage are worth is the mode's (`teamPoints`).
+- **Sides are in the sim** (`PlayerState.side`), since they decide who a spell can hurt and that is predicted. What a side's shrines, kills and damage are worth is the mode's (`teamPoints`).
+- **Shrines are in the sim** (`SimState.shrine`, `shrines.ts`), since they decide where players may respawn and depend on who is where at each tick. A mode switches them on and sets their timing with `GameMode.config` (`SimConfig.rules`), so other modes on the same level have none. Clients show them only from the newest snapshot, and get openings and claims by comparing snapshots (`shrineEvents`): a prediction can't know who else is inside.
 - **Upgrades are ids in the sim state** (`PlayerState.upgrades`), data in the config (`UPGRADES`), and `statsOf` derives a player's stats from the two. So prediction, rollback and joining late need nothing extra, and the server decides what an upgrade is worth. Health has a fractional part (`hpFrac`), or small percentages would be rounded away.
 - **A place in a match outlives its player.** When someone leaves, a bot gets the same player id, body and score; whoever joins takes over a bot the same way. In a drop-in lobby players simply appear and disappear.
 - **Players stay connected between rounds** and keep their player id. Ids are handed out in rotation, so a projectile in flight never belongs to a newcomer.
@@ -85,7 +86,7 @@ Binary, for unreliable unordered delivery, even though WebSocket is reliable tod
 | `matchEnd` (winner, every round's score, totals and builds) | reliable | after the last round's results, before `room`. Clients keep showing it until it is closed |
 | `draft` (your options, who still has to pick, time left) | reliable | when a draft starts and on every pick; each player gets their own |
 | `roster` (ids, names, sides, bots, upgrades) | reliable | someone joins, leaves, changes sides or picks an upgrade |
-| `roundStart` (round, map, mode, sim config + hash, end tick) | reliable | each round, and on joining |
+| `roundStart` (round, map, mode, sim config + hash, end tick, points to win) | reliable | each round, and on joining |
 | `scores` (already ranked, and team points) | reliable | on change, at most 4 per second |
 | `roundEnd` (standings with names, winning player or side, what follows and in how many ms, next map) | reliable | round over, and on joining in an intermission |
 | `input` (round, last 8 ticks) | unreliable | every tick |
@@ -164,7 +165,7 @@ Answer these before writing code; put the answers in the PR or commit.
 - **[launch] Updates without interrupting games:** a draining game server takes no new lobbies and exits when its last one empties.
 - **[next] Hidden information.** Every client receives every player's exact position and state, so wallhacks are possible. Send less if stealth or fog of war ever matters.
 - **[next] Predicted events that never happened** aren't cancelled (`EventQueue`); rare with the split in section 5.
-- **[next] Status effects** as a general system (which ones a player has, time left, what each does to stats and damage), replacing `slowTicks`/`slowPct`. First: *frozen* slows, tints blue and makes fire damage 50% stronger; being hit by a fire spell removes it. Spells then need an element. After ice spikes are settled.
+- **[next] Status effects** as a general system (which ones a player has, time left, what each does to stats and damage), replacing `slowTicks`/`slowPct`. First: *frozen* slows, shows as frost around the player (never by tinting them: their colour is their side) and makes fire damage 50% stronger; being hit by a fire spell removes it. Spells then need an element. After ice spikes are settled.
 - **[idea] Hiding latency behind the cast.** Instead of rewinding, a spell with a wind-up can start its animation at once and appear in the same delayed time in which the caster sees everyone else. Then caster and target agree on what touched, without rewind. The wind-up must cover the view delay (0.15 to 0.2 s for most links). Ice spikes: a short delay before the spikes start falling. Fireball: a short casting animation (`castTicks` exists), but its own launch and knockback must still feel instant, so try spikes first. Build it as one rule for all wind-up spells, not per spell, and only if full rewind turns out not to feel good enough.
 - **[next] Reconnecting** to the same score after a dropped connection. Needs the account id from signed tickets.
 - **[next] WebTransport** (`@fails-components/webtransport`; Go or Rust gateway as plan B). WebSocket stalls everything behind one lost packet; this is the biggest win for players on lossy links.

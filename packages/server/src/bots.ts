@@ -1,4 +1,4 @@
-import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState } from '@wiz/sim';
+import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, seconds, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState } from '@wiz/sim';
 import type { Bot } from './Lobby.js';
 import { Navigator, navGrid, type Heading } from './navigation.js';
 
@@ -22,12 +22,17 @@ export interface BotSense {
   readonly target: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number } | null;
   /** Something solid is between it and the target. */
   readonly hidden?: boolean;
+  /** Following the route matters more than the target, which it still shoots at. */
+  readonly must?: boolean;
   /** The way to the target. Without one it goes straight for it. */
   readonly route?: Heading | null;
 }
 
-/** Player `id`'s view of the others; null while it is dead or gone. With a navigator it also knows the way to them. */
-export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, cfg: PlayerConfig, nav?: Navigator): BotSense | null {
+/** Leaves for a shrine this long before it opens. */
+const SHRINE_AHEAD = seconds(12);
+
+/** Player `id`'s view of the others; null while it is dead or gone. With a navigator it also knows the way to them, and to a shrine. */
+export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, cfg: PlayerConfig, nav?: Navigator, shrine: Readonly<ShrineState> | null = null): BotSense | null {
   const all = [...players], me = all.find((p) => p.id === id);
   if (!me || me.respawnTicks > 0) return null;
   const x = (me.x + cfg.width / 2) / SUBPX, y = (me.y + cfg.height / 3) / SUBPX;
@@ -39,8 +44,9 @@ export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, c
   const drop = nav && ground ? { left: nav.grid.dropAhead(x, my, -1), right: nav.grid.dropAhead(x, my, 1) } : { left: false, right: false };
   const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, canSpike, ground, drop } as const;
   const others = all.filter((p) => p.id !== id && !isAlly(me.side, p) && p.respawnTicks === 0 && p.spawnProtect === 0);
-  const plan = nav?.plan(me, others, cfg);
-  if (plan) return { self, target: seen(plan.target), hidden: !plan.visible, route: plan.heading };
+  const area = shrine && shrine.opensIn < SHRINE_AHEAD ? nav?.map.shrines[shrine.area] : undefined;
+  const plan = nav?.plan(me, others, cfg, area);
+  if (plan) return { self, target: plan.target && seen(plan.target), hidden: !plan.visible, route: plan.heading, must: plan.must };
   let target: BotSense['target'] = null, nearest = Infinity;
   for (const p of others) {
     const t = seen(p), d = Math.hypot(t.x - x, t.y - y);
@@ -112,7 +118,8 @@ const CLIMB = 110;
  * along the way it expects its target to go. While its target is out of sight
  * or far off it follows the route it is given; in a fight it only notices
  * walls by not getting anywhere. The same inputs always give the same outputs
- * for a given seed.
+ * for a given seed. With a shrine to take or hold it stays in there, whoever
+ * is shooting from outside.
  */
 export class BotBrain {
   private dir = 1;
@@ -153,7 +160,7 @@ export class BotBrain {
     }
     const { self } = sense, { skill } = this, target = this.notice(sense.target);
     const far = target !== null && Math.hypot(target.x - self.x, target.y - self.y) > ENGAGE;
-    const buttons = sense.route && (sense.hidden || far) && this.stuck.wander-- <= 0
+    const buttons = sense.route && (sense.hidden || sense.must || far) && this.stuck.wander-- <= 0
       ? this.follow(self, sense.route)
       : this.move(self, target) | (this.dir > 0 ? Button.Right : Button.Left);
     this.jumpHeld = (buttons & Button.Jump) !== 0;
@@ -299,7 +306,7 @@ function aimAt(dx: number, dy: number, vx: number, vy: number): number {
 /** A server-side opponent. */
 export function fighterBot(seed: number, difficulty?: BotDifficulty): Bot {
   const brain = new BotBrain(seed, { ...(difficulty ? { difficulty } : {}) }), finds = pathfinder(seed);
-  return (sim, id) => brain.decide(senseFor(sim.state.players, id, sim.config.player, finds(sim.map, sim.config.player)));
+  return (sim, id) => brain.decide(senseFor(sim.state.players, id, sim.config.player, finds(sim.map, sim.config.player), sim.state.shrine));
 }
 
 /** Gives one bot its navigator for the level being played. */

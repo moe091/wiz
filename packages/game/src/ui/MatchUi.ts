@@ -4,21 +4,23 @@ import { el } from './dom.js';
 import { escLeavesFullscreen } from './fullscreen.js';
 import { formatClock, ordinal, pingQuality, placeOf, roundResultText, winnerText } from './format.js';
 import { matchScore } from './matchScore.js';
-import { scoreHead, scoreRows } from './scoreTable.js';
+import { scoreTable } from './scoreTable.js';
 
 /** What the match UI shows. LobbyClient is one. */
-export type MatchInfo = Pick<LobbyClient, 'draft' | 'match' | 'modeId' | 'playerId' | 'playing' | 'result' | 'roster' | 'rttMs' | 'sides' | 'standings' | 'timeLeft'>;
+export type MatchInfo = Pick<LobbyClient, 'draft' | 'match' | 'modeId' | 'playerId' | 'playing' | 'pointsToWin' | 'result' | 'roster' | 'rttMs' | 'sides' | 'standings' | 'timeLeft'>;
 
 const NEXT_TEXT = { round: 'Next match starting', room: 'Final results', draft: 'New upgrades' } as const;
 
 /**
- * The round clock between your place and your kills (or your side's points and
+ * The round clock (or the points that win the round) between your place and your kills (or your side's points and
  * the best other side's), the ping (when the debug HUD isn't there to show it), the scoreboard (hold Tab) and the end screen, as DOM over
  * the game. Reads the lobby each frame and touches the page only when
  * something changed.
  */
 export class MatchUi {
   private readonly clock = el('div', 'match-clock');
+  private readonly goal = el('b');
+  private readonly goalBox = el('div', 'match-goal', el('small', '', 'First to'), this.goal);
   /** In a match of several rounds: which one this is, and the score so far. */
   private readonly round = el('div', 'match-round');
   private readonly place = el('b');
@@ -26,11 +28,11 @@ export class MatchUi {
   private readonly kills = el('b');
   private readonly killsLabel = el('small');
   private readonly placeBox = el('div', 'match-stat', this.place, this.of);
-  private readonly top = el('div', 'match-top', this.placeBox, this.clock, el('div', 'match-stat', this.kills, this.killsLabel), this.round);
+  private readonly top = el('div', 'match-top', this.placeBox, el('div', '', this.clock, this.goalBox), el('div', 'match-stat', this.kills, this.killsLabel), this.round);
   private readonly ping = el('div', 'match-ping');
   private readonly title = el('h2');
   private readonly score = el('p', 'score-match');
-  private readonly body = el('tbody');
+  private readonly table = el('table');
   private readonly footer = el('p', 'score-footer');
   private readonly board: HTMLElement;
   private tabHeld = false;
@@ -38,7 +40,7 @@ export class MatchUi {
   private shownMatch = '';
 
   constructor(root: HTMLElement, private readonly info: MatchInfo, private readonly onLeave: () => void) {
-    this.board = el('div', 'score-screen', el('div', 'score-card', this.title, this.score, el('table', '', scoreHead(), this.body), this.footer));
+    this.board = el('div', 'score-screen', el('div', 'score-card', this.title, this.score, this.table, this.footer));
     this.board.hidden = true;
     root.append(this.top, this.ping, this.board);
     window.addEventListener('keydown', this.onKeyDown);
@@ -50,6 +52,10 @@ export class MatchUi {
     const { result, playing, match } = this.info;
     const left = this.info.timeLeft(now);
     this.top.hidden = !playing;
+    const goal = this.info.pointsToWin;
+    this.clock.hidden = goal > 0;
+    this.goalBox.hidden = goal === 0;
+    setText(this.goal, String(goal));
     setText(this.clock, formatClock(left));
     this.clock.classList.toggle('ending', left <= 10_000);
 
@@ -131,7 +137,7 @@ export class MatchUi {
     this.shownRows = key;
     const players = new Map(roster.map((p) => [p.id, p]));
     const rows = standings.map((s) => ({ ...s, side: players.get(s.playerId)?.side ?? -1, upgrades: players.get(s.playerId)?.upgrades ?? [] }));
-    this.body.replaceChildren(...scoreRows(rows, sides, playerId));
+    this.table.replaceChildren(...scoreTable(rows, sides, playerId));
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {

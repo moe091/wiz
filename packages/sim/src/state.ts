@@ -157,6 +157,30 @@ type MissingStrokeField = Exclude<keyof StrokeState, (typeof STROKE_FIELDS)[numb
 const _allStrokeFields: MissingStrokeField extends never ? true : MissingStrokeField = true;
 void _allStrokeFields;
 
+/** The shrine being fought over, or announced (shrines.ts). */
+export interface ShrineState {
+  /** Which of the level's shrine areas. */
+  area: number;
+  /** Ticks until it opens; 0: it is open. */
+  opensIn: number;
+  /** Whose progress it is, or NO_SIDE at 0. */
+  side: number;
+  progress: number;
+  /** Ticks since progress last moved. */
+  pulse: number;
+  /** Shrines claimed in this round, and by whom the last one was. */
+  claims: number;
+  lastSide: number;
+  /** Player ticks spent in it since progress last moved, by side. As long as it has to be. */
+  presence: number[];
+}
+
+export const SHRINE_FIELDS = ['area', 'opensIn', 'side', 'progress', 'pulse', 'claims', 'lastSide'] as const satisfies readonly (keyof ShrineState)[];
+
+type MissingShrineField = Exclude<keyof ShrineState, (typeof SHRINE_FIELDS)[number] | 'presence'>;
+const _allShrineFields: MissingShrineField extends never ? true : MissingShrineField = true;
+void _allShrineFields;
+
 export interface SimState {
   tick: number;
   rng: number;
@@ -166,12 +190,14 @@ export interface SimState {
   projectiles: ProjectileState[];
   /** In the order they were started (then owner id). */
   strokes: StrokeState[];
+  /** Null in modes and levels without shrines. */
+  shrine: ShrineState | null;
 }
 
-export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [] });
+export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], shrine: null });
 
-export const STATE_VERSION = 9;
-const HEADER = 6;
+export const STATE_VERSION = 10;
+const HEADER = 7;
 /** Without the upgrades themselves, but with how many there are. */
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 1;
 
@@ -192,6 +218,7 @@ export function writeState(s: Readonly<SimState>): Int32Array {
   let size = HEADER + s.players.length * PLAYER_INTS + s.projectiles.length * PROJECTILE_FIELDS.length;
   for (const p of s.players) size += p.upgrades.length;
   for (const k of s.strokes) size += STROKE_FIELDS.length + 1 + k.points.length;
+  if (s.shrine) size += SHRINE_FIELDS.length + 1 + s.shrine.presence.length;
   const out = new Int32Array(size);
   out[0] = STATE_VERSION;
   out[1] = s.tick;
@@ -199,6 +226,7 @@ export function writeState(s: Readonly<SimState>): Int32Array {
   out[3] = s.players.length;
   out[4] = s.projectiles.length;
   out[5] = s.strokes.length;
+  out[6] = s.shrine ? 1 : 0;
   let o = HEADER;
   for (const p of s.players) {
     for (const f of PLAYER_FIELDS) out[o++] = p[f];
@@ -212,6 +240,11 @@ export function writeState(s: Readonly<SimState>): Int32Array {
     for (const f of STROKE_FIELDS) out[o++] = k[f];
     out[o++] = k.points.length;
     for (const v of k.points) out[o++] = v;
+  }
+  if (s.shrine) {
+    for (const f of SHRINE_FIELDS) out[o++] = s.shrine[f];
+    out[o++] = s.shrine.presence.length;
+    for (const v of s.shrine.presence) out[o++] = v;
   }
   return out;
 }
@@ -252,8 +285,16 @@ export function readState(data: Int32Array): SimState {
     o = end;
     strokes.push(k);
   }
+  let shrine: ShrineState | null = null;
+  if (data[6]) {
+    const from = o + SHRINE_FIELDS.length + 1, n = data[from - 1] ?? -1;
+    if (n < 0 || from + n > data.length) throw new RangeError('snapshot length mismatch');
+    shrine = { presence: [...data.subarray(from, from + n)] } as ShrineState;
+    for (const f of SHRINE_FIELDS) shrine[f] = data[o++]!;
+    o = from + n;
+  }
   if (o !== data.length) throw new RangeError('snapshot length mismatch');
-  return { tick: data[1]!, rng: data[2]!, players, projectiles, strokes };
+  return { tick: data[1]!, rng: data[2]!, players, projectiles, strokes, shrine };
 }
 
 /**
@@ -288,5 +329,6 @@ export function copyState(src: Readonly<SimState>, dst: SimState = emptyState())
   }
   dst.projectiles.length = src.projectiles.length;
   dst.strokes = src.strokes.map((k) => ({ ...k, points: [...k.points] })); // few, and only now and then
+  dst.shrine = src.shrine && { ...src.shrine, presence: [...src.shrine.presence] };
   return dst;
 }

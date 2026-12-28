@@ -13,7 +13,7 @@ import type { Channel } from './transport.js';
  * - inputs and snapshots carry the round they belong to, because ticks start
  *   again at 0 every round.
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 10;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 16;
@@ -71,6 +71,8 @@ export interface ScoreRow {
   readonly assists: number;
   /** Health taken from others. */
   readonly damage: number;
+  /** Times they were there when their side claimed a shrine. */
+  readonly shrines: number;
 }
 
 export interface RosterEntry {
@@ -199,8 +201,10 @@ export type ServerMessage =
       readonly round: number;
       readonly mapId: string;
       readonly modeId: string;
-      /** The round is over when the sim reaches this tick. */
+      /** The round is over when the sim reaches this tick. 0: no time limit. */
       readonly endTick: number;
+      /** Or when a side has this many team points. 0: points don't end it. */
+      readonly pointsToWin: number;
       /** writeConfig() output; verify against configHash. */
       readonly config: Int32Array;
       readonly configHash: number;
@@ -343,7 +347,7 @@ export function encodeServer(m: ServerMessage): Uint8Array {
       }
       break;
     case 'roundStart':
-      w.u8(T.RoundStart).u16(m.round).ascii(m.mapId, MAX_ID_LENGTH).ascii(m.modeId, MAX_ID_LENGTH).u32(m.endTick)
+      w.u8(T.RoundStart).u16(m.round).ascii(m.mapId, MAX_ID_LENGTH).ascii(m.modeId, MAX_ID_LENGTH).u32(m.endTick).u16(m.pointsToWin)
         .i32Array(m.config).u32(m.configHash);
       break;
     case 'scores':
@@ -406,7 +410,7 @@ export function decodeServer(data: Uint8Array): ServerMessage {
       break;
     case T.RoundStart:
       m = {
-        type: 'roundStart', round: r.u16(), mapId: r.ascii(MAX_ID_LENGTH), modeId: r.ascii(MAX_ID_LENGTH), endTick: r.u32(),
+        type: 'roundStart', round: r.u16(), mapId: r.ascii(MAX_ID_LENGTH), modeId: r.ascii(MAX_ID_LENGTH), endTick: r.u32(), pointsToWin: r.u16(),
         config: r.i32Array(MAX_INTS), configHash: r.u32(),
       };
       break;
@@ -500,11 +504,11 @@ function writeSides(w: ByteWriter, sides: readonly SideScore[]): void {
 const readSides = (r: ByteReader): SideScore[] => readRows(r, () => ({ side: r.u8(), points: r.u32() }));
 
 function writeScore(w: ByteWriter, s: ScoreRow): void {
-  w.u8(s.playerId).u16(s.kills).u16(s.deaths).u16(s.assists).u32(s.damage);
+  w.u8(s.playerId).u16(s.kills).u16(s.deaths).u16(s.assists).u32(s.damage).u16(s.shrines);
 }
 
 function readScore(r: ByteReader): ScoreRow {
-  return { playerId: r.u8(), kills: r.u16(), deaths: r.u16(), assists: r.u16(), damage: r.u32() };
+  return { playerId: r.u8(), kills: r.u16(), deaths: r.u16(), assists: r.u16(), damage: r.u32(), shrines: r.u16() };
 }
 
 function readRows<T>(r: ByteReader, read: () => T): T[] {

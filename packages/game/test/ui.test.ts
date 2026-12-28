@@ -1,7 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { UPGRADES } from '@wiz/sim';
+import { shrineCloseTo } from '../src/core/shrine.js';
 import { describeBuild, upgradeLook } from '../src/core/upgrades.js';
-import { coolingPct, earlyEndText, fadeHurt, formatClock, formatName, hurtBy, matchResultText, ordinal, pingQuality, placeOf, roundResultText, waitingText, winnerText } from '../src/ui/format.js';
+import { coolingPct, earlyEndText, fadeHurt, formatClock, formatName, hurtBy, matchResultText, ordinal, pingQuality, placeOf, roundResultText, shrineFill, waitingText, winnerText } from '../src/ui/format.js';
+
+describe('the shrine bar', () => {
+  it('grows from the middle between two sides, and from the left between more', () => {
+    expect(shrineFill(-1, 0, 2)).toEqual({ from: 50, width: 0 });
+    expect(shrineFill(0, 0.4, 2)).toEqual({ from: 50, width: 20 });
+    expect(shrineFill(1, 0.4, 2)).toEqual({ from: 30, width: 20 });
+    expect(shrineFill(1, 1, 2)).toEqual({ from: 0, width: 50 });
+    expect(shrineFill(4, 0.4, 5)).toEqual({ from: 0, width: 40 });
+  });
+
+  it('is close to being claimed from half way', () => {
+    expect([shrineCloseTo(-1, 0), shrineCloseTo(1, 0.49), shrineCloseTo(1, 0.5), shrineCloseTo(0, 1)]).toEqual([-1, -1, 1, 0]);
+  });
+});
 
 describe('match UI text', () => {
   it('formats the clock, reaching 0:00 only when time is up', () => {

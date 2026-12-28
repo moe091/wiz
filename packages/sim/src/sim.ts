@@ -7,6 +7,7 @@ import { hashInt32 } from './hash.js';
 import { sanitizeInput, type InputFrame } from './input.js';
 import { compileMap, pathOffset, type CompiledMap, type MapDef, type SpawnDef } from './map.js';
 import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
+import { firstShrine, updateShrine } from './shrines.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
 import { normalizeBuild, statsOf, type Build } from './upgrades.js';
@@ -19,11 +20,12 @@ export interface SimulationOptions {
 }
 
 export const MAX_PLAYER_ID = 255;
+export const MAX_SIDES = 16;
 
 export interface PlayerOptions {
   /** Spells to equip, by slot. Default: the config's. */
   readonly loadout?: Loadout;
-  /** 0 or more; default: nobody's ally. */
+  /** 0 to MAX_SIDES - 1; default: nobody's ally. */
   readonly side?: number;
   /** Default: none. */
   readonly upgrades?: Build;
@@ -52,9 +54,10 @@ export class Simulation {
     const seed = options.seed ?? 1;
     assertInt('seed', seed);
     this.st = emptyState(seed | 0);
+    this.st.shrine = firstShrine(this.config.rules, this.map, this.st);
     this.collider.setTick(0);
     this.ctx = {
-      map: this.map, collider: this.collider, cfg: this.config.player, statsOf: (p) => statsOf(this.config, p), spells: this.config.spells,
+      map: this.map, collider: this.collider, cfg: this.config.player, statsOf: (p) => statsOf(this.config, p), spells: this.config.spells, rules: this.config.rules,
       events: this.events, tick: 0, state: this.st,
     };
   }
@@ -76,6 +79,7 @@ export class Simulation {
     assertInt('player id', id);
     assertInt('side', side);
     if (id < 0 || id > MAX_PLAYER_ID) throw new RangeError(`player id ${id} out of range`);
+    if (side < NO_SIDE || side >= MAX_SIDES) throw new RangeError(`side ${side} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.startOf(id, side);
     const build = normalizeBuild(upgrades, this.config.upgrades.length), { maxMana, maxHp } = statsOf(this.config, { upgrades: build });
@@ -125,6 +129,7 @@ export class Simulation {
     for (const p of this.st.players) updateCasting(ctx, p);
     updateStrokes(ctx);
     updateProjectiles(ctx);
+    updateShrine(ctx);
     recordHistory(ctx);
     this.st.tick++;
     return this.events;

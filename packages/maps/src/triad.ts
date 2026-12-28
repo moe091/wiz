@@ -174,6 +174,6 @@ const lamps: readonly MapLamp[] = [
 ];
 
 export const triad: MapEntry = {
-  id: 'triad', name: 'Triad', theme: 'emerald', def, lamps,
+  id: 'triad', name: 'Triad', theme: 'emerald', def, lamps, shrineNames: ['Court', 'Well', 'Crown'],
   labels: [{ x: 850, y: 1300, text: 'Court' }, { x: 3750, y: 1400, text: 'Well' }, { x: 2300, y: 260, text: 'Crown' }],
 };

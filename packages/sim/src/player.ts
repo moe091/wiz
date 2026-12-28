@@ -1,3 +1,4 @@
+import type { RulesConfig } from './rules.js';
 import { HISTORY_TICKS, type PlayerConfig } from './config.js';
 import type { SimEvent } from './events.js';
 import { ONE, approach, clamp, idiv, isqrt, sign } from './fixed.js';
@@ -16,6 +17,7 @@ export interface StepContext {
   readonly cfg: PlayerConfig;
   readonly statsOf: (p: Readonly<PlayerState>) => PlayerConfig;
   readonly spells: readonly SpellDef[];
+  readonly rules: RulesConfig;
   readonly events: SimEvent[];
   /** Tick being produced by the current step. */
   tick: number;

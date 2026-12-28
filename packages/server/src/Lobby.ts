@@ -273,7 +273,7 @@ export abstract class Lobby {
     if (!m.link || !this.round) return;
     const { number, level, mode, endTick, sim } = this.round;
     m.link.send({
-      type: 'roundStart', round: number, mapId: level.id, modeId: mode.id, endTick,
+      type: 'roundStart', round: number, mapId: level.id, modeId: mode.id, endTick: endTick ?? 0, pointsToWin: mode.pointsToWin ?? 0,
       config: writeConfig(sim.config), configHash: hashConfig(sim.config),
     }, 'reliable');
     m.link.send({ type: 'scores', round: number, rows: this.round.ranked(), sides: this.round.sides() }, 'reliable');

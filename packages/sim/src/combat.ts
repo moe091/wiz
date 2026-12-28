@@ -3,6 +3,7 @@ import { SUBPX, idiv, isqrt } from './fixed.js';
 import type { SpawnDef } from './map.js';
 import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
+import { inArea } from './shrines.js';
 import { TerrainHit, type SpellDef } from './spells.js';
 import { HP_FRACTIONS } from './upgrades.js';
 import { NO_SIDE, isAlly, type PlayerState, type ProjectileState } from './state.js';
@@ -27,13 +28,20 @@ function isVulnerable(p: Readonly<PlayerState>): boolean {
 /** Nobody respawns with an opponent closer than this, if it can be helped: about what fits on a screen. */
 const SPAWN_CLEARANCE = 700 * SUBPX;
 
+function spawnsNow({ map, state, cfg }: StepContext): readonly SpawnDef[] {
+  const { shrine } = state, area = shrine?.opensIn === 0 ? map.shrines[shrine.area] : undefined;
+  const outside = area ? map.spawns.filter((s) => !inArea(area, s.x, s.y, cfg)) : [];
+  return outside.length > 0 ? outside : map.spawns;
+}
+
 /**
- * A random spawn with no opponent near, or else the one furthest from any.
+ * A random spawn with no opponent near, or else the one furthest from any,
+ * never in the shrine being fought over.
  * Goes through them in order from a random start, so that an opponent the
  * client guessed slightly wrong rarely changes the outcome.
  */
 function pickSpawn(ctx: StepContext, p: PlayerState): SpawnDef {
-  const { spawns } = ctx.map, start = nextInt(ctx.state, spawns.length);
+  const spawns = spawnsNow(ctx), start = nextInt(ctx.state, spawns.length);
   let best = spawns[start]!, most = -1;
   for (let i = 0; i < spawns.length; i++) {
     const s = spawns[(start + i) % spawns.length]!;
@@ -95,7 +103,8 @@ export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
   p.hp = 0;
   p.hpFrac = 0;
   p.lastHitBy = attacker; // clients read the killer from it: nobody, when crushed
-  p.respawnTicks = Math.max(1, ctx.statsOf(p).respawnTicks);
+  const { lateRespawnTicks, lateAfterTicks } = ctx.rules;
+  p.respawnTicks = Math.max(1, ctx.statsOf(p).respawnTicks + idiv(lateRespawnTicks * Math.min(ctx.tick, lateAfterTicks), lateAfterTicks));
   p.deaths++;
   p.vx = p.vy = 0;
   p.dashTicks = 0;

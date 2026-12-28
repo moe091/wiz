@@ -5,6 +5,7 @@ import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import type { RenderView } from '../core/RenderView.js';
 import type { Session } from '../core/Session.js';
 import { CameraController } from './CameraController.js';
+import { edgePoint } from './viewport.js';
 import { css, mapBounds, toPx, vivid } from './draw.js';
 import { playerColor } from './players/PlayerBodies.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
@@ -148,6 +149,21 @@ export class GameScene extends Phaser.Scene {
       x: bounds.left + (cam.x + (wx - cam.worldView.x) * cam.zoom) * scale,
       y: bounds.top + (cam.y + (wy - cam.worldView.y) * cam.zoom) * scale,
     };
+  }
+
+  /**
+   * Where on the page (client pixels) to point a player to the shrine: at the
+   * edge of the view, and at which angle. Null when they are in it or can see
+   * the middle of it.
+   */
+  shrinePointer(playerId: number): { x: number; y: number; angle: number } | null {
+    const v = this.lastView, pose = v?.players.get(playerId);
+    if (!v?.shrine || !pose) return null;
+    const { area } = v.shrine, cam = this.cameras.main, bounds = this.game.canvas.getBoundingClientRect(), scale = bounds.width / this.scale.width;
+    const px = pose.x + toPx(v.playerConfig.width) / 2, py = pose.y + toPx(v.playerConfig.height) / 2;
+    if (px >= area.x && px < area.x + area.w && py >= area.y && py < area.y + area.h) return null;
+    const at = edgePoint((area.x + area.w / 2 - cam.midPoint.x) * cam.zoom, (area.y + area.h / 2 - cam.midPoint.y) * cam.zoom, cam.width, cam.height);
+    return at && { x: bounds.left + (cam.x + at.x) * scale, y: bounds.top + (cam.y + at.y) * scale, angle: at.angle };
   }
 
   /** The world position (px) under a point on the page (client pixels). Null before the first frame. */

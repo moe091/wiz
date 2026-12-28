@@ -79,7 +79,7 @@ function setup({ roundTicks = 600, maxLobbies = 5, rules = {} as Partial<MatchRu
   const server = new GameServer({
     onError: (e) => errors.push(e), maxLobbies,
     openByTicket: (t) => t.startsWith('open:') ? {
-      id: t.slice(5), create: () => new MatchLobby({ id: t.slice(5), name: 'M', mode: shrineBattle(roundTicks), level: level1, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 60, rules: { roundPoints: [1], draftTicks: 10, ...rules } }),
+      id: t.slice(5), create: () => new MatchLobby({ id: t.slice(5), name: 'M', mode: shrineBattle({ roundTicks }), level: level1, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 60, rules: { roundPoints: [1], draftTicks: 10, ...rules } }),
     } : null,
   });
   const join = (name: string, ticket = 'm') => {

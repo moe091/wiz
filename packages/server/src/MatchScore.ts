@@ -67,5 +67,5 @@ export class MatchScore {
 }
 
 const sum = (a: ScoreRow, b?: ScoreRow): ScoreRow => (!b ? a : {
-  playerId: a.playerId, kills: a.kills + b.kills, deaths: a.deaths + b.deaths, assists: a.assists + b.assists, damage: a.damage + b.damage,
+  playerId: a.playerId, kills: a.kills + b.kills, deaths: a.deaths + b.deaths, assists: a.assists + b.assists, damage: a.damage + b.damage, shrines: a.shrines + b.shrines,
 });

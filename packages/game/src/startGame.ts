@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
+import { TICK_RATE } from '@wiz/sim';
 import { pathfinder, senseFor, type BotDifficulty, type BotSense } from '@wiz/server';
+import { sideCss, sideLook } from './core/modes.js';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
 import {
@@ -13,7 +15,7 @@ import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene, type SceneLayer } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { AbilityBar, DraftUi, HurtPulse, KillBanner, MatchEndUi, MatchUi, RoomUi } from './ui/index.js';
+import { AbilityBar, DraftUi, HurtPulse, KillBanner, MatchEndUi, MatchUi, RoomUi, ShrineUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -67,6 +69,7 @@ class Stage {
   private readonly inputs: LocalInputs;
   private readonly hurt: HurtPulse;
   private readonly banner: KillBanner;
+  private readonly shrine: ShrineUi;
   private aimPlayer = 0;
   /** The autopilot's way around the level. */
   private readonly finds = pathfinder(Date.now() | 0);
@@ -90,7 +93,8 @@ class Stage {
     const abilities = new AbilityBar($('ui'));
     this.hurt = new HurtPulse($('ui'));
     this.banner = new KillBanner($('ui'));
-    cleanup.push(() => this.hurt.dispose(), () => this.banner.dispose());
+    this.shrine = new ShrineUi($('ui'));
+    cleanup.push(() => this.hurt.dispose(), () => this.banner.dispose(), () => this.shrine.dispose());
     cleanup.push(everyFrame(() => abilities.update(this.scene?.abilities() ?? [])), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
@@ -99,16 +103,22 @@ class Stage {
     });
   }
 
-  /** Tells the UI what happens to local players: damage taken, kills and deaths. */
-  private feedbackLayer(): SceneLayer {
+  /** Tells the UI what happens to local players: damage taken, kills and deaths, and to the shrines. */
+  private feedbackLayer(level: MapEntry): SceneLayer {
+    const shrineName = (area: number): string => level.shrineNames?.[area] ?? 'Shrine';
     return {
       create: () => {},
       update: ({ view, events }, frameMs) => {
         const taken = events.reduce((sum, e) => sum + (e.type === 'hit' && view.localPlayerIds.includes(e.player) ? e.value : 0), 0);
         const me = view.players.get(this.aimPlayer)?.state;
         this.hurt.update(me ? taken / view.statsOf(me).maxHp : 0, frameMs);
+        this.banner.respawning(me && me.respawnTicks > 0 ? Math.ceil(me.respawnTicks / TICK_RATE) : null);
+        const { shrine } = view;
+        this.shrine.update(me ? shrine : null, shrine ? shrineName(shrine.state.area) : '', new Set([...view.players.values()].map((p) => p.state.side)).size, this.scene?.shrinePointer(this.aimPlayer) ?? null);
         const name = (id: number): string => view.names.get(id) ?? `Player ${id + 1}`;
         for (const e of events) {
+          if (e.type === 'shrineOpen') this.banner.announce(`The ${shrineName(e.value)} is open`);
+          if (e.type === 'shrineClaim') this.banner.announce(`${sideLook(e.other).name} claimed the ${shrineName(e.value)}`, sideCss(e.other));
           if (e.type !== 'death') continue;
           const credited = e.other >= 0 && e.other !== e.player;
           if (view.localPlayerIds.includes(e.player)) this.banner.died(credited ? name(e.other) : null);
@@ -123,7 +133,7 @@ class Stage {
     const view = this.scene?.view;
     if (!view || !this.scene) return null;
     const nav = this.finds(this.scene.loop.session.map, view.playerConfig);
-    return senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig, nav);
+    return senseFor([...view.players.values()].map((p) => p.state), this.aimPlayer, view.playerConfig, nav, view.shrine?.state);
   }
 
   /** Builds a level ahead of time, showing it empty. That freezes the page for a moment, so do it when nobody is playing. */
@@ -144,7 +154,7 @@ class Stage {
     const loop = new GameLoop(session, this.inputs, undefined, now);
     const scene = new GameScene({
       loop, level, graphics, character: PLAYER_CHARACTER, 
-      layers: [this.feedbackLayer(), ...(debug ? [new DebugTools(level.labels, $('hud'))] : [])],
+      layers: [this.feedbackLayer(level), ...(debug ? [new DebugTools(level.labels, $('hud'))] : [])],
     });
     this.lookPanel?.dispose();
     if (debug && graphics === 'sprites') {

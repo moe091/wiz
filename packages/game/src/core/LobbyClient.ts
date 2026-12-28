@@ -102,6 +102,8 @@ export class LobbyClient implements ServerLink {
   private readonly conn: Connection;
   private readonly inbox: Uint8Array[] = [];
   private rows: readonly ScoreRow[] = [];
+  /** Team points that win the round, or 0 when it goes by time. */
+  pointsToWin = 0;
   private endTick = 0;
   private nextAt = 0;
   private helloAt = -1;
@@ -286,6 +288,7 @@ export class LobbyClient implements ServerLink {
       ...(this.options.tuning ? { tuning: this.options.tuning } : {}),
     });
     this.endTick = m.endTick;
+    this.pointsToWin = m.pointsToWin;
     this.modeId = m.modeId;
     this.rows = [];
     this.sides = [];

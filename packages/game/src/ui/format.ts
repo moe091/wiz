@@ -63,3 +63,13 @@ export function fadeHurt(level: number, ms: number): number {
   const left = level * Math.exp(-ms / 170);
   return left < 0.01 ? 0 : left;
 }
+
+/**
+ * What part of the bar is filled (%). Between two sides it grows from the
+ * middle, to the right for side 0 and to the left for side 1. Between more
+ * there are not enough directions: it grows from the left for everybody.
+ */
+export function shrineFill(side: number, progress: number, sides: number): { from: number; width: number } {
+  if (sides > 2) return { from: 0, width: progress * 100 };
+  return { from: side === 1 ? 50 - progress * 50 : 50, width: progress * 50 };
+}

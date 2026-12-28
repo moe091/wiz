@@ -17,9 +17,9 @@ This is the smallest version that can tell us whether the idea is fun. The rules
 |---|---|
 | Room: join by link, pick sides, host starts | as long as needed |
 | First upgrades | 30 s |
-| Round | 3 min |
+| Round, until a side has 200 points | 3 to 5 min for teams, 10 min or more for 1v1 and solo (bots) |
 | Break: results, then upgrades | 10 s + 30 s |
-| … five rounds, four breaks | about 18 min in all |
+| … five rounds, four breaks | about 20 to 30 min in all for teams |
 | Final results, then back to the room | as long as you like |
 
 ## Sides
@@ -32,17 +32,17 @@ This is the smallest version that can tell us whether the idea is fun. The rules
 ## Rounds
 
 ### Team points
-The side with the most team points when time runs out wins the round.
+The first side with **200 team points** wins the round at once. There is no time limit.
 
 | | Points for the side |
 |---|---|
-| Claiming a shrine | 100 |
+| Claiming a shrine | 50 |
 | Killing an enemy | 5 |
 | Damage to enemies | 1 per 20, counted over the whole side |
 
-A kill is worth about 10 with its damage included, so one shrine equals about ten kills. Shrines should decide most rounds and kills the close ones.
+A kill is worth about 10 with its damage included, so one shrine equals about five kills.
 
-If points are level, the side with more shrines wins, then the one with more kills. Still level: nobody wins the round.
+If two sides get there at the same moment, the one with more points wins. If those are level too, the side with more shrines wins, then the one with more kills. Still level: nobody wins the round.
 
 ### Shrines
 **Where.** Each level has three shrine areas, and only one is active at a time.
@@ -64,14 +64,14 @@ If points are level, the side with more shrines wins, then the one with more kil
 - A shrine stays active until it is claimed. Unfinished progress is worth nothing when the round ends.
 
 **Reward**, when the bar is full:
-- 100 team points.
+- 50 team points.
 - The whole side gets a **simple buff for 30 s**, such as movement speed, 10% lifesteal or 1 health per second.
 - Each player of that side **in the zone at that moment** gets a random piece of equipment. It is usually a small bonus and very rarely a great one. This may turn out to be too much, so it must be easy to switch off.
 
 **Equipment won in a fight** is put on without asking: if its slot is empty, or if it is of higher quality than what is there. Otherwise it is lost. No menus while playing.
 
 ### Death
-You respawn after a wait that grows evenly from 4 s at the start of the round to 10 s at the end, so late kills open a real chance to take the shrine. You come back outside the active zone, away from enemies and within about 10 s of the fight.
+You respawn after a wait that grows evenly from 4 s at the start of the round to 10 s after 3 minutes, and then stays there, so late kills open a real chance to take the shrine. You come back outside the active zone, away from enemies and within about 10 s of the fight.
 
 ### Winning the match
 Round wins are worth **1, 1, 2, 2 and 3**. The side with the most wins the match, so comebacks stay possible and finished builds matter most.
@@ -153,8 +153,8 @@ What such a level needs:
 - Getting from one to the next takes 5 to 12 s (measured with bots), so nobody misses a shrine because of where they were.
 
 ## What players need to see
-- **Shrine:** where the next one is and when it opens, who is ahead, how many are inside, and an arrow when it is off screen.
-- **Score:** team points, rounds won and time left.
+- **Shrine:** where the next one is and when it opens, who is ahead, how many are inside, and an arrow when it is off screen. The area itself is purple and only turns a side's colour once that side has half the progress; the progress is a bar at the top (blue to the left, red to the right, or one bar for all with more than two sides).
+- **Score:** team points, how many win the round, and rounds won.
 - **Death:** what killed you, by whom, and how long until you are back.
 - **Upgrades:** each option readable in about 2 seconds, with its type and rarity.
 
@@ -181,13 +181,13 @@ The rules in `ARCHITECTURE.md` apply, including the checklist in section 6.
 | Part | Where | Notes |
 |---|---|---|
 | Sides | Sim | Decides who can be hurt and who counts in a zone, so it is sim state |
-| Shrine | Sim | Timers, active area and progress. The client shows progress and claims only from snapshots, because it can't know where others really are |
+| Shrine | Sim | Built: `shrines.ts`, switched on by the mode through `SimConfig.rules`. Timers, active area and progress. The client shows progress and claims only from snapshots, because it can't know where others really are |
 | Team points, round winner | Game server | From sim events, like today's `Scoreboard` |
 | Match: rounds won, builds, breaks | Game server | Built: `MatchLobby` goes from phase to phase, `MatchScore` and `Drafts` hold the rules. A `Round` stays one fresh sim |
 | Upgrade options and picks | Game server | Built: `Drafts` rolls the options and checks each pick. Clients only send "option 2" |
 | Builds during a round | Sim | Built for upgrades: the state holds their ids and `statsOf` derives the stats. Equipment and buffs change mid-round, so they go the same way |
 | Rooms | Main server and game server | Built: `Room` (who sits where), `MatchLobby`, signed tickets. See `ARCHITECTURE.md`, sections 2 and 3 |
-| Bots | Game server | Must go for shrines, leave teammates alone, use any spell they are given and pick upgrades |
+| Bots | Game server | Built: they go for shrines (`Navigator.plan` with an area), leave teammates alone and pick upgrades. To come: any spell they are given |
 
 **Upgrades are one general system, not a special case each.** Most change a stat. The rest react to an event (hit, kill, taking damage, dash). See "Things to watch" in `IDEAS.md`.
 
@@ -195,17 +195,18 @@ The rules in `ARCHITECTURE.md` apply, including the checklist in section 6.
 Each step ends in something to play.
 
 1. **Rooms and sides. Built.** Create a match, share the link, pick sides, add bots, start. Team colours, no damage to your own side, points for kills and damage.
-2. **The whole match. Built.** Five rounds, the match score, and the upgrade screen before each with the placeholder upgrades. Everybody has their own stats. Not in yet: rarity, the option that fits your build, and respawns that get slower.
-3. **The level with its three shrine areas,** and places for each side to start together. **Built.** The areas are in the map (`shrines`), but nothing uses them yet.
-4. **Shrines,** and bots that play for them. *Test with friends: is fighting over a shrine fun?*
+2. **The whole match. Built.** Five rounds, the match score, and the upgrade screen before each with the placeholder upgrades. Everybody has their own stats. Not in yet: rarity and the option that fits your build.
+3. **The level with its three shrine areas,** and places for each side to start together. **Built.**
+4. **Shrines,** and bots that play for them. **Built,** without the rewards of step 6. The numbers are in `packages/sim/src/rules.ts` (timing, progress) and `packages/server/src/GameMode.ts` (points, respawn wait). *Test with friends: is fighting over a shrine fun?*
 5. **Real upgrades:** spell slots, spells, equipment and talents, designed together. *Test: do people ask for another match?*
 6. **Shrine rewards:** equipment and side buffs, using the same system.
 
 If a test fails, change the rules before adding content.
 
 ## Still open
-- **Player score:** what earns it, separately from team points. For now 5 per kill, 3 per assist and 1 per 20 damage, and every 15 is one more option (about 1 or 2 kills). It should reward time spent in the zone and helping teammates, not only kills.
+- **Player score:** what earns it, separately from team points. For now 15 for being in a shrine when your side claims it, 5 per kill, 3 per assist and 1 per 20 damage, and every 15 is one more option (about 1 or 2 kills). Time spent defending or contesting a shrine earns nothing yet.
 - **Does playing well snowball?** Up to 8 options against 3 is a real advantage, and so is shrine equipment. If leaders run away with matches, narrow the range first, then reduce the equipment.
 - **Are the zones the right size?** If players can hide in a corner of a zone and still count, make it smaller than the area around it.
-- **Should a contested shrine extend the round?** Not for now.
+- **Are shrines claimed often enough?** Hard bots, 3 min rounds, 6 rounds each, average claims per round at 10% / 15% / 20% per pulse: 1v1 0.8 / 1.5 / 1.7, 2v2 0.8 / 1.3 / 2.2, 3v3 1.8 / 2.0 / 3.2, 2v2v2 0.2 / 0.5 / 0.7, five solo 0 / 0 / 0.3. We hoped for about three. It is at the agreed 10% until people have played it. With more than two sides more is needed than a faster bar.
+- **How long are rounds?** To 200 points, hard bots, 8 rounds each: 1v1 10.5 min (7.5 to 14), 2v2 4.8, 3v3 2.7, 2v2v2 5.1, five solo 11.5. Five rounds of 1v1 would take most of an hour. The goal could depend on the number of players.
 - **The starting secondary spell**, and all specific upgrades.

@@ -8,16 +8,18 @@
  */
 export type SimEventType =
   | 'jump' | 'land' | 'dash' | 'dropThrough' | 'crushed'
-  | 'cast' | 'explode' | 'hit' | 'death' | 'respawn';
+  | 'cast' | 'explode' | 'hit' | 'death' | 'respawn'
+  /** A shrine opened, a side claimed one, and one for each of its players who were there. */
+  | 'shrineOpen' | 'shrineClaim' | 'shrineHelp';
 
 export interface SimEvent {
   readonly tick: number;
   readonly type: SimEventType;
-  /** Subject: the jumper, caster, damaged player, the dead. For 'explode', the caster. */
+  /** Subject: the jumper, caster, damaged player, the dead. For 'explode', the caster. -1 when it is about nobody in particular. */
   readonly player: number;
-  /** Counterpart: attacker for 'hit'/'death' (-1 if none), SpellId for 'cast'/'explode', else -1. */
+  /** Counterpart: attacker for 'hit'/'death' (-1 if none), SpellId for 'cast'/'explode', the side for 'shrineClaim'/'shrineHelp', else -1. */
   readonly other: number;
-  /** Health removed ('hit'), the projectile's spawnTick ('explode': with the caster, that identifies it), else 0. */
+  /** Health removed ('hit'), the projectile's spawnTick ('explode': with the caster, that identifies it), the area (all about shrines), else 0. */
   readonly value: number;
   /** World position for 'explode' and 'hit' (units), else 0. */
   readonly x: number;

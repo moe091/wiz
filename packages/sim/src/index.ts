@@ -6,6 +6,8 @@ export * from './hash.js';
 export * from './input.js';
 export * from './map.js';
 export * from './rng.js';
+export * from './rules.js';
+export { inArea, playersInside } from './shrines.js';
 export * from './sim.js';
 export * from './spells.js';
 export * from './upgrades.js';

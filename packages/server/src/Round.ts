@@ -1,6 +1,6 @@
 import { NO_SIDE, Simulation, compileMap, type CompiledMap, type InputFrame, type MapDef, type PlayerConfig, type PlayerOptions } from '@wiz/sim';
 import type { ScoreRow, SideScore, Winner } from '@wiz/protocol';
-import type { GameMode } from './GameMode.js';
+import type { GameMode, SideTotals } from './GameMode.js';
 import { Scoreboard } from './Scoreboard.js';
 
 /** A level as the server needs it. Every MapEntry is one. */
@@ -38,15 +38,20 @@ export class Round {
     this.number = o.number;
     this.level = o.level;
     this.mode = o.mode;
-    this.sim = new Simulation(compiledMap(o.level.def), { seed: o.seed, config: { player: o.config ?? {} } });
+    this.sim = new Simulation(compiledMap(o.level.def), {
+      seed: o.seed, config: { ...o.mode.config, player: { ...o.mode.config?.player, ...o.config } },
+    });
   }
 
-  get endTick(): number {
+  /** Null without a time limit. */
+  get endTick(): number | null {
     return this.mode.roundTicks;
   }
 
   get over(): boolean {
-    return this.sim.tick >= this.endTick || (this.mode.isDecided?.(this.ranked()) ?? false);
+    const { endTick } = this, { pointsToWin = Infinity } = this.mode;
+    if (endTick !== null && this.sim.tick >= endTick) return true;
+    return (this.rankedSides()[0]?.points ?? 0) >= pointsToWin || (this.mode.isDecided?.(this.ranked()) ?? false);
   }
 
   addPlayer(id: number, setup: PlayerOptions = {}): void {
@@ -76,22 +81,22 @@ export class Round {
     return this.rankedSides().map(({ side, points }) => ({ side, points }));
   }
 
-  /** Nobody when the top is tied or nobody played. With equal points, the side with more kills wins. */
+  /** Nobody when the top is tied or nobody played. With equal points, more shrines and then more kills win. */
   winner(): Winner {
     if (this.mode.teamPoints) {
       const [first, second] = this.rankedSides();
-      const tied = first && second && first.points === second.points && first.kills === second.kills;
+      const tied = first && second && first.points === second.points && first.shrines === second.shrines && first.kills === second.kills;
       return { playerId: -1, side: first && !tied ? first.side : -1 };
     }
     return { playerId: this.bestPlayer(), side: -1 };
   }
 
-  private rankedSides(): (SideScore & { readonly kills: number })[] {
+  private rankedSides(): (SideScore & SideTotals)[] {
     const { teamPoints } = this.mode;
     if (!teamPoints) return [];
     return [...this.scoreboard.sides()]
-      .map(([side, t]) => ({ side, points: teamPoints(t), kills: t.kills }))
-      .sort((a, b) => b.points - a.points || b.kills - a.kills || a.side - b.side);
+      .map(([side, t]) => ({ ...t, side, points: teamPoints(t) }))
+      .sort((a, b) => b.points - a.points || b.shrines - a.shrines || b.kills - a.kills || a.side - b.side);
   }
 
   /** -1 when the top is tied or nobody played. */

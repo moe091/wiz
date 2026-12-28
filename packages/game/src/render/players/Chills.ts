@@ -5,29 +5,84 @@ import { toPx } from '../draw.js';
 import type { Fire } from '../Fire.js';
 import { spellLook } from '../spellLooks.js';
 import { glowTexture, spikeTexture } from '../textures.js';
+import { chill, isDead } from './PlayerBodies.js';
 
 /** Over the players (10): it has to be seen that they were hit. */
-const DEPTH = 13;
+const DEPTH = 13, BEHIND = 9;
 const CRYSTALS = 8;
 const REACH = 38;
-/** Chance per second of a flake falling off a chilled player. */
-const FLAKES = 9;
+/** Per second and chilled player: flakes and puffs of cold mist coming off them. */
+const FLAKES = 16, PUFFS = 26;
+/** Paler than any side, so that it reads as frost on all of them. */
+const MIST = [0xeafcff, 0xbdf0ff, 0x8fdcff];
+/** Icicles hanging in the air around a chilled player: how many, how far out (px) and how fast they circle (radians per ms). */
+const SHARDS = 5, ORBIT = 27, SPIN = 0.0022;
 
-/** Frost bursting from players as something cold hits them, and flakes coming off them while it slows them. From state, so the same for everybody. */
+interface Aura {
+  readonly glow: Phaser.GameObjects.Image;
+  readonly shards: readonly Phaser.GameObjects.Image[];
+}
+
+/**
+ * Frost bursting from players as something cold hits them, and while it slows
+ * them an icy glow, mist and icicles circling them. Their own colour stays:
+ * it says whose side they are on. From state, so the same for everybody.
+ */
 export class Chills {
   private readonly left = new Map<number, number>();
 
-  constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {}
+  private readonly auras = new Map<number, Aura>();
+  private readonly mist: Phaser.GameObjects.Particles.ParticleEmitter;
 
-  update(view: RenderView, frameMs: number): void {
+  constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {
+    const glow = glowTexture(scene), px = scene.textures.getFrame(glow).width;
+    this.mist = scene.add.particles(0, 0, glow, {
+      emitting: false, maxAliveParticles: 400, color: MIST, lifespan: { min: 500, max: 1000 },
+      speedX: { min: -16, max: 16 }, speedY: { min: -55, max: -20 },
+      scale: { start: 20 / px, end: 52 / px }, alpha: { start: 0.55, end: 0 },
+    }).setDepth(DEPTH);
+  }
+
+  update(view: RenderView, frameMs: number, timeMs: number): void {
     const w = toPx(view.playerConfig.width), h = toPx(view.playerConfig.height);
     for (const [id, { x, y, state }] of view.players) {
       const { slowTicks } = state, before = this.left.get(id) ?? 0;
       this.left.set(id, slowTicks);
       if (slowTicks > before) this.burst(x + w / 2, y + h / 2); // only a hit makes it go up
-      else if (slowTicks > 0 && Math.random() < (FLAKES * frameMs) / 1000) this.fire.sparks(SpellId.IceSpikes, x + w / 2, y + h * Math.random(), 1, w * 0.6);
+      const cold = isDead(state) ? 0 : chill(state);
+      this.aura(id, x + w / 2, y + h / 2, cold, timeMs);
+      if (cold === 0) continue;
+      const often = (perSecond: number): boolean => Math.random() < (perSecond * cold * frameMs) / 1000;
+      if (often(FLAKES)) this.fire.sparks(SpellId.IceSpikes, x + w / 2, y + h * Math.random(), 1, w * 0.8);
+      if (often(PUFFS)) this.mist.emitParticleAt(x + w * (Math.random() * 1.6 - 0.3), y + h * (0.3 + 0.7 * Math.random()));
     }
-    for (const id of this.left.keys()) if (!view.players.has(id)) this.left.delete(id);
+    for (const id of this.left.keys()) {
+      if (view.players.has(id)) continue;
+      this.left.delete(id);
+      this.aura(id, 0, 0, 0, 0);
+    }
+  }
+
+  /** @param cold 0..1; without any it goes away */
+  private aura(id: number, x: number, y: number, cold: number, timeMs: number): void {
+    let a = this.auras.get(id);
+    if (cold === 0) {
+      if (a) for (const image of [a.glow, ...a.shards]) image.destroy();
+      this.auras.delete(id);
+      return;
+    }
+    const { scene } = this;
+    if (!a) {
+      const glow = scene.add.image(x, y, glowTexture(scene)).setTint(MIST[2]!).setBlendMode(Phaser.BlendModes.ADD).setDepth(BEHIND).setDisplaySize(150, 150);
+      const shards = Array.from({ length: SHARDS }, () => scene.add.image(x, y, spikeTexture(scene)).setDisplaySize(8, 20));
+      this.auras.set(id, (a = { glow, shards }));
+    }
+    a.glow.setPosition(x, y).setAlpha(0.9 * cold);
+    a.shards.forEach((shard, i) => {
+      const angle = timeMs * SPIN + (i / SHARDS) * Math.PI * 2, front = Math.sin(angle) > 0;
+      // A flat circle seen from the side: half the time behind the player.
+      shard.setPosition(x + Math.cos(angle) * ORBIT, y + 4 + Math.sin(angle) * 9).setDepth(front ? DEPTH : BEHIND).setAlpha(cold * (front ? 1 : 0.6));
+    });
   }
 
   /** A star of ice crystals shooting out, in a flash and a ring of frost. */

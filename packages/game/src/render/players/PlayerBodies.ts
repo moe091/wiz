@@ -23,9 +23,8 @@ export const playerColor = ({ id, side }: Readonly<PlayerState>): number =>
 
 export const isDead = (p: Readonly<PlayerState>): boolean => p.respawnTicks > 0;
 
-/** How strongly a player is tinted blue for being slowed, 0..1. Thaws at the end. */
+/** How cold a slowed player is, 0..1. Thaws at the end. Never shown by their own colour: that is their side's (see Chills). */
 export const chill = (p: Readonly<PlayerState>): number => Math.min(1, p.slowTicks / 20);
-export const CHILL_COLOR = 0x3d9bff;
 
 /** Blinking while spawn-protected: the alpha for this moment. */
 export function spawnBlink(p: Readonly<PlayerState>, timeMs: number): number {

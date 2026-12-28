@@ -1,6 +1,7 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
+import { DEFAULT_RULES, RULES_KEYS, checkRules, type RulesConfig } from './rules.js';
 import { MAX_STAT_CHANGES, UPGRADES, checkUpgrades, type StatChange, type UpgradeDef } from './upgrades.js';
 
 /**
@@ -98,6 +99,7 @@ export interface SimConfig {
   readonly upgrades: readonly UpgradeDef[];
   /** What a player has equipped unless addPlayer says otherwise. One entry per slot. */
   readonly loadout: Loadout;
+  readonly rules: RulesConfig;
 }
 
 export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.IceSpikes];
@@ -164,6 +166,7 @@ export interface ConfigOverrides {
   /** Replaces the upgrade list (indexed by UpgradeId). */
   upgrades?: readonly UpgradeDef[];
   loadout?: Loadout;
+  rules?: Partial<RulesConfig>;
 }
 
 export const MAX_SPELLS = 32;
@@ -205,7 +208,9 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   });
   const upgrades = (overrides.upgrades ?? UPGRADES).map((u) => u.map((c) => ({ ...c })));
   checkUpgrades(upgrades);
-  return { player, spells, upgrades, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
+  const rules = { ...DEFAULT_RULES, ...overrides.rules };
+  checkRules(rules);
+  return { rules, player, spells, upgrades, loadout: normalizeLoadout(overrides.loadout ?? DEFAULT_LOADOUT, spells.length) };
 }
 
 /**
@@ -229,10 +234,10 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 16;
+export const CONFIG_VERSION = 18;
 
 /**
- * Layout: version, player keys, loadout (one per slot), spell count, spells
+ * Layout: version, player keys, rules, loadout (one per slot), spell count, spells
  * (SPELL_KEYS each), upgrade count, upgrades (number of changes, then stat,
  * pct and add of each).
  */
@@ -240,6 +245,7 @@ export function writeConfig(cfg: SimConfig): Int32Array {
   return Int32Array.from([
     CONFIG_VERSION,
     ...PLAYER_CONFIG_KEYS.map((k) => cfg.player[k]),
+    ...RULES_KEYS.map((k) => cfg.rules[k]),
     ...cfg.loadout,
     cfg.spells.length,
     ...cfg.spells.flatMap((s) => SPELL_KEYS.map((k) => s[k])),
@@ -251,18 +257,19 @@ export function writeConfig(cfg: SimConfig): Int32Array {
 /** Validates like makeConfig; throws on a version or length mismatch. */
 export function readConfig(data: Int32Array): SimConfig {
   if (data[0] !== CONFIG_VERSION) throw new RangeError(`config version ${data[0]} != ${CONFIG_VERSION}`);
-  const loadoutAt = 1 + PLAYER_CONFIG_KEYS.length, countAt = loadoutAt + SPELL_SLOTS.length, spellsAt = countAt + 1;
+  const rulesAt = 1 + PLAYER_CONFIG_KEYS.length, loadoutAt = rulesAt + RULES_KEYS.length, countAt = loadoutAt + SPELL_SLOTS.length, spellsAt = countAt + 1;
   const n = data[countAt] ?? -1;
   if (n < 0 || n > MAX_SPELLS || data.length <= spellsAt + n * SPELL_KEYS.length) throw new RangeError('config length mismatch');
   const player: Partial<Record<keyof PlayerConfig, number>> = {};
   PLAYER_CONFIG_KEYS.forEach((k, i) => (player[k] = data[1 + i]!));
+  const rules = Object.fromEntries(RULES_KEYS.map((k, i) => [k, data[rulesAt + i]!]));
   const spells: SpellDef[] = [];
   for (let j = 0; j < n; j++) {
     const s: Partial<Record<keyof SpellDef, number>> = {};
     SPELL_KEYS.forEach((k, i) => (s[k] = data[spellsAt + j * SPELL_KEYS.length + i]!));
     spells.push(s as SpellDef);
   }
-  return makeConfig({ player, spells, upgrades: readUpgrades(data, spellsAt + n * SPELL_KEYS.length), loadout: [...data.subarray(loadoutAt, countAt)] });
+  return makeConfig({ player, rules, spells, upgrades: readUpgrades(data, spellsAt + n * SPELL_KEYS.length), loadout: [...data.subarray(loadoutAt, countAt)] });
 }
 
 /** The rest of the data, from `at` on. makeConfig checks what the numbers mean. */

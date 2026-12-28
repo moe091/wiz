@@ -1,4 +1,4 @@
-import { SUBPX, shapeOverlapsBox, type CompiledMap, type PlayerConfig, type PlayerState } from '@wiz/sim';
+import { SUBPX, inArea, shapeOverlapsBox, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState } from '@wiz/sim';
 
 /*
  * How bots find their way: the level as a coarse grid of places a player fits
@@ -31,6 +31,7 @@ export class NavGrid {
   /** Per cell: whether a player fits, and how far down the nearest thing to stand on is. */
   private readonly open: Uint8Array;
   private readonly height: Int32Array;
+  private readonly areas = new Map<AreaDef, readonly number[]>();
 
   constructor(map: CompiledMap, player: PlayerConfig) {
     const all = map.solids.filter((s) => !s.path), walls = all.filter((s) => !s.oneWay);
@@ -82,6 +83,19 @@ export class NavGrid {
 
   center(cell: number): { x: number; y: number } {
     return { x: this.x + ((cell % this.cols) + 0.5) * CELL, y: this.y + (Math.floor(cell / this.cols) + 0.5) * CELL };
+  }
+
+  /** Every cell in an area with something to stand on. */
+  standing(a: AreaDef): readonly number[] {
+    let cells = this.areas.get(a);
+    if (!cells) {
+      cells = Array.from(this.open.keys()).filter((i) => {
+        const { x, y } = this.center(i);
+        return this.open[i] === 1 && this.standable(i) && x * SUBPX > a.x && x * SUBPX < a.x + a.w && y * SUBPX > a.y && y * SUBPX < a.y + a.h;
+      });
+      this.areas.set(a, cells);
+    }
+    return cells;
   }
 
   /** Something to stand on right below. */
@@ -196,13 +210,28 @@ export interface Heading {
 const REPLAN = 20, AHEAD = 10;
 /** Somebody in sight is chosen over somebody this much closer by foot (in cost). */
 const SIGHT_BONUS = 150;
+/** While holding an area, whoever else is in it comes before all others. */
+const INTRUDER = 100_000;
 /** Somebody in sight and this close (px) is worth stopping for. */
 const NOTICE = 750;
+/** Close enough to where it was going (in cost). */
+const THERE = 30;
 /** How often it goes somewhere else in the level rather than after somebody (%), and the longest it takes over either (ticks). */
 const ROAM = 65, ERRAND = 900;
 
+/** What a bot is up to. */
+export interface Plan {
+  /** Who to fight, if anybody can be reached. */
+  readonly target: Readonly<PlayerState> | null;
+  readonly visible: boolean;
+  readonly heading: Heading;
+  /** Going there matters more than keeping a good distance to the target. */
+  readonly must: boolean;
+}
+
 /**
- * One bot's way around. It goes for whoever is quickest to get to, but in
+ * One bot's way around. With an area to hold it goes there, and then for
+ * opponents inside or else from place to place in it. Otherwise it goes for whoever is quickest to get to, but in
  * between often heads for a random spawn instead: only ever chasing, everybody
  * would end up at the bottom of the level.
  */
@@ -213,48 +242,70 @@ export class Navigator {
   /** The spawn it is on its way to, or -1, and ticks until it makes up its mind again. */
   private roam = -1;
   private errand = 0;
+  /** The area it is holding, and the cell in it that it is on its way to. */
+  private area: AreaDef | null = null;
+  private post = -1;
+  private must = false;
 
   /** @param random an integer in [0, n) */
   constructor(readonly map: CompiledMap, readonly grid: NavGrid, private readonly random: (n: number) => number) {}
 
-  /** Who to go for and where to head to get to them; null when nobody can be reached. */
-  plan(me: Readonly<PlayerState>, others: readonly Readonly<PlayerState>[], cfg: PlayerConfig): { target: Readonly<PlayerState>; visible: boolean; heading: Heading } | null {
+  /**
+   * Who to go for and where to head; null when there is nowhere to go.
+   * @param area to get into and stay in, if there is one
+   */
+  plan(me: Readonly<PlayerState>, others: readonly Readonly<PlayerState>[], cfg: PlayerConfig, area: AreaDef | null = null): Plan | null {
     const { grid } = this;
     const mid = (p: Readonly<PlayerState>): { x: number; y: number } => ({ x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX });
     const at = mid(me);
-    let target = others.find((p) => p.id === this.goal);
+    let target = others.find((p) => p.id === this.goal) ?? null;
+    if (area !== this.area) {
+      this.area = area;
+      this.post = -1;
+      this.replanIn = 0;
+    }
     if (--this.errand <= 0) {
       this.errand = ERRAND;
       this.roam = this.random(100) < ROAM ? this.random(this.map.spawns.length) : -1;
       this.replanIn = 0;
     }
-    if (--this.replanIn <= 0 || !target) {
+    if (--this.replanIn <= 0 || (!target && this.path.length === 0)) {
       this.replanIn = REPLAN + this.random(5); // so that not all bots do it in the same tick
       this.path = [];
-      target = undefined;
+      target = null;
+      this.goal = -1;
       const from = grid.cellAt(at.x, at.y);
       if (from < 0) return null;
       const { cost, prev } = grid.routes(from);
-      let least = Infinity, end = -1;
+      const inside = area !== null && inArea(area, me.x, me.y, cfg);
+      let least = Infinity, end = -1, engaged = false;
       for (const p of others) {
         const q = mid(p), cell = grid.cellAt(q.x, q.y);
         if (cell < 0 || cost[cell]! < 0) continue;
-        const c = cost[cell]! - (grid.sees(at.x, at.y, q.x, q.y) ? SIGHT_BONUS : 0);
-        if (c < least) [least, end, target] = [c, cell, p];
+        const intruder = inside && inArea(area, p.x, p.y, cfg);
+        const c = cost[cell]! - (grid.sees(at.x, at.y, q.x, q.y) ? SIGHT_BONUS : 0) - (intruder ? INTRUDER : 0);
+        if (c < least) [least, end, target, engaged] = [c, cell, p, intruder];
       }
-      if (!target) return null;
-      this.goal = target.id;
-      const to = mid(target);
-      if (this.roam >= 0 && !(Math.hypot(to.x - at.x, to.y - at.y) < NOTICE && grid.sees(at.x, at.y, to.x, to.y))) {
+      this.goal = target?.id ?? -1;
+      this.must = area !== null && !engaged;
+      if (area && this.must) {
+        const spots = grid.standing(area);
+        if (spots.length > 0 && (this.post < 0 || cost[this.post]! < THERE)) this.post = spots[this.random(spots.length)]!;
+        if (this.post >= 0 && cost[this.post]! < 0) this.post = -1; // can't get there: another one next time
+        if (this.post >= 0) end = this.post;
+      }
+      if (end < 0) return null;
+      const to = target && mid(target);
+      if (!area && to && this.roam >= 0 && !(Math.hypot(to.x - at.x, to.y - at.y) < NOTICE && grid.sees(at.x, at.y, to.x, to.y))) {
         const s = this.map.spawns[this.roam]!, spot = grid.cellAt((s.x + cfg.width / 2) / SUBPX, (s.y + cfg.height / 2) / SUBPX);
         if (spot >= 0 && cost[spot]! >= 0) end = spot;
-        if (cost[end]! < 30) this.errand = 0; // there
+        if (cost[end]! < THERE) this.errand = 0; // there
       }
       for (let i = end; i >= 0; i = prev[i]!) this.path.push(i);
       this.path.reverse();
     }
-    const to = mid(target);
-    return { target, visible: grid.sees(at.x, at.y, to.x, to.y), heading: this.heading(at) };
+    const to = target && mid(target);
+    return { target, visible: to !== null && grid.sees(at.x, at.y, to.x, to.y), heading: this.heading(at), must: this.must };
   }
 
   /** Towards the furthest part of the path, within reach, that is straight ahead. */

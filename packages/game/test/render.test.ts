@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, FIREBALL, createPlayer, makeConfig, type PlayerState } from '@wiz/sim';
 import atlas from '../public/assets/characters/player.json';
 import { CHARACTERS } from '../src/render/anim/characters.js';
-import { viewport } from '../src/render/viewport.js';
+import { edgePoint, viewport } from '../src/render/viewport.js';
 import { CAST_POSE_TICKS, PLAYER_ANIMS, aimFacing, isCasting, pickPlayerLook } from '../src/render/anim/playerAnim.js';
 
 const cfg = makeConfig();
@@ -74,6 +74,17 @@ describe('viewport', () => {
     expect(viewport(3200, 800)).toMatchObject({ x: 640, y: 0, w: 1920, h: 800 });
     expect(viewport(500, 1000)).toMatchObject({ x: 0, y: 300, w: 500, h: 400 });
     expect(viewport(0, 0).scale).toBeGreaterThan(0); // a hidden window
+  });
+});
+
+describe('edgePoint', () => {
+  it('points along the way to what is out of view, clear of the edges', () => {
+    expect(edgePoint(100, -50, 1600, 900)).toBeNull();
+    expect(edgePoint(3000, 0, 1600, 900)).toEqual({ x: 1530, y: 450, angle: 0 });
+    const up = edgePoint(100, -2000, 1600, 900)!;
+    expect(up.y).toBeCloseTo(150);
+    expect(Math.atan2(up.y - 450, up.x - 800)).toBeCloseTo(up.angle);
+    expect(edgePoint(0, 2000, 1600, 900)!.y).toBeCloseTo(790);
   });
 });
 

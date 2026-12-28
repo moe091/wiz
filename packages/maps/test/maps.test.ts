@@ -55,6 +55,7 @@ describe('maps', () => {
       expect(Math.max(...group.map((s) => s.x)) - Math.min(...group.map((s) => s.x))).toBeLessThanOrEqual(200 * SUBPX);
     }
     expect(shrines).toHaveLength(3);
+    expect(getMap(DEFAULT_MATCH_MAP_ID).shrineNames).toHaveLength(3);
     shrines.forEach((a, i) => {
       for (const b of shrines.slice(i + 1)) expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
     });

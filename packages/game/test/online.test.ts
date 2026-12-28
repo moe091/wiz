@@ -355,7 +355,7 @@ describe('OnlineSession over a simulated network', () => {
     const cfg = makeConfig();
     link.server.send(encodeServer({ type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 0, snapshotInterval: 1 }), 'reliable');
     link.server.send(encodeServer({
-      type: 'roundStart', round: 1, mapId: 'level1', modeId: 'ffa', endTick: 100, config: writeConfig(cfg), configHash: hashConfig(cfg) ^ 1,
+      type: 'roundStart', round: 1, mapId: 'level1', modeId: 'ffa', endTick: 100, pointsToWin: 0, config: writeConfig(cfg), configHash: hashConfig(cfg) ^ 1,
     }), 'reliable');
     net.update(1);
     lobby.pump(1);
@@ -465,11 +465,69 @@ describe('rounds online', () => {
   });
 });
 
+describe('shrines online', () => {
+  it('are shown as the server has them, with each opening and claim told once, and cost no mispredictions', () => {
+    const { solids, spawns } = arena.def, everywhere = { x: -100_000 * SUBPX, y: -100_000 * SUBPX, w: 200_000 * SUBPX, h: 200_000 * SUBPX };
+    const level = { ...arena, def: { solids, spawns, shrines: [everywhere] } };
+    const mode = { ...shrineBattle({ roundTicks: 3600 }), config: { rules: { shrines: 1, shrineFirstTicks: 300, shrineNextTicks: 60, shrinePulseTicks: 30 } } };
+    const net = new LoopbackNetwork(3), server = new GameServer();
+    const match = server.openLobby(() => new MatchLobby({ id: 'm', name: 'M', mode, level, newBot: () => () => NEUTRAL_INPUT, rules: { roundPoints: [1], draftTicks: 10 } }));
+    let now = 0, loop: GameLoop | null = null;
+    // Allies: a hit by an enemy can't be predicted, with or without shrines.
+    const clients = ['a', 'b'].map((name, i) => {
+      const link = net.connect({ latencyMs: 40, jitterMs: 0, loss: 0 }), next = script(i);
+      server.connect(link.server);
+      let own: GameLoop | null = null;
+      const lobby = new LobbyClient({
+        connection: link.client, ticket: 'm', name, resolveMap: () => level.def,
+        onRound: (session) => {
+          own = new GameLoop(session, { sample: () => [next()] }, new FixedStepper(), () => now);
+          if (i === 0) loop = own;
+        },
+      });
+      return { lobby, frame: (): readonly SimEvent[] => (own ? own.frame(FRAME).events : (lobby.pump(now), [])) };
+    });
+    const told: SimEvent[] = [];
+    const run = (ms: number): void => {
+      const until = now + ms;
+      let frames = Math.floor(now / FRAME);
+      while (now < until) {
+        net.update(++now);
+        for (; frames < Math.floor(now / FRAME); frames++) {
+          server.tick();
+          clients.forEach((c, i) => {
+            const events = c.frame().filter((e) => e.type.startsWith('shrine'));
+            if (i === 0) told.push(...events);
+          });
+        }
+      }
+    };
+    run(300);
+    clients[1]!.lobby.command({ kind: 'side', side: 0 });
+    clients[0]!.lobby.command({ kind: 'addBot', side: 1 });
+    run(300);
+    clients[0]!.lobby.command({ kind: 'start' });
+    run(2500);
+    expect(loop).not.toBeNull();
+    const { session } = clients[0]!.lobby, before = session!.stats.mispredictions;
+    expect(session!.view(1).shrine).toMatchObject({ progress: 0, state: { claims: 0 } });
+    run(14_000);
+    const truth = match.round!.sim.state.shrine!, shown = session!.view(1).shrine!;
+    expect(truth.claims).toBeGreaterThan(0);
+    expect(shown.state.claims).toBe(truth.claims);
+    const claims = told.filter((e) => e.type === 'shrineClaim');
+    expect(claims).toHaveLength(truth.claims);
+    expect(told.filter((e) => e.type === 'shrineOpen').length).toBeGreaterThanOrEqual(truth.claims);
+    expect(new Set(told.map((e) => `${e.type} ${e.tick}`)).size).toBe(told.length);
+    expect(session!.stats.mispredictions).toBe(before);
+  });
+});
+
 describe('a match with a room', () => {
   it('goes from the room into a round without mispredictions among allies, and back to the room', () => {
     const net = new LoopbackNetwork(1), server = new GameServer();
     const match = server.openLobby(() => new MatchLobby({
-      id: 'm', name: 'M', mode: shrineBattle(600), level: arena, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 30, rules: { roundPoints: [1, 1], draftTicks: 120 },
+      id: 'm', name: 'M', mode: shrineBattle({ roundTicks: 600 }), level: arena, newBot: () => () => NEUTRAL_INPUT, intermissionTicks: 30, rules: { roundPoints: [1, 1], draftTicks: 120 },
     }));
     let now = 0;
     const waits: string[] = [];

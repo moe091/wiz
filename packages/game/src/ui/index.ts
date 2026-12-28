@@ -7,3 +7,4 @@ export * from './MatchEndUi.js';
 export * from './MatchUi.js';
 export * from './Menu.js';
 export * from './RoomUi.js';
+export * from './ShrineUi.js';

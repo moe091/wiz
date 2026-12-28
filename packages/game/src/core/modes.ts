@@ -16,6 +16,10 @@ const SIDES: readonly SideLook[] = [
   { name: 'Jade', color: 0x52e08a },
 ];
 
+/** Shrines that no side is close to claiming. */
+export const SHRINE_COLOR = 0xa845ff;
+export const SHRINE_CSS = '#c98bff';
+
 /** How a side is shown, everywhere: players, names, scores. */
 export const sideLook = (side: number): SideLook => SIDES[side % SIDES.length]!;
 export const sideCss = (side: number): string => `#${sideLook(side).color.toString(16).padStart(6, '0')}`;

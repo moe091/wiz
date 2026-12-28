@@ -1,5 +1,6 @@
 import { el } from './dom.js';
 import { coolingPct } from './format.js';
+import { ICONS } from './icons.js';
 
 /** One ability on cooldown, for one local player. */
 export interface Cooldown {
@@ -12,18 +13,6 @@ export interface Cooldown {
   /** CSS colour it glows in when ready. */
   readonly color: string;
 }
-
-const icon = (paths: string): string =>
-  `<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-
-const ICONS = {
-  /** A chevron with speed lines. */
-  dash: icon(`<path stroke-width="4.5" d="M19 13l11 11-11 11"/><path stroke-width="4.5" d="M29 13l11 11-11 11"/>
-  <path stroke-width="3" opacity=".75" d="M8 18h9M5 24h14M8 30h9"/>`),
-  /** Icicles under a drawn line. */
-  spikes: icon(`<path stroke-width="3" opacity=".75" d="M6 15c8-8 14 5 21-1s10-3 15-1"/>
-    <path fill="currentColor" stroke-width="2" d="M8 21h7l-3.5 14zM20.500 20h7l-3.5 21zM33 20h7l-3.5 15z"/>`),
-} as const;
 
 interface Icon {
   readonly root: HTMLElement;

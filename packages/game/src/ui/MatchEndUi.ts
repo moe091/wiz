@@ -2,7 +2,7 @@ import type { LobbyClient, MatchEnd } from '../core/LobbyClient.js';
 import { sideCss, sideLook } from '../core/modes.js';
 import { el } from './dom.js';
 import { earlyEndText, matchResultText } from './format.js';
-import { scoreHead, scoreRows } from './scoreTable.js';
+import { scoreTable } from './scoreTable.js';
 
 export type MatchEndInfo = Pick<LobbyClient, 'dismissMatchEnd' | 'matchEnd' | 'playerId'>;
 
@@ -44,7 +44,7 @@ export class MatchEndUi {
       title,
       ...(early ? [el('p', 'room-status', early)] : []),
       el('div', 'score-card', this.rounds(end)),
-      el('div', 'score-card', el('table', '', scoreHead(), el('tbody', '', ...scoreRows(end.standings, end.sides, this.info.playerId)))),
+      el('div', 'score-card', el('table', '', ...scoreTable(end.standings, end.sides, this.info.playerId))),
       close,
     );
   }

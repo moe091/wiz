@@ -192,6 +192,38 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .round-table .won { color: var(--side); font-weight: 700; }
 .round-table .total { color: var(--ivory); font-size: 20px; font-weight: 700; }
 
+/* The shrine, below the clock and the match score. */
+.shrine { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); display: grid; gap: 2px; justify-items: center; text-shadow: 0 1px 3px #000; }
+.shrine-icon { width: 38px; height: 38px; color: var(--shrine); filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 7px var(--shrine)); }
+.shrine.waiting .shrine-icon { opacity: 0.6; }
+.shrine.close .shrine-icon { animation: shrine-close 0.7s ease-in-out infinite alternate; }
+@keyframes shrine-close { to { transform: scale(1.18); } }
+.shrine.waiting .shrine-row { display: none; }
+.shrine-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 9px; align-items: center; }
+.shrine-line { display: flex; gap: 8px; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.shrine-line b { font-family: Georgia, 'Times New Roman', serif; font-size: 17px; font-weight: 400; color: var(--gold-light); }
+.shrine-bar { position: relative; width: 300px; height: 13px; background: #2b2933; border: 1px solid var(--gold); border-radius: 4px; overflow: hidden; }
+/* Whose end is whose: side 1 on the left, side 0 on the right, nobody's in between. */
+.shrine-bar.duel { background: linear-gradient(90deg, #17395c, #2b2933 42%, #2b2933 58%, #5c211d); }
+.shrine-bar.duel::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--ivory); }
+.shrine-fill { position: absolute; top: 0; bottom: 0; transition: left 0.35s ease-out, width 0.35s ease-out; }
+.shrine-inside { display: flex; gap: 8px; min-width: 14px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shrine-arrow { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+.shrine-arrow-head { position: absolute; width: 0; height: 0; }
+.shrine-arrow-head::before {
+  content: ''; position: absolute; left: -10px; top: -17px; border: 17px solid transparent; border-left: 28px solid var(--shrine); border-right: 0;
+  filter: drop-shadow(0 0 4px #000);
+}
+.shrine-arrow-label {
+  position: absolute; top: 20px; transform: translateX(-50%); white-space: nowrap; font-size: 14px; font-weight: 600;
+  color: var(--shrine); text-shadow: 0 1px 3px #000, 0 0 6px #000; font-variant-numeric: tabular-nums;
+}
+
+.respawn-timer {
+  position: absolute; top: 56%; left: 0; right: 0; text-align: center; color: var(--ivory);
+  font-size: 26px; font-variant-numeric: tabular-nums; text-shadow: 0 2px 4px #000, 0 0 12px #000;
+}
+
 /* Equal sides, so the clock stays in the middle whatever is next to it. */
 .match-top {
   position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
@@ -207,6 +239,12 @@ body:not(.in-game) :is(#left, #help) { display: none; }
   font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums;
   background: rgba(4, 16, 12, 0.8); border-bottom: 2px solid var(--gold); border-radius: 3px;
 }
+.match-goal {
+  display: grid; justify-items: center; padding: 3px 16px; line-height: 1.05; font-variant-numeric: tabular-nums;
+  background: rgba(4, 16, 12, 0.8); border-bottom: 2px solid var(--gold); border-radius: 3px;
+}
+.match-goal small { color: var(--dim); font-size: 11px; }
+.match-goal b { font-size: 22px; font-weight: 600; }
 .match-clock.ending { color: #ff9d8a; }
 
 .match-round { grid-column: 1 / -1; justify-self: center; display: flex; gap: 10px; color: var(--dim); font-size: 13px; text-shadow: 0 1px 3px #000; }
@@ -242,13 +280,14 @@ body:not(.clean-view) .match-ping { display: none; } /* the debug HUD is there, 
 .score-footer { margin: 16px 0 0; text-align: center; color: var(--dim); font-variant-numeric: tabular-nums; }
 .final .score-footer { font-size: 18px; color: var(--ivory); }
 
-.kill-banner { position: absolute; top: 17%; left: 0; right: 0; display: grid; justify-items: center; gap: 2px; }
+.kill-banner { position: absolute; top: max(19%, 176px); left: 0; right: 0; display: grid; justify-items: center; gap: 2px; }
 .kill-line {
   max-width: 90%; font-size: clamp(24px, 4.4vmin, 44px); line-height: 1.2; text-align: center; overflow-wrap: anywhere;
   text-shadow: 0 2px 4px #000, 0 0 14px rgba(0, 0, 0, 0.8); animation: kill-line 2.4s ease-out both;
 }
 .kill-line b { font-weight: 700; }
 .kill-line.kill b { color: var(--gold-light); }
+.kill-line.event { font-size: clamp(20px, 3.4vmin, 34px); color: var(--gold-light); }
 .kill-line.death b, .kill-line.death { color: #ff7a68; }
 @keyframes kill-line {
   0% { opacity: 0; transform: scale(1.5); }

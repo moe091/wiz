@@ -29,7 +29,7 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 | `BOTS` | 0 | Bots that are always in the test lobby |
 | `BOT_DIFFICULTY` | medium | `easy`, `medium` or `hard` |
 | `ROUND_SECONDS` | 300 | Match length in the test lobby, in seconds |
-| `MATCH_ROUND_SECONDS` | 180 | Round length in matches made with Create Match |
+| `MATCH_POINTS` | 200 | Team points that win a round in matches made with Create Match |
 | `MATCH_MAP` | `triad` | Which level matches among friends play |
 | `MATCH_RESULTS_SECONDS` | 10 | How long the results of each of those rounds stay up |
 | `DRAFT_SECONDS` | 30 | Time to pick upgrades before each of those rounds |

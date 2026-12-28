@@ -13,6 +13,7 @@ import { SpriteBodies, createCharacterAnims } from './players/SpriteBodies.js';
 import { DebugTerrain } from './world/DebugTerrain.js';
 import { ProjectileRenderer } from './world/ProjectileRenderer.js';
 import { StrokeRenderer } from './world/StrokeRenderer.js';
+import { ShrineZone } from './world/ShrineZone.js';
 import type { LevelLook } from './world/scenery/look.js';
 import type { Terrain } from './world/Terrain.js';
 import { THEMES, type LevelArt } from './world/themes/index.js';
@@ -35,6 +36,7 @@ export class WorldRenderer {
   private readonly projectiles: ProjectileRenderer;
   private readonly strokes: StrokeRenderer;
   private readonly nameplates: Nameplates;
+  private readonly shrine: ShrineZone;
   /** The level in its theme; null in debug mode. */
   private readonly art: LevelArt | null;
   private time = 0;
@@ -58,6 +60,7 @@ export class WorldRenderer {
     this.projectiles = new ProjectileRenderer(scene, fire);
     this.strokes = new StrokeRenderer(scene, fire);
     this.nameplates = new Nameplates(scene);
+    this.shrine = new ShrineZone(scene);
   }
 
   update(view: RenderView, frameMs = 16, events: readonly SimEvent[] = []): void {
@@ -65,10 +68,11 @@ export class WorldRenderer {
     this.terrain.update(view);
     this.bodies.update(view, this.time);
     this.dashTrails.update(view, frameMs, this.time);
-    this.chills.update(view, frameMs);
+    this.chills.update(view, frameMs, this.time);
     this.projectiles.update(view, this.time, events);
     this.strokes.update(view, frameMs, this.time);
     this.nameplates.update(view, this.bodies.height);
+    this.shrine.update(view, frameMs, events);
   }
 
   setLook(look: LevelLook): void {

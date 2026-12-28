@@ -39,6 +39,8 @@ export interface MapEntry {
   readonly theme: ThemeId;
   /** Simulation data. Must be identical on every peer. */
   readonly def: MapDef;
+  /** What the areas in def.shrines are called, in the same order. */
+  readonly shrineNames?: readonly string[];
   /** Presentation-only annotations. Never read by the sim. */
   readonly labels: readonly MapLabel[];
   /** Presentation-only. Never read by the sim. */

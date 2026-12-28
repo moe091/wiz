@@ -1,6 +1,6 @@
 import {
-  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, statsOf, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
-  type SimConfig, type SimState, type SpellDef,
+  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
+  type ShrineState, type SimConfig, type SimState, type SpellDef,
 } from '@wiz/sim';
 
 /**
@@ -30,6 +30,29 @@ export interface RenderView {
   readonly spells: readonly SpellDef[];
   /** Names to show over players, by id. Players without one show none. */
   readonly names: ReadonlyMap<number, string>;
+  /** The shrine being fought over or announced, or null. Online as the server last said: who is inside can't be predicted. */
+  readonly shrine: ShrineView | null;
+}
+
+export interface ShrineView {
+  readonly state: Readonly<ShrineState>;
+  /** 0 to 1, for state.side. */
+  readonly progress: number;
+  /** Where it is, in pixels. */
+  readonly area: AreaDef;
+  /** Living players inside, by side. */
+  readonly inside: readonly number[];
+}
+
+/** Any of a level's shrine areas, in pixels. */
+export function areaPx({ x, y, w, h }: AreaDef): AreaDef {
+  return { x: x / SUBPX, y: y / SUBPX, w: w / SUBPX, h: h / SUBPX };
+}
+
+export function shrineView(map: CompiledMap, config: SimConfig, state: Readonly<SimState> | undefined): ShrineView | null {
+  const shrine = state?.shrine, area = shrine && map.shrines[shrine.area];
+  if (!state || !shrine || !area) return null;
+  return { state: shrine, progress: shrine.progress / config.rules.shrineFull, area: areaPx(area), inside: playersInside(area, state.players, config.player) };
 }
 
 export interface ProjectilePose extends Vec {
@@ -171,6 +194,6 @@ export function buildRenderView(
     solidOffsets: platformOffsets(map, current.tick, alpha),
     projectiles: interpolateProjectiles(previous, current, alpha, spells),
     strokes: strokePoses(previous, current, alpha, spells),
-    names: NO_NAMES,
+    names: NO_NAMES, shrine: shrineView(map, config, current),
   };
 }

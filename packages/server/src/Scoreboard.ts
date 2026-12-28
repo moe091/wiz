@@ -23,9 +23,9 @@ export class Scoreboard {
   add(playerId: number, side = -1): void {
     if (side >= 0) {
       this.sideOf.set(playerId, side);
-      if (!this.totals.has(side)) this.totals.set(side, { kills: 0, damage: 0 });
+      if (!this.totals.has(side)) this.totals.set(side, { kills: 0, damage: 0, shrines: 0 });
     }
-    this.scores.set(playerId, { playerId, kills: 0, deaths: 0, assists: 0, damage: 0 });
+    this.scores.set(playerId, { playerId, kills: 0, deaths: 0, assists: 0, damage: 0, shrines: 0 });
     this.changed = true;
   }
 
@@ -41,6 +41,8 @@ export class Scoreboard {
     for (const e of events) {
       if (e.type === 'hit') this.hit(e);
       else if (e.type === 'death') this.death(e);
+      else if (e.type === 'shrineClaim') this.count(this.totals.get(e.other));
+      else if (e.type === 'shrineHelp') this.count(this.scores.get(e.player));
     }
   }
 
@@ -51,6 +53,11 @@ export class Scoreboard {
   /** What each side has done so far. */
   sides(): ReadonlyMap<number, SideTotals> {
     return this.totals;
+  }
+
+  private count(who: { shrines: number } | undefined): void {
+    if (who) who.shrines++;
+    this.changed = true;
   }
 
   private sideTotals(playerId: number): { kills: number; damage: number } | undefined {

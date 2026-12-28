@@ -6,7 +6,7 @@ import {
 import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
 import { EventQueue } from './EventQueue.js';
 import {
-  interpolatePlayers, interpolateProjectiles, platformOffsets, strokePoses, type PlayerPose, type ProjectilePose, type RenderView,
+  interpolatePlayers, interpolateProjectiles, platformOffsets, shrineView, strokePoses, type PlayerPose, type ProjectilePose, type RenderView,
 } from './RenderView.js';
 import type { Session } from './Session.js';
 import { PlaybackClock } from './PlaybackClock.js';
@@ -255,6 +255,7 @@ export class OnlineSession implements Session {
       map, playerConfig: cfg, statsOf: (p) => statsOf(this.config, p), spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
       solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
       strokes: strokePoses(this.prev, sim.state, alpha, spells), names: this.link.names,
+      shrine: shrineView(map, this.config, this.snaps.at(-1)),
     };
   }
 
@@ -281,7 +282,7 @@ export class OnlineSession implements Session {
     }
     this.stats.snapshots++;
     const before = this.snaps.at(-1);
-    if (before) this.events.push(lifeEvents(before, state, this.config.player));
+    if (before) this.events.push([...lifeEvents(before, state, this.config.player), ...shrineEvents(before, state)]);
     this.snaps.push(state);
     if (this.snaps.length > MAX_SNAPSHOTS) this.snaps.shift();
 
@@ -420,10 +421,10 @@ export class OnlineSession implements Session {
     copyState(sim.state, this.prev);
     const events = sim.step();
     // Trust prediction for our own movement and casts. Explosions are exact on terrain and a good guess on
-    // players; see showMissedBlasts for when it was wrong. Damage, deaths and respawns come from snapshots.
+    // players; see showMissedBlasts for when it was wrong. Damage, deaths, respawns and shrines come from snapshots.
     this.events.push(events.filter((e) => {
       if (e.type === 'explode') return (e.player === this.playerId || e.value <= this.lastAuthTick) && this.isNewBlast(e);
-      return e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn';
+      return e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn' && e.type !== 'shrineHelp';
     }));
     this.events.prune(sim.tick);
     for (const [k, b] of this.blasts) if (b.tick < sim.tick - HISTORY) this.blasts.delete(k);
@@ -552,6 +553,15 @@ function offsetAt(path: NonNullable<CompiledMap['solids'][number]['path']>, t: n
   pathOffset(path, i, tmpA);
   pathOffset(path, i + 1, tmpB);
   return { x: tmpA.x + (tmpB.x - tmpA.x) * f, y: tmpA.y + (tmpB.y - tmpA.y) * f };
+}
+
+/** A shrine opened or claimed between two authoritative states, as events stamped with the newer tick. */
+export function shrineEvents({ shrine: a }: Readonly<SimState>, { tick, shrine: b }: Readonly<SimState>): SimEvent[] {
+  if (!a || !b) return [];
+  const about = { tick, player: -1, x: 0, y: 0 } as const, out: SimEvent[] = [];
+  if (b.claims > a.claims) out.push({ ...about, type: 'shrineClaim', other: b.lastSide, value: a.area });
+  if (b.opensIn === 0 && (a.opensIn > 0 || b.claims > a.claims)) out.push({ ...about, type: 'shrineOpen', other: -1, value: b.area });
+  return out;
 }
 
 /** Damage, deaths and respawns between two authoritative states, as events stamped with the newer tick. */
