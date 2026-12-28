@@ -566,13 +566,13 @@ describe('a match with a room', () => {
     a.lobby.command({ kind: 'start' });
     run(300);
     expect(a.lobby).toMatchObject({ room: null, playing: false, match: { played: 0, roundPoints: [1, 1] }, draft: { waiting: [0, 1], offer: { picksLeft: 2 } } });
-    // A run speed that the client has to predict with too.
+    // Run speed and mana that the client has to predict with too.
     const swift = server.lobby('m') as unknown as { match: { drafts: { builds: Map<number, number[]>; turns: Map<number, unknown> } } };
     swift.match.drafts.turns.clear();
-    swift.match.drafts.builds.set(0, [UpgradeId.Swiftness, UpgradeId.Quickstep, UpgradeId.Renewal]);
+    swift.match.drafts.builds.set(0, [UpgradeId.Swiftness, UpgradeId.Quickstep, UpgradeId.EpicBoots, UpgradeId.WizardsAmulet, UpgradeId.VampiricCloak]);
     run(6500);
     expect(a.lobby).toMatchObject({ playing: true, draft: null });
-    expect(b.lobby.roster[0]!.upgrades).toHaveLength(3);
+    expect(b.lobby.roster[0]!.upgrades).toHaveLength(5);
     expect(a.lobby.session!.view(1).statsOf(a.lobby.session!.view(1).players.get(0)!.state).maxRunSpeed).toBeGreaterThan(a.lobby.session!.playerConfig.maxRunSpeed);
     expect(a.lobby.session!.view(1).players.get(1)!.state.side).toBe(0);
     expect(match.round!.sim.state.players.slice(0, 2).every((p) => p.hp === 100 || p.lastHitBy > 1)).toBe(true);

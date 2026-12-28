@@ -2,7 +2,8 @@ import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 import { DEFAULT_RULES, RULES_KEYS, checkRules, type RulesConfig } from './rules.js';
-import { MAX_STAT_CHANGES, UPGRADES, checkUpgrades, type StatChange, type UpgradeDef } from './upgrades.js';
+import { UPGRADES } from './catalogue.js';
+import { MAX_STAT_CHANGES, checkUpgrades, type StatChange, type UpgradeEffects } from './upgrades.js';
 
 /**
  * Movement tuning, all integers in world units and ticks. Config is not part
@@ -102,8 +103,8 @@ export interface SimConfig {
   readonly player: PlayerConfig;
   /** Every castable spell, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
-  /** Every upgrade there is, indexed by UpgradeId. */
-  readonly upgrades: readonly UpgradeDef[];
+  /** What every upgrade there is does, indexed by UpgradeId. */
+  readonly upgrades: readonly UpgradeEffects[];
   /** What a player has equipped unless addPlayer says otherwise. One entry per slot. */
   readonly loadout: Loadout;
   readonly rules: RulesConfig;
@@ -170,8 +171,8 @@ export interface ConfigOverrides {
   player?: Partial<PlayerConfig>;
   /** Replaces the spell list (indexed by SpellId). */
   spells?: readonly SpellDef[];
-  /** Replaces the upgrade list (indexed by UpgradeId). */
-  upgrades?: readonly UpgradeDef[];
+  /** Replaces what upgrades do (indexed by UpgradeId). */
+  upgrades?: readonly UpgradeEffects[];
   loadout?: Loadout;
   rules?: Partial<RulesConfig>;
 }
@@ -213,7 +214,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
       }
     }
   });
-  const upgrades = (overrides.upgrades ?? UPGRADES).map((u) => u.map((c) => ({ ...c })));
+  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => u.map((c) => ({ ...c })));
   checkUpgrades(upgrades);
   const rules = { ...DEFAULT_RULES, ...overrides.rules };
   checkRules(rules);
@@ -280,13 +281,13 @@ export function readConfig(data: Int32Array): SimConfig {
 }
 
 /** The rest of the data, from `at` on. makeConfig checks what the numbers mean. */
-function readUpgrades(data: Int32Array, at: number): UpgradeDef[] {
+function readUpgrades(data: Int32Array, at: number): UpgradeEffects[] {
   const next = (max: number): number => {
     const v = data[at++] ?? -1;
     if (v < 0 || v > max) throw new RangeError('malformed upgrades in config');
     return v;
   };
-  const upgrades: UpgradeDef[] = [];
+  const upgrades: UpgradeEffects[] = [];
   for (let left = next(data.length); left > 0; left--) {
     const changes: StatChange[] = [];
     for (let k = next(MAX_STAT_CHANGES); k > 0; k--) {

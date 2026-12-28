@@ -15,6 +15,7 @@ For a new chat taking over this project. Read this file and `NEXT.md`, then stop
 | change how the game feels or looks, or build a level | `docs/handoff/DESIGN.md` |
 | test, commit, deploy, or write to the user | `docs/handoff/WORKING.md` |
 | work on the main game mode: sides, shrines, rounds, upgrades | `docs/GAME_MODE.md`. The rules are agreed, the numbers are guesses |
+| work on upgrades, items or spells | `docs/UPGRADES.md`: the agreed first set, the code design, the steps |
 | look for ideas for spells, equipment or consumables | `docs/IDEAS.md`. Undecided; don't build from it unasked |
 | need a URL option, key or setting | `docs/CHEATSHEET.md` |
 | set up or fix a server | `docs/DEPLOY.md` |

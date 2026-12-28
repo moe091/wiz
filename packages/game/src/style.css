@@ -170,14 +170,22 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .draft-score { font-size: 22px; font-variant-numeric: tabular-nums; }
 .draft-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: 100%; margin: 6px 0 14px; }
 .draft-option {
-  flex: 0 1 200px; display: grid; grid-template-rows: auto auto 1fr auto; gap: 6px; justify-items: center; min-height: 150px; padding: 14px;
-  font: inherit; color: var(--ivory); background: rgba(4, 16, 12, 0.75); border: 1px solid var(--green-bright); border-radius: 4px;
+  flex: 0 1 200px; display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 6px; justify-items: center; min-height: 170px; padding: 14px;
+  font: inherit; color: var(--ivory); background: rgba(4, 16, 12, 0.75); border: 1px solid color-mix(in srgb, var(--rarity) 55%, transparent); border-radius: 4px;
 }
 .draft-option:is(:hover, :focus-visible) { border-color: var(--gold-light); background: var(--green-mid); outline: none; }
 .draft-option.taken { border-color: var(--gold-light); background: var(--green-bright); }
-.draft-option b { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 400; color: var(--gold-light); }
+.draft-option b { font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 400; color: var(--rarity); }
+.draft-option em { font-size: 13px; font-style: normal; color: var(--rarity); }
 .draft-option small { min-height: 1.4em; color: var(--dim); }
 .draft-option kbd { font: inherit; font-size: 13px; padding: 0 8px; color: var(--dim); border: 1px solid #1b4236; border-radius: 3px; }
+.draft-any { width: 100%; }
+.draft-any h2 { font-size: 15px; }
+.draft-any p { font-size: 13px; color: var(--dim); }
+.draft-any div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0; }
+.draft-any button { padding: 4px 10px; font: inherit; font-size: 13px; color: var(--rarity); background: rgba(4, 16, 12, 0.75); border: 1px solid #1b4236; border-radius: 3px; }
+.draft-any button:is(:hover, :focus-visible):not(:disabled) { border-color: var(--rarity); outline: none; }
+.draft-any button:disabled { opacity: 0.35; }
 .draft-builds { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; width: 100%; text-align: left; }
 .draft-builds li { display: block; padding: 4px 0 6px; }
 .draft-builds li div { display: flex; justify-content: space-between; gap: 8px; }

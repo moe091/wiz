@@ -1,6 +1,6 @@
-import { UpgradeId, type Build } from '@wiz/sim';
+import { Rarity, UPGRADES, UpgradeId, type Build, type EquipmentSlot } from '@wiz/sim';
 
-/** What players read about an upgrade. What it does is in the sim's UPGRADES. */
+/** What players read about an upgrade. What it does, its kind and its rarity are in the sim's UPGRADES. */
 export interface UpgradeLook {
   readonly name: string;
   readonly text: string;
@@ -14,7 +14,38 @@ const LOOKS: Readonly<Record<UpgradeId, UpgradeLook>> = {
   [UpgradeId.Renewal]: { name: 'Renewal', text: '+1 health per second' },
   [UpgradeId.Leeching]: { name: 'Leeching', text: 'Heal for 5% of the damage you deal' },
   [UpgradeId.Quickstep]: { name: 'Quickstep', text: '10% shorter dash cooldown' },
+  [UpgradeId.CommonBoots]: { name: 'Common Boots', text: '+6% movement speed' },
+  [UpgradeId.RareBoots]: { name: 'Rare Boots', text: '+12% movement speed' },
+  [UpgradeId.EpicBoots]: { name: 'Epic Boots', text: '+20% movement speed' },
+  [UpgradeId.CommonAmulet]: { name: 'Common Amulet', text: '+10% maximum mana' },
+  [UpgradeId.RareAmulet]: { name: 'Rare Amulet', text: '+20% maximum mana' },
+  [UpgradeId.EpicAmulet]: { name: 'Epic Amulet', text: '+30% maximum mana' },
+  [UpgradeId.WizardsAmulet]: { name: "Wizard's Amulet", text: '+15% maximum mana, +15% mana regeneration' },
+  [UpgradeId.VampiricCloak]: { name: 'Vampiric Cloak', text: 'Heal for 10% of the damage you deal' },
 };
+
+/** How a rarity is shown. Its colour is only for upgrade names and frames: players are in the colour of their side. */
+export interface RarityLook {
+  readonly name: string;
+  readonly css: string;
+}
+
+const RARITIES: Readonly<Record<Rarity, RarityLook>> = {
+  [Rarity.Common]: { name: 'Common', css: '#c3cec7' },
+  [Rarity.Rare]: { name: 'Rare', css: '#62b4ff' },
+  [Rarity.Epic]: { name: 'Epic', css: '#c58bff' },
+  [Rarity.Legendary]: { name: 'Legendary', css: '#ffa63d' },
+};
+
+export const rarityLook = (id: number): RarityLook => RARITIES[UPGRADES[id]?.rarity ?? Rarity.Common];
+
+const SLOTS: Readonly<Record<EquipmentSlot, string>> = { shoes: 'Shoes', armor: 'Armor', staff: 'Staff', cloak: 'Cloak', amulet: 'Amulet' };
+
+/** "Talent", or where an item is worn. */
+export function kindName(id: number): string {
+  const def = UPGRADES[id];
+  return def?.kind === 'item' ? SLOTS[def.group as EquipmentSlot] : 'Talent';
+}
 
 export const upgradeLook = (id: number): UpgradeLook => (LOOKS as Readonly<Record<number, UpgradeLook>>)[id] ?? { name: `Upgrade ${id}`, text: '' };
 

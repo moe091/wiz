@@ -33,6 +33,7 @@ $env:BOTS=3; $env:ROUND_SECONDS=60; npm run dev
 | `MATCH_MAP` | `triad` | Which level matches among friends play |
 | `MATCH_RESULTS_SECONDS` | 10 | How long the results of each of those rounds stay up |
 | `DRAFT_SECONDS` | 30 | Time to pick upgrades before each of those rounds |
+| `DEVGOD` | false | `true`: in those matches, players whose name ends in `_dev` can also take any upgrade they like, for testing. Anybody can use such a name, so not while strangers play |
 | `MAX_LOBBIES` | 20 | How many matches can run at the same time |
 | `INTERMISSION_SECONDS` | 15 | End screen length |
 | `MAP` | `sanctum` | Which level the test lobby plays: `sanctum`, `triad`, `level1` (the old test course), or `all` to play them in turn |

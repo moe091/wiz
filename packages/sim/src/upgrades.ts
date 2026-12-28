@@ -3,9 +3,10 @@ import type { PlayerConfig, SimConfig } from './config.js';
 import type { PlayerState } from './state.js';
 
 /**
- * Upgrades are data, like spells: a list of changes to a player's stats. The
- * state holds only which ones a player has; what they add up to is derived
- * from that, so prediction and rollback need nothing extra.
+ * What upgrades do. They are data, like spells: a list of changes to a
+ * player's stats. Which ones there are is in catalogue.ts. The state holds only
+ * which ones a player has; what they add up to is derived from that, so
+ * prediction and rollback need nothing extra.
  */
 export interface StatChange {
   readonly stat: keyof PlayerConfig;
@@ -15,7 +16,7 @@ export interface StatChange {
   readonly add: number;
 }
 
-export type UpgradeDef = readonly StatChange[];
+export type UpgradeEffects = readonly StatChange[];
 
 /**
  * Stats everybody shares whatever they have picked: the level and the bodies
@@ -29,36 +30,15 @@ export const HP_FRACTIONS = 6000;
 /** Regeneration for this much health a second. */
 export const hpPerSecond = (hp: number): number => idiv(hp * HP_FRACTIONS, seconds(1));
 
-const change = (stat: keyof PlayerConfig, by: { pct?: number; add?: number }): StatChange => ({ stat, pct: by.pct ?? 0, add: by.add ?? 0 });
-
-/**
- * Every upgrade in the game. An upgrade's id is its index in UPGRADES and in
- * SimConfig.upgrades: it goes over the wire, so append only. These are
- * placeholders until the real ones are designed (docs/GAME_MODE.md).
- */
-export const UpgradeId = { Swiftness: 0, Clarity: 1, Vitality: 2, Warding: 3, Renewal: 4, Leeching: 5, Quickstep: 6 } as const;
-export type UpgradeId = (typeof UpgradeId)[keyof typeof UpgradeId];
-
-const BY_ID: Readonly<Record<UpgradeId, UpgradeDef>> = {
-  [UpgradeId.Swiftness]: [change('maxRunSpeed', { pct: 5 })],
-  [UpgradeId.Clarity]: [change('manaRegenPerTick', { pct: 5 })],
-  [UpgradeId.Vitality]: [change('maxHp', { add: 10 })],
-  [UpgradeId.Warding]: [change('damageTakenPermille', { pct: -5 })],
-  [UpgradeId.Renewal]: [change('hpRegenPerTick', { add: hpPerSecond(1) })],
-  [UpgradeId.Leeching]: [change('lifestealPct', { add: 5 })],
-  [UpgradeId.Quickstep]: [change('dashCooldownTicks', { pct: -10 })],
-};
-export const UPGRADES: readonly UpgradeDef[] = Object.values(BY_ID); // integer keys come out in ascending order
-
 /** Bounds on what can be configured and carried, to keep messages and snapshots small. */
 export const MAX_UPGRADES = 256;
 export const MAX_STAT_CHANGES = 8;
 export const MAX_BUILD = 32;
 
-/** What a player has picked: upgrade ids. The same one can be in it more than once. Never changed in place. */
+/** What a player has picked: upgrade ids. The same one can be in it more than once, if it stacks. Never changed in place. */
 export type Build = readonly number[];
 
-export function checkUpgrades(upgrades: readonly UpgradeDef[]): void {
+export function checkUpgrades(upgrades: readonly UpgradeEffects[]): void {
   if (upgrades.length > MAX_UPGRADES) throw new RangeError(`at most ${MAX_UPGRADES} upgrades`);
   upgrades.forEach((changes, i) => {
     if (changes.length > MAX_STAT_CHANGES) throw new RangeError(`upgrades[${i}] changes more than ${MAX_STAT_CHANGES} stats`);

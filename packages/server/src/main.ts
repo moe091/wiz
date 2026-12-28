@@ -27,6 +27,7 @@ import { startHeartbeat } from './node/heartbeat.js';
  *   MATCH_MAP          level of matches among friends (triad)
  *   MATCH_RESULTS_SECONDS  that the results of each of their rounds stay up (10)
  *   DRAFT_SECONDS      to pick upgrades before each of their rounds (30)
+ *   DEVGOD             true: in those matches, players whose name ends in "_dev" can take any upgrade (false)
  *   MAX_LOBBIES        no more matches are opened beyond this (20)
  *   SNAPSHOT_INTERVAL  ticks between snapshots (1)
  */
@@ -46,6 +47,8 @@ const serverKey = env('SERVER_KEY', 'dev');
 const matchPoints = Number(env('MATCH_POINTS', '0')); // 0: the mode's own
 const matchMode = shrineBattle({ pointsToWin: matchPoints || undefined }), matchLevel = getMap(env('MATCH_MAP', DEFAULT_MATCH_MAP_ID));
 const resultTicks = Number(env('MATCH_RESULTS_SECONDS', '10')) * TICK_RATE;
+const devgod = env('DEVGOD', 'false').toLowerCase() === 'true';
+if (devgod) console.warn('[server] DEVGOD is on: anybody whose name ends in "_dev" can take any upgrade');
 const draftTicks = Number(env('DRAFT_SECONDS', '30')) * TICK_RATE;
 
 const server = new GameServer({
@@ -54,7 +57,7 @@ const server = new GameServer({
   openByTicket: (ticket) => {
     const id = readOpenTicket(serverKey, ticket);
     return id === null ? null : {
-      id, create: () => new MatchLobby({ id, name: 'Match', mode: matchMode, level: matchLevel, newBot, snapshotInterval, seed: Date.now() | 0, intermissionTicks: resultTicks, rules: { draftTicks } }),
+      id, create: () => new MatchLobby({ id, name: 'Match', mode: matchMode, level: matchLevel, newBot, snapshotInterval, seed: Date.now() | 0, intermissionTicks: resultTicks, rules: { draftTicks }, devgod }),
     };
   },
 });

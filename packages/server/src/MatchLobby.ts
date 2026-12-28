@@ -1,4 +1,4 @@
-import { TICK_RATE, UPGRADES } from '@wiz/sim';
+import { Rarity, TICK_RATE, UPGRADES } from '@wiz/sim';
 import type { LobbyListing, RoomCommand } from '@wiz/protocol';
 import type { ClientLink } from './ClientLink.js';
 import { Drafts, type DraftRules } from './Drafts.js';
@@ -20,6 +20,7 @@ export interface MatchRules extends DraftRules {
 
 export const MATCH_RULES: MatchRules = {
   roundPoints: [1, 1, 2, 2, 3], draftTicks: 30 * TICK_RATE, picks: 2, options: 3, maxOptions: 8, scorePerOption: 15,
+  rarityWeights: { [Rarity.Common]: 60, [Rarity.Rare]: 25, [Rarity.Epic]: 12, [Rarity.Legendary]: 3 },
 };
 
 export interface MatchLobbySettings extends LobbyOptions {
@@ -27,7 +28,12 @@ export interface MatchLobbySettings extends LobbyOptions {
   readonly level: Level;
   readonly newBot: () => Bot;
   readonly rules?: Partial<MatchRules>;
+  /** For testing: anybody whose name ends in "_dev" can take any upgrade during drafts. Names are not protected. */
+  readonly devgod?: boolean;
 }
+
+/** With the number that tells apart two of the same name. */
+const DEV_NAME = /_dev( \d+)?$/;
 
 /** An abandoned match stays this long, so that someone who lost the connection finds it again. */
 const ABANDONED_TICKS = 60 * TICK_RATE;
@@ -147,6 +153,10 @@ export class MatchLobby extends Lobby {
       if (match?.drafts.pick(m.id, c.offer, c.option)) this.draftChanged(match);
       return;
     }
+    if (c.kind === 'take') {
+      if (match && match.draftLeft !== null && this.canTakeAny(m) && match.drafts.take(m.id, c.upgrade)) this.draftChanged(match);
+      return;
+    }
     if (match) return; // sent just before it started
     if (c.kind === 'side') return this.changed(room.move(m.id, c.side));
     if (m.id !== room.hostId) return;
@@ -167,10 +177,14 @@ export class MatchLobby extends Lobby {
     }
   }
 
+  private canTakeAny(m: Member): boolean {
+    return this.settings.devgod === true && !m.bot && DEV_NAME.test(m.name);
+  }
+
   private startMatch(): void {
     const score = new MatchScore(this.rules.roundPoints);
     for (const id of this.members.keys()) score.enter(this.room.sideOf(id));
-    this.match = { score, drafts: new Drafts(this.rules, UPGRADES.length, this.random), draftLeft: null, extraOptions: new Map() };
+    this.match = { score, drafts: new Drafts(this.rules, UPGRADES, this.random), draftLeft: null, extraOptions: new Map() };
     this.beginDraft(this.match);
   }
 
@@ -238,6 +252,6 @@ export class MatchLobby extends Lobby {
   /** Everybody gets their own offer. */
   private sendDraft({ drafts, draftLeft }: Match): void {
     const msLeft = Math.round(((draftLeft ?? 0) * 1000) / TICK_RATE), { waiting } = drafts;
-    for (const m of this.members.values()) m.link?.send({ type: 'draft', msLeft, waiting, offer: drafts.offerFor(m.id) }, 'reliable');
+    for (const m of this.members.values()) m.link?.send({ type: 'draft', msLeft, waiting, offer: drafts.offerFor(m.id), takeAny: this.canTakeAny(m) }, 'reliable');
   }
 }

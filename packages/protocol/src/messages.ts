@@ -13,7 +13,7 @@ import type { Channel } from './transport.js';
  * - inputs and snapshots carry the round they belong to, because ticks start
  *   again at 0 every round.
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 16;
@@ -51,7 +51,7 @@ const T = {
 } as const;
 
 /** Room commands on the wire. */
-const C = { Side: 1, Format: 2, AddBot: 3, RemoveBot: 4, Start: 5, Pick: 6 } as const;
+const C = { Side: 1, Format: 2, AddBot: 3, RemoveBot: 4, Start: 5, Pick: 6, Take: 7 } as const;
 
 const UNRELIABLE: ReadonlySet<number | undefined> = new Set([T.Input, T.Ping, T.Snapshot, T.Pong]);
 
@@ -194,6 +194,8 @@ export type ServerMessage =
       readonly waiting: readonly number[];
       /** Null once this player is done. */
       readonly offer: DraftOffer | null;
+      /** This player may also take any upgrade, for testing (the 'take' command). */
+      readonly takeAny: boolean;
     }
   /** A round to play (or, in an intermission, the one that just ended). A snapshot follows. */
   | {
@@ -338,11 +340,11 @@ export function encodeServer(m: ServerMessage): Uint8Array {
       }
       break;
     case 'draft':
-      w.u8(T.Draft).u32(m.msLeft);
+      w.u8(T.Draft).u32(m.msLeft).u8(m.takeAny ? 1 : 0);
       writeBytes(w, m.waiting);
       w.u8(m.offer ? 1 : 0);
       if (m.offer) {
-        w.u8(m.offer.number).u8(m.offer.picksLeft);
+        w.u16(m.offer.number).u8(m.offer.picksLeft);
         writeBytes(w, m.offer.options);
       }
       break;
@@ -406,7 +408,7 @@ export function decodeServer(data: Uint8Array): ServerMessage {
       };
       break;
     case T.Draft:
-      m = { type: 'draft', msLeft: r.u32(), waiting: readBytes(r), offer: r.u8() ? { number: r.u8(), picksLeft: r.u8(), options: readBytes(r) } : null };
+      m = { type: 'draft', msLeft: r.u32(), takeAny: r.u8() !== 0, waiting: readBytes(r), offer: r.u8() ? { number: r.u16(), picksLeft: r.u8(), options: readBytes(r) } : null };
       break;
     case T.RoundStart:
       m = {
@@ -457,7 +459,10 @@ function writeCommand(w: ByteWriter, c: RoomCommand): void {
       w.u8(C.Start);
       break;
     case 'pick':
-      w.u8(C.Pick).u8(c.offer).u8(c.option);
+      w.u8(C.Pick).u16(c.offer).u8(c.option);
+      break;
+    case 'take':
+      w.u8(C.Take).u8(c.upgrade);
       break;
   }
 }
@@ -476,7 +481,9 @@ function readCommand(r: ByteReader): RoomCommand {
     case C.Start:
       return { kind: 'start' };
     case C.Pick:
-      return { kind: 'pick', offer: r.u8(), option: r.u8() };
+      return { kind: 'pick', offer: r.u16(), option: r.u8() };
+    case C.Take:
+      return { kind: 'take', upgrade: r.u8() };
     default:
       throw new ProtocolError('unknown room command');
   }

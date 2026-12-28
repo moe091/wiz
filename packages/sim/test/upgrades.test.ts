@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Button, DEFAULT_PLAYER_CONFIG as C, NEUTRAL_INPUT, Simulation, SpellId, UPGRADES, UpgradeId as U, hashConfig, makeConfig, px, readConfig, seconds, statsOf,
+  Button, DEFAULT_PLAYER_CONFIG as C, MAX_BUILD, NEUTRAL_INPUT, Simulation, SpellId, UPGRADES, UpgradeId as U, addToBuild, canTake, hashConfig, makeConfig, px, readConfig, seconds, statsOf,
   writeConfig, type ProjectileState,
 } from '../src/index.js';
 import { flatMap, standing } from './fixtures.js';
@@ -25,6 +25,35 @@ function hit(sim: Simulation): void {
   (sim.state.projectiles as ProjectileState[]).push(ball);
   sim.step();
 }
+
+describe('builds', () => {
+  it('hold one item per slot: a new one replaces the old', () => {
+    expect(addToBuild([U.CommonBoots, U.Vitality], U.RareAmulet)).toEqual([U.CommonBoots, U.Vitality, U.RareAmulet]);
+    const build = addToBuild([U.CommonBoots, U.Vitality], U.EpicBoots);
+    expect(build).toEqual([U.Vitality, U.EpicBoots]);
+    expect(stats(...build).maxRunSpeed).toBe(Math.floor((C.maxRunSpeed * 120) / 100));
+  });
+
+  it('take nothing that is no use: the same, or less rare in the same place', () => {
+    const can = (...build: number[]) => [U.CommonAmulet, U.RareAmulet, U.EpicAmulet, U.WizardsAmulet].map((id) => canTake(build, id));
+    expect(can()).toEqual([true, true, true, true]);
+    expect(can(U.RareAmulet)).toEqual([false, false, true, true]);
+    expect(can(U.EpicAmulet)).toEqual([false, false, false, true]); // a matter of taste
+    expect(can(U.WizardsAmulet)).toEqual([false, false, true, false]);
+    expect(canTake([], 999)).toBe(false);
+  });
+
+  it('stack the plain ones until full, and can swap items even then', () => {
+    const full = [U.CommonBoots, ...Array<number>(MAX_BUILD - 1).fill(U.Vitality)];
+    expect(canTake(full.slice(1), U.Vitality)).toBe(true);
+    expect([canTake(full, U.Vitality), canTake(full, U.VampiricCloak), canTake(full, U.EpicBoots)]).toEqual([false, false, true]);
+    expect(() => duel(addToBuild(full, U.EpicBoots) as number[], [])).not.toThrow();
+  });
+
+  it('put every item in a slot', () => {
+    for (const { kind, group } of UPGRADES) expect(kind === 'item').toBe(group !== null);
+  });
+});
 
 describe('upgrades', () => {
   it('change the stats they are about, and nothing else', () => {
@@ -113,7 +142,7 @@ describe('upgrades', () => {
   });
 
   it('travel with the config', () => {
-    expect(readConfig(writeConfig(cfg)).upgrades).toEqual(UPGRADES);
+    expect(readConfig(writeConfig(cfg)).upgrades).toEqual(UPGRADES.map((u) => u.effects));
     const other = makeConfig({ upgrades: [[{ stat: 'maxHp', pct: 0, add: 11 }]] });
     expect(readConfig(writeConfig(other))).toEqual(other);
     expect(hashConfig(other)).not.toBe(hashConfig(cfg));

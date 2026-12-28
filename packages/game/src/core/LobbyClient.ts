@@ -67,6 +67,8 @@ export interface Draft {
   readonly waiting: readonly number[];
   /** What we can pick from, until we are done. */
   readonly offer: DraftOffer | null;
+  /** May take any upgrade besides, for testing. */
+  readonly takeAny: boolean;
 }
 
 /**

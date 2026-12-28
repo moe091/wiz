@@ -89,7 +89,7 @@ Round wins are worth **1, 1, 2, 2 and 3**. The side with the most wins the match
 | Main spell | 1 | One that can be cast freely, like fireball |
 | Secondary spell | 1 | Any kind: a shield with a cooldown, a weak area attack, a team heal charged by dealing damage… |
 | More spells | 3 | Empty, and may stay empty |
-| Equipment | 4: shoes, armor, staff, cloak | Empty |
+| Equipment | 5: shoes, armor, staff, cloak, amulet | Empty |
 | Talents | No limit | None |
 
 - Four spells is probably the ideal number, and five the most anyone can manage.
@@ -109,7 +109,7 @@ An option can be anything:
 
 **More options for playing well.** Everybody gets 3. Your player score in the last round adds up to 5 more (before the first round there is none, so everybody gets the same). The number of picks is always the same: playing well gives more choice, not more upgrades.
 
-**Rarity.** Each option is common (70%), rare (25%) or legendary (5%). That is about two or three legendary options seen per player and match. At least one option in the last break is rare or better.
+**Rarity.** Each option is common, rare, epic or legendary; the chances are in `UPGRADES.md`. At least one option in the last break is rare or better.
 
 **Luck with a nudge.** One option in each pick fits something you already have. The rest are fully random. Good combinations should turn up often enough to chase, but not on demand.
 
@@ -198,7 +198,7 @@ Each step ends in something to play.
 2. **The whole match. Built.** Five rounds, the match score, and the upgrade screen before each with the placeholder upgrades. Everybody has their own stats. Not in yet: rarity and the option that fits your build.
 3. **The level with its three shrine areas,** and places for each side to start together. **Built.**
 4. **Shrines,** and bots that play for them. **Built,** without the rewards of step 6. The numbers are in `packages/sim/src/rules.ts` (timing, progress) and `packages/server/src/GameMode.ts` (points, respawn wait). *Test with friends: is fighting over a shrine fun?*
-5. **Real upgrades:** spell slots, spells, equipment and talents, designed together. *Test: do people ask for another match?*
+5. **Real upgrades:** spell slots, spells, equipment and talents, designed together. The first set and its own steps are in `UPGRADES.md`. *Test: do people ask for another match?*
 6. **Shrine rewards:** equipment and side buffs, using the same system.
 
 If a test fails, change the rules before adding content.

@@ -34,12 +34,12 @@ describe('codec', () => {
     const msgs: ServerMessage[] = [
       { type: 'welcome', protocol: PROTOCOL_VERSION, playerId: 3, snapshotInterval: 1 },
       { type: 'match', modeId: 'shrines', mapId: 'level1', played: 5, roundPoints: [1, 1, 2, 2, 3], over: true, winner: -1, sides: [{ side: 1, points: 3 }] },
-      { type: 'draft', msLeft: 30000, waiting: [0, 255], offer: { number: 3, options: [6, 0, 2], picksLeft: 1 } },
+      { type: 'draft', msLeft: 30000, waiting: [0, 255], offer: { number: 65535, options: [6, 0, 2], picksLeft: 1 }, takeAny: true },
       {
         type: 'matchEnd', winner: 1, roundPoints: [1, 2], rounds: [{ winner: -1, sides: [{ side: 0, points: 3 }] }, { winner: 1, sides: [] }], sides: [{ side: 1, points: 2 }],
         standings: [{ playerId: 3, kills: 1, deaths: 2, assists: 3, damage: 70000, shrines: 2, name: 'moe', side: 1, upgrades: [4, 4] }],
       },
-      { type: 'draft', msLeft: 0, waiting: [], offer: null },
+      { type: 'draft', msLeft: 0, waiting: [], offer: null, takeAny: false },
       { type: 'roster', players: [{ id: 0, name: 'moe', side: -1, bot: false, upgrades: [] }, { id: 255, name: 'x'.repeat(MAX_NAME_LENGTH), side: 4, bot: true, upgrades: [0, 3, 3, 255] }] },
       { type: 'room', modeId: 'shrines', mapId: 'level1', hostId: -1, format: { sides: 5, sideSize: 1 } },
       { type: 'roundStart', round: 65535, mapId: 'level1', modeId: 'ffa', endTick: 18000, pointsToWin: 200, config: writeConfig(cfg), configHash: hashConfig(cfg) },

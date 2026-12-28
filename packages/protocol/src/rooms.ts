@@ -31,4 +31,6 @@ export type RoomCommand =
   | { readonly kind: 'removeBot'; readonly playerId: number }
   | { readonly kind: 'start' }
   /** During a match: takes one of the options of a draft. `offer` is the number of the offer it is from. */
-  | { readonly kind: 'pick'; readonly offer: number; readonly option: number };
+  | { readonly kind: 'pick'; readonly offer: number; readonly option: number }
+  /** During a draft: takes any upgrade on top of the picks. Only for those the server lets do so, for testing. */
+  | { readonly kind: 'take'; readonly upgrade: number };
