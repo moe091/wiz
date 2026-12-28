@@ -57,9 +57,9 @@ export interface SpellDef {
   readonly directDamage: number;
   /** Velocity (units/tick) added to a directly hit player, along the projectile's travel. */
   readonly directKnockback: number;
-  /** A directly hit player moves slowPct percent slower for this long. Another hit starts the time again. */
-  readonly slowTicks: number;
-  readonly slowPct: number;
+  /** A directly hit player is frozen for this long: freezePct percent slower. Another hit starts the time again. */
+  readonly freezeTicks: number;
+  readonly freezePct: number;
   /** TerrainHit value. */
   readonly onTerrain: number;
   /** Splash reaches this far (units) from the impact, falling off linearly to 0. */
@@ -95,7 +95,7 @@ export const SPELL_KEYS = [
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
   'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct', 'terrainSize',
   'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'drawRange', 'drawMinLength', 'drawCount', 'drawSpreadTicks',
-  'tail', 'slowTicks', 'slowPct',
+  'tail', 'freezeTicks', 'freezePct',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
@@ -118,8 +118,8 @@ export const FIREBALL: SpellDef = {
   lifetimeTicks: seconds(3.5),
   directDamage: 25,
   directKnockback: pxPerSec(158),
-  slowTicks: 0,
-  slowPct: 0,
+  freezeTicks: 0,
+  freezePct: 0,
   onTerrain: TerrainHit.Explode,
   splashRadius: px(144),
   splashDamage: 15,
@@ -150,8 +150,8 @@ export const ICICLES: SpellDef = {
   lifetimeTicks: seconds(3),
   directDamage: 10,
   directKnockback: 0,
-  slowTicks: seconds(2.5),
-  slowPct: 30,
+  freezeTicks: seconds(2.5),
+  freezePct: 30,
   onTerrain: TerrainHit.Vanish,
   splashRadius: 0,
   splashDamage: 0,

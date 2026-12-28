@@ -5,6 +5,7 @@ import { emit, placePlayer, type StepContext } from './player.js';
 import { nextInt } from './rng.js';
 import { inArea } from './shrines.js';
 import { TerrainHit, type SpellDef } from './spells.js';
+import { MAX_STATUS_POWER, StatusId, giveStatus } from './statuses.js';
 import { HP_FRACTIONS } from './upgrades.js';
 import { NO_SIDE, isAlly, type PlayerState, type ProjectileState } from './state.js';
 import { NO_ONE_WAY } from './world.js';
@@ -95,7 +96,8 @@ export function applyDamage(ctx: StepContext, target: PlayerState, amount: numbe
   if (by && by !== target && isAlive(by)) changeHp(ctx, by, idiv(dealt * ctx.statsOf(by).lifestealPct * HP_FRACTIONS, 100));
   const { width, height } = ctx.cfg;
   emit(ctx, 'hit', target.id, attacker, dealt, target.x + (width >> 1), target.y + (height >> 1));
-  if (target.hp <= 0) kill(ctx, target, attacker);
+  if (target.hp <= 0) return kill(ctx, target, attacker);
+  for (const grant of ctx.whenHurt(target)) giveStatus(target, grant, ctx.tick);
 }
 
 export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
@@ -110,7 +112,7 @@ export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
   p.dashTicks = 0;
   p.levitating = 0;
   p.castSlot = -1;
-  p.slowTicks = 0;
+  p.statuses = [];
   p.grounded = 0;
   p.groundId = -1;
   if (attacker >= 0 && attacker !== p.id) {
@@ -260,9 +262,10 @@ function playerAt(ctx: StepContext, q: ProjectileState, side: number, x: number,
 function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {
   knockback(victim, q.vx, q.vy, def.directKnockback);
   applyDamage(ctx, victim, def.directDamage, q.owner);
-  if (def.slowTicks > 0 && isAlive(victim)) {
-    victim.slowTicks = def.slowTicks;
-    victim.slowPct = def.slowPct;
+  if (def.freezeTicks > 0 && isAlive(victim)) {
+    const caster = ctx.state.players.find((p) => p.id === q.owner), { freezeBonusPct, freezeBonusTicks } = caster ? ctx.statsOf(caster) : ctx.cfg;
+    const power = Math.min(MAX_STATUS_POWER, def.freezePct + freezeBonusPct);
+    giveStatus(victim, { status: StatusId.Frozen, ticks: def.freezeTicks + freezeBonusTicks, power }, ctx.tick);
   }
   explode(ctx, q, def, victim);
 }

@@ -10,7 +10,8 @@ import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
 import { firstShrine, updateShrine } from './shrines.js';
 import { normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
-import { normalizeBuild, statsOf, type Build } from './upgrades.js';
+import { expireStatuses } from './statuses.js';
+import { normalizeBuild, statsOf, whenHurt, type Build } from './upgrades.js';
 import { NO_SIDE, createPlayer, emptyState, isAlly, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
@@ -57,7 +58,8 @@ export class Simulation {
     this.st.shrine = firstShrine(this.config.rules, this.map, this.st);
     this.collider.setTick(0);
     this.ctx = {
-      map: this.map, collider: this.collider, cfg: this.config.player, statsOf: (p) => statsOf(this.config, p), spells: this.config.spells, rules: this.config.rules,
+      map: this.map, collider: this.collider, cfg: this.config.player, statsOf: (p) => statsOf(this.config, p),
+      whenHurt: (p) => whenHurt(this.config, p), spells: this.config.spells, rules: this.config.rules,
       events: this.events, tick: 0, state: this.st,
     };
   }
@@ -82,7 +84,7 @@ export class Simulation {
     if (side < NO_SIDE || side >= MAX_SIDES) throw new RangeError(`side ${side} out of range`);
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.startOf(id, side);
-    const build = normalizeBuild(upgrades, this.config.upgrades.length), { maxMana, maxHp } = statsOf(this.config, { upgrades: build });
+    const build = normalizeBuild(upgrades, this.config.upgrades.length), { maxMana, maxHp } = statsOf(this.config, { upgrades: build, statuses: [] });
     const p = createPlayer(id, spawn.x, spawn.y, maxMana, maxHp, normalizeLoadout(loadout, this.config.spells.length));
     p.side = side;
     p.upgrades = build;
@@ -121,6 +123,7 @@ export class Simulation {
     this.collider.setTick(this.st.tick);
     ctx.tick = this.st.tick + 1;
     ctx.state = this.st;
+    for (const p of this.st.players) expireStatuses(p, ctx.tick);
     movePlatforms(ctx, this.st);
     for (const p of this.st.players) {
       if (updateLife(ctx, p)) updatePlayer(ctx, p);

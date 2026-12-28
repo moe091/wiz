@@ -222,7 +222,7 @@ export class OnlineSession implements Session {
 
     interpolatePlayers(this.prev, sim.state, alpha, cfg, players, isLocal);
     const me = players.get(this.playerId);
-    if (me) players.set(this.playerId, { x: me.x + this.correction.x, y: me.y + this.correction.y, state: me.state });
+    if (me) players.set(this.playerId, { ...me, x: me.x + this.correction.x, y: me.y + this.correction.y });
 
     // Remote players, from the snapshot buffer.
     const [a, b, frac] = this.snapshotPair(this.playback.time);
@@ -534,7 +534,7 @@ export class OnlineSession implements Session {
       const path = g >= map.staticCount ? map.solids[g]?.path : null;
       if (!path) continue;
       const now = offsetAt(path, platformTick), then = offsetAt(path, remoteTick);
-      players.set(id, { x: pose.x + (now.x - then.x) / SUBPX, y: pose.y + (now.y - then.y) / SUBPX, state: pose.state });
+      players.set(id, { ...pose, x: pose.x + (now.x - then.x) / SUBPX, y: pose.y + (now.y - then.y) / SUBPX });
     }
   }
 }

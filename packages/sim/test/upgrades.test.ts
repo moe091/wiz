@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Button, DEFAULT_PLAYER_CONFIG as C, MAX_BUILD, NEUTRAL_INPUT, Simulation, SpellId, UPGRADES, UpgradeId as U, addToBuild, canTake, hashConfig, makeConfig, px, readConfig, seconds, statsOf,
-  writeConfig, type ProjectileState,
+  Button, DEFAULT_PLAYER_CONFIG as C, MAX_BUILD, NEUTRAL_INPUT, Simulation, SpellId, StatusId, UPGRADES, UpgradeId as U, addToBuild, canTake, hashConfig, makeConfig, px, readConfig, seconds, statsOf,
+  writeConfig, type ProjectileState, type StatusGrant,
 } from '../src/index.js';
 import { flatMap, standing } from './fixtures.js';
 
 const cfg = makeConfig();
-const stats = (...upgrades: number[]) => statsOf(cfg, { upgrades });
+const stats = (...upgrades: number[]) => statsOf(cfg, { upgrades, statuses: [] });
 
 /** Player 0 and 1 standing apart, with these upgrades. */
 function duel(first: number[], second: number[]): Simulation {
@@ -51,7 +51,12 @@ describe('builds', () => {
   });
 
   it('put every item in a slot', () => {
-    for (const { kind, group } of UPGRADES) expect(kind === 'item').toBe(group !== null);
+    for (const { kind, group } of UPGRADES) if (kind === 'item') expect(['shoes', 'armor', 'staff', 'cloak', 'amulet']).toContain(group);
+  });
+
+  it('hold one rank of a talent, and one that has no ranks only once', () => {
+    expect(addToBuild([U.Revenge1], U.Revenge3)).toEqual([U.Revenge3]);
+    expect([canTake([U.Revenge2], U.Revenge1), canTake([U.Revenge2], U.Revenge3), canTake([U.DeepFreeze], U.DeepFreeze)]).toEqual([false, true, false]);
   });
 });
 
@@ -143,7 +148,7 @@ describe('upgrades', () => {
 
   it('travel with the config', () => {
     expect(readConfig(writeConfig(cfg)).upgrades).toEqual(UPGRADES.map((u) => u.effects));
-    const other = makeConfig({ upgrades: [[{ stat: 'maxHp', pct: 0, add: 11 }]] });
+    const other = makeConfig({ upgrades: [{ stats: [{ stat: 'maxHp', pct: 0, add: 11 }], whenHurt: [{ status: StatusId.Fleeing, ticks: 5, power: 6 }] }] });
     expect(readConfig(writeConfig(other))).toEqual(other);
     expect(hashConfig(other)).not.toBe(hashConfig(cfg));
     const data = writeConfig(cfg);
@@ -153,7 +158,11 @@ describe('upgrades', () => {
   it('refuse nonsense', () => {
     expect(() => duel([99], [])).toThrow(RangeError);
     expect(() => duel(Array<number>(33).fill(0), [])).toThrow(RangeError);
-    expect(() => makeConfig({ upgrades: [[{ stat: 'maxHp', pct: -100, add: 0 }]] })).toThrow(RangeError);
-    expect(() => makeConfig({ upgrades: [[{ stat: 'width', pct: 5, add: 0 }]] })).toThrow(RangeError);
+    expect(() => makeConfig({ upgrades: [{ stats: [{ stat: 'maxHp', pct: -100, add: 0 }], whenHurt: [] }] })).toThrow(RangeError);
+    expect(() => makeConfig({ upgrades: [{ stats: [{ stat: 'width', pct: 5, add: 0 }], whenHurt: [] }] })).toThrow(RangeError);
+    for (const bad of [{ status: 99 }, { ticks: 0 }, { power: 0 }, { power: 91 }]) {
+      const grant = { status: StatusId.Fleeing, ticks: 5, power: 6, ...bad } as StatusGrant;
+      expect(() => makeConfig({ upgrades: [{ stats: [], whenHurt: [grant] }] })).toThrow(RangeError);
+    }
   });
 });

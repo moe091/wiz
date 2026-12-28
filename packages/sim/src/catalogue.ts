@@ -1,4 +1,6 @@
 import type { PlayerConfig } from './config.js';
+import { seconds } from './fixed.js';
+import { StatusId, type StatusGrant } from './statuses.js';
 import { MAX_BUILD, hpPerSecond, type Build, type StatChange, type UpgradeEffects } from './upgrades.js';
 
 /*
@@ -28,8 +30,14 @@ export interface UpgradeDef {
 }
 
 const change = (stat: keyof PlayerConfig, by: { pct?: number; add?: number }): StatChange => ({ stat, pct: by.pct ?? 0, add: by.add ?? 0 });
-const stacking = (...effects: StatChange[]): UpgradeDef => ({ kind: 'talent', rarity: Rarity.Common, group: null, effects });
-const item = (slot: EquipmentSlot, rarity: Rarity, ...effects: StatChange[]): UpgradeDef => ({ kind: 'item', rarity, group: slot, effects });
+const stats = (...changes: StatChange[]): UpgradeEffects => ({ stats: changes, whenHurt: [] });
+const whenHurt = (...grants: StatusGrant[]): UpgradeEffects => ({ stats: [], whenHurt: grants });
+const stacking = (...changes: StatChange[]): UpgradeDef => ({ kind: 'talent', rarity: Rarity.Common, group: null, effects: stats(...changes) });
+/** One that can be had only once, or in one of its ranks. */
+const talent = (group: string, rarity: Rarity, effects: UpgradeEffects): UpgradeDef => ({ kind: 'talent', rarity, group, effects });
+const item = (slot: EquipmentSlot, rarity: Rarity, effects: UpgradeEffects): UpgradeDef => ({ kind: 'item', rarity, group: slot, effects });
+const revenge = (rarity: Rarity, power: number, lasts: number): UpgradeDef =>
+  talent('revenge', rarity, whenHurt({ status: StatusId.Vengeful, ticks: seconds(lasts), power }));
 
 /**
  * An upgrade's id is its index in UPGRADES and in SimConfig.upgrades: it goes
@@ -41,6 +49,7 @@ export const UpgradeId = {
   CommonBoots: 7, RareBoots: 8, EpicBoots: 9,
   CommonAmulet: 10, RareAmulet: 11, EpicAmulet: 12, WizardsAmulet: 13,
   VampiricCloak: 14,
+  DeepFreeze: 15, Revenge1: 16, Revenge2: 17, Revenge3: 18, EscapistBoots: 19,
 } as const;
 export type UpgradeId = (typeof UpgradeId)[keyof typeof UpgradeId];
 
@@ -52,14 +61,19 @@ const BY_ID: Readonly<Record<UpgradeId, UpgradeDef>> = {
   [UpgradeId.Renewal]: stacking(change('hpRegenPerTick', { add: hpPerSecond(1) })),
   [UpgradeId.Leeching]: stacking(change('lifestealPct', { add: 5 })),
   [UpgradeId.Quickstep]: stacking(change('dashCooldownTicks', { pct: -10 })),
-  [UpgradeId.CommonBoots]: item('shoes', Rarity.Common, change('maxRunSpeed', { pct: 6 })),
-  [UpgradeId.RareBoots]: item('shoes', Rarity.Rare, change('maxRunSpeed', { pct: 12 })),
-  [UpgradeId.EpicBoots]: item('shoes', Rarity.Epic, change('maxRunSpeed', { pct: 20 })),
-  [UpgradeId.CommonAmulet]: item('amulet', Rarity.Common, change('maxMana', { pct: 10 })),
-  [UpgradeId.RareAmulet]: item('amulet', Rarity.Rare, change('maxMana', { pct: 20 })),
-  [UpgradeId.EpicAmulet]: item('amulet', Rarity.Epic, change('maxMana', { pct: 30 })),
-  [UpgradeId.WizardsAmulet]: item('amulet', Rarity.Epic, change('maxMana', { pct: 15 }), change('manaRegenPerTick', { pct: 15 })),
-  [UpgradeId.VampiricCloak]: item('cloak', Rarity.Rare, change('lifestealPct', { add: 10 })),
+  [UpgradeId.CommonBoots]: item('shoes', Rarity.Common, stats(change('maxRunSpeed', { pct: 6 }))),
+  [UpgradeId.RareBoots]: item('shoes', Rarity.Rare, stats(change('maxRunSpeed', { pct: 12 }))),
+  [UpgradeId.EpicBoots]: item('shoes', Rarity.Epic, stats(change('maxRunSpeed', { pct: 20 }))),
+  [UpgradeId.CommonAmulet]: item('amulet', Rarity.Common, stats(change('maxMana', { pct: 10 }))),
+  [UpgradeId.RareAmulet]: item('amulet', Rarity.Rare, stats(change('maxMana', { pct: 20 }))),
+  [UpgradeId.EpicAmulet]: item('amulet', Rarity.Epic, stats(change('maxMana', { pct: 30 }))),
+  [UpgradeId.WizardsAmulet]: item('amulet', Rarity.Epic, stats(change('maxMana', { pct: 15 }), change('manaRegenPerTick', { pct: 15 }))),
+  [UpgradeId.VampiricCloak]: item('cloak', Rarity.Rare, stats(change('lifestealPct', { add: 10 }))),
+  [UpgradeId.DeepFreeze]: talent('deepFreeze', Rarity.Epic, stats(change('freezeBonusPct', { add: 20 }), change('freezeBonusTicks', { add: seconds(0.5) }))),
+  [UpgradeId.Revenge1]: revenge(Rarity.Common, 20, 3),
+  [UpgradeId.Revenge2]: revenge(Rarity.Rare, 25, 3.5),
+  [UpgradeId.Revenge3]: revenge(Rarity.Epic, 30, 4),
+  [UpgradeId.EscapistBoots]: item('shoes', Rarity.Epic, whenHurt({ status: StatusId.Fleeing, ticks: seconds(2.5), power: 35 })),
 };
 export const UPGRADES: readonly UpgradeDef[] = Object.values(BY_ID); // integer keys come out in ascending order
 

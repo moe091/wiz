@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
-import { NO_SIDE, type PlayerState } from '@wiz/sim';
-import type { RenderView } from '../../core/RenderView.js';
+import { NO_SIDE, statusOf, type PlayerState, type StatusId } from '@wiz/sim';
+import type { PlayerPose, RenderView } from '../../core/RenderView.js';
 import { sideLook } from '../../core/modes.js';
 import { PLAYER_COLORS } from '../draw.js';
 
@@ -23,8 +23,17 @@ export const playerColor = ({ id, side }: Readonly<PlayerState>): number =>
 
 export const isDead = (p: Readonly<PlayerState>): boolean => p.respawnTicks > 0;
 
-/** How cold a slowed player is, 0..1. Thaws at the end. Never shown by their own colour: that is their side's (see Chills). */
-export const chill = (p: Readonly<PlayerState>): number => Math.min(1, p.slowTicks / 20);
+/** Ticks over which a status fades from view at its end. */
+const FADE = 20;
+
+/**
+ * How much of a status shows on a player, 0..1. It fades at the end. Drawn
+ * around them, never as a tint: their own colour is their side's.
+ */
+export function statusStrength({ state, tick }: PlayerPose, id: StatusId): number {
+  const s = isDead(state) ? undefined : statusOf(state, id);
+  return s ? Math.max(0, Math.min(1, (s.until - tick) / FADE)) : 0;
+}
 
 /** Blinking while spawn-protected: the alpha for this moment. */
 export function spawnBlink(p: Readonly<PlayerState>, timeMs: number): number {

@@ -22,6 +22,11 @@ const LOOKS: Readonly<Record<UpgradeId, UpgradeLook>> = {
   [UpgradeId.EpicAmulet]: { name: 'Epic Amulet', text: '+30% maximum mana' },
   [UpgradeId.WizardsAmulet]: { name: "Wizard's Amulet", text: '+15% maximum mana, +15% mana regeneration' },
   [UpgradeId.VampiricCloak]: { name: 'Vampiric Cloak', text: 'Heal for 10% of the damage you deal' },
+  [UpgradeId.DeepFreeze]: { name: 'Deep Freeze', text: 'Your freeze slows by 50% instead of 30% and lasts 0.5 s longer' },
+  [UpgradeId.Revenge1]: { name: 'Revenge 1', text: 'After taking damage, heal for 20% of the damage you deal for 3 s' },
+  [UpgradeId.Revenge2]: { name: 'Revenge 2', text: 'After taking damage, heal for 25% of the damage you deal for 3.5 s' },
+  [UpgradeId.Revenge3]: { name: 'Revenge 3', text: 'After taking damage, heal for 30% of the damage you deal for 4 s' },
+  [UpgradeId.EscapistBoots]: { name: 'Escapist Boots', text: '+35% movement speed for 2.5 s after taking damage' },
 };
 
 /** How a rarity is shown. Its colour is only for upgrade names and frames: players are in the colour of their side. */

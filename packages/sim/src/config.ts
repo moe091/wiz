@@ -3,7 +3,8 @@ import { hashInt32 } from './hash.js';
 import { SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellId, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 import { DEFAULT_RULES, RULES_KEYS, checkRules, type RulesConfig } from './rules.js';
 import { UPGRADES } from './catalogue.js';
-import { MAX_STAT_CHANGES, checkUpgrades, type StatChange, type UpgradeEffects } from './upgrades.js';
+import { MAX_STATUS_POWER, type StatusGrant, type StatusId } from './statuses.js';
+import { MAX_GRANTS, MAX_STAT_CHANGES, checkUpgrades, type StatChange, type UpgradeEffects } from './upgrades.js';
 
 /**
  * Movement tuning, all integers in world units and ticks. Config is not part
@@ -84,6 +85,9 @@ export interface PlayerConfig {
   readonly damageTakenPermille: number;
   /** Health regained, as a percentage of the damage dealt. */
   readonly lifestealPct: number;
+  /** Added to how much their spells slow whom they freeze, in percentage points, and to how long. */
+  readonly freezeBonusPct: number;
+  readonly freezeBonusTicks: number;
   /** Ticks dead before respawning. */
   readonly respawnTicks: number;
   /** Ticks after respawning during which the player takes no damage or knockback. */
@@ -162,6 +166,8 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   hpRegenPerTick: 0,
   damageTakenPermille: 1000,
   lifestealPct: 0,
+  freezeBonusPct: 0,
+  freezeBonusTicks: 0,
   respawnTicks: seconds(3),
   spawnProtectTicks: seconds(1),
   maxRewindTicks: 8,
@@ -201,7 +207,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
     if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
       throw new RangeError(`spells[${i}] needs 1 <= minSpeedPct <= maxSpeedPct`);
     }
-    if (s.tail < 0 || s.slowTicks < 0 || s.slowPct < 0 || s.slowPct > 90) throw new RangeError(`spells[${i}] has an invalid tail or slow`);
+    if (s.tail < 0 || s.freezeTicks < 0 || s.freezePct < 0 || s.freezePct > MAX_STATUS_POWER) throw new RangeError(`spells[${i}] has an invalid tail or freeze`);
     if (s.kind === SpellKind.Drawn) {
       if (s.drawMinTicks < 1 || s.drawMaxTicks < s.drawMinTicks || s.drawMaxTicks > MAX_DRAW_TICKS) {
         throw new RangeError(`spells[${i}] needs 1 <= drawMinTicks <= drawMaxTicks <= ${MAX_DRAW_TICKS}`);
@@ -214,7 +220,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
       }
     }
   });
-  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => u.map((c) => ({ ...c })));
+  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => ({ stats: u.stats.map((c) => ({ ...c })), whenHurt: u.whenHurt.map((g) => ({ ...g })) }));
   checkUpgrades(upgrades);
   const rules = { ...DEFAULT_RULES, ...overrides.rules };
   checkRules(rules);
@@ -235,6 +241,7 @@ export const PLAYER_CONFIG_KEYS = [
   'maxHp', 'respawnTicks', 'spawnProtectTicks', 'maxRewindTicks', 'dashAccel', 'dashTurn',
   'dashAirAccel', 'levitateRiseDrag', 'levitateDrag', 'jumpHoldFromVy',
   'hpRegenPerTick', 'damageTakenPermille', 'lifestealPct',
+  'freezeBonusPct', 'freezeBonusTicks',
 ] as const satisfies readonly (keyof PlayerConfig)[];
 
 type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[number]>;
@@ -242,12 +249,12 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 20;
+export const CONFIG_VERSION = 21;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells
  * (SPELL_KEYS each), upgrade count, upgrades (number of changes, then stat,
- * pct and add of each).
+ * pct and add of each; number of statuses when hurt, then status, ticks and power of each).
  */
 export function writeConfig(cfg: SimConfig): Int32Array {
   return Int32Array.from([
@@ -258,7 +265,10 @@ export function writeConfig(cfg: SimConfig): Int32Array {
     cfg.spells.length,
     ...cfg.spells.flatMap((s) => SPELL_KEYS.map((k) => s[k])),
     cfg.upgrades.length,
-    ...cfg.upgrades.flatMap((u) => [u.length, ...u.flatMap((c) => [PLAYER_CONFIG_KEYS.indexOf(c.stat), c.pct, c.add])]),
+    ...cfg.upgrades.flatMap((u) => [
+      u.stats.length, ...u.stats.flatMap((c) => [PLAYER_CONFIG_KEYS.indexOf(c.stat), c.pct, c.add]),
+      u.whenHurt.length, ...u.whenHurt.flatMap((g) => [g.status, g.ticks, g.power]),
+    ]),
   ]);
 }
 
@@ -289,12 +299,13 @@ function readUpgrades(data: Int32Array, at: number): UpgradeEffects[] {
   };
   const upgrades: UpgradeEffects[] = [];
   for (let left = next(data.length); left > 0; left--) {
-    const changes: StatChange[] = [];
+    const stats: StatChange[] = [], whenHurt: StatusGrant[] = [];
     for (let k = next(MAX_STAT_CHANGES); k > 0; k--) {
       const stat = PLAYER_CONFIG_KEYS[next(PLAYER_CONFIG_KEYS.length - 1)]!;
-      changes.push({ stat, pct: data[at++]!, add: data[at++]! });
+      stats.push({ stat, pct: data[at++]!, add: data[at++]! });
     }
-    upgrades.push(changes);
+    for (let k = next(MAX_GRANTS); k > 0; k--) whenHurt.push({ status: data[at++] as StatusId, ticks: data[at++]!, power: data[at++]! });
+    upgrades.push({ stats, whenHurt });
   }
   if (at !== data.length) throw new RangeError('config length mismatch');
   return upgrades;

@@ -88,6 +88,8 @@ export interface Vec {
 export interface PlayerPose extends Vec {
   /** The newer of the two states the pose was interpolated from. */
   readonly state: Readonly<PlayerState>;
+  /** Tick of that state: online, other players are shown a little in the past. */
+  readonly tick: number;
 }
 
 /** Larger jumps than this in one step are teleports (respawn): snap instead of sliding across the map. */
@@ -110,9 +112,9 @@ export function interpolatePlayers(
     if (filter && !filter(p.id)) continue;
     const q = prev.players.find((x) => x.id === p.id);
     if (!q || Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > teleport) {
-      out.set(p.id, { x: p.x / SUBPX, y: p.y / SUBPX, state: p });
+      out.set(p.id, { x: p.x / SUBPX, y: p.y / SUBPX, state: p, tick: curr.tick });
     } else {
-      out.set(p.id, { x: (q.x + (p.x - q.x) * alpha) / SUBPX, y: (q.y + (p.y - q.y) * alpha) / SUBPX, state: p });
+      out.set(p.id, { x: (q.x + (p.x - q.x) * alpha) / SUBPX, y: (q.y + (p.y - q.y) * alpha) / SUBPX, state: p, tick: curr.tick });
     }
   }
 }

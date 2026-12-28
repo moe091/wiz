@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, type ConfigOverrides, type InputFrame, type SimEvent, SpellId, NO_SPELL,
+  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SpellId, NO_SPELL,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -114,6 +114,45 @@ describe('OnlineSession over a simulated network', () => {
     expect(session.stats.rttMs).toBeLessThan(110);
     // The server really applied our inputs: the player moved.
     expect(w.match.round!.sim.getPlayer(0)!.x).not.toBe(arena.def.spawns[0]!.x);
+  });
+
+  it('learns of a status with the hit that gave it, then predicts its effect and its end exactly', () => {
+    // Back and forth on the ground, so that running speed is what counts.
+    const pace = (): (() => InputFrame) => {
+      let n = 0;
+      return () => ({ ...NEUTRAL_INPUT, buttons: (n++ >> 5) % 2 ? Button.Left : Button.Right });
+    };
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 1, [pace(), () => NEUTRAL_INPUT]);
+    w.run(4000);
+    const { sim } = w.match.round!, victim = sim.getPlayer(0)! as PlayerState, [me, other] = w.clients.map((c) => c.session) as [OnlineSession, OnlineSession];
+    victim.upgrades = [UpgradeId.EscapistBoots, UpgradeId.Revenge3];
+    w.run(500);
+    /** How far (px) our player was from where the server had them, at worst. */
+    const worst = (ms: number): number => {
+      let px = 0;
+      for (let t = 0; t < ms; t += 10) {
+        w.run(10);
+        px = Math.max(px, me.stats.lastCorrectionPx);
+      }
+      return px;
+    };
+    expect(worst(500)).toBe(0);
+    const before = me.stats.mispredictions;
+    (sim.state.projectiles as ProjectileState[]).push({
+      owner: 1, spawnTick: sim.tick, slot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0,
+    });
+    const shift = worst(500);
+    expect(shift).toBeGreaterThan(0); // nobody can know of the hit before the server says so
+    expect(shift).toBeLessThan(12);
+    const ids = [StatusId.Vengeful, StatusId.Fleeing, StatusId.Frozen];
+    for (const session of [me, other]) {
+      const pose = session.view(1).players.get(0)!;
+      expect(ids.map((id) => statusOf(pose.state, id)?.power)).toEqual([30, 35, 30]);
+      expect(ids.every((id) => statusOf(pose.state, id)!.until > pose.tick)).toBe(true);
+    }
+    expect(worst(5000)).toBe(0); // all three have run out by now
+    expect(victim.statuses).toEqual([]);
+    expect(me.stats.mispredictions).toBe(before);
   });
 
   it('stays in sync through 10% loss and 30 ms jitter', () => {

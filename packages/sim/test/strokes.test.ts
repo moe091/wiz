@@ -128,8 +128,8 @@ describe('icicles', () => {
     sim.setInput(1, { ...NEUTRAL_INPUT, buttons: Button.Right });
     steps(sim, 20);
     expect(sim.getPlayer(1)!.vx).toBe(idiv(C.maxRunSpeed * 70, 100));
-    steps(sim, DEF.slowTicks);
-    expect(sim.getPlayer(1)).toMatchObject({ slowTicks: 0, vx: C.maxRunSpeed });
+    steps(sim, DEF.freezeTicks);
+    expect(sim.getPlayer(1)).toMatchObject({ statuses: [], vx: C.maxRunSpeed });
   });
 
   it('break on the floor when drawn just above it', () => {
@@ -181,7 +181,7 @@ describe('icicles', () => {
   it('rejects definitions the sim could not run', () => {
     const with_ = (o: object) => () => makeConfig({ spells: [SPELLS[0]!, { ...DEF, ...o }] });
     expect(with_({})).not.toThrow();
-    for (const o of [{ drawCount: 1 }, { drawMinTicks: 0 }, { drawMaxTicks: 5 }, { drawSpreadTicks: 5 }, { cooldownTicks: 10 }, { slowPct: 100 }]) expect(with_(o)).toThrow(RangeError);
+    for (const o of [{ drawCount: 1 }, { drawMinTicks: 0 }, { drawMaxTicks: 5 }, { drawSpreadTicks: 5 }, { cooldownTicks: 10 }, { freezePct: 100 }]) expect(with_(o)).toThrow(RangeError);
   });
 });
 

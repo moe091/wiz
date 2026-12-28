@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
-import { SpellId } from '@wiz/sim';
+import { SpellId, StatusId, statusOf } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import { toPx } from '../draw.js';
 import type { Fire } from '../Fire.js';
 import { spellLook } from '../spellLooks.js';
 import { glowTexture, spikeTexture } from '../textures.js';
-import { chill, isDead } from './PlayerBodies.js';
+import { statusStrength } from './PlayerBodies.js';
 
 /** Over the players (10): it has to be seen that they were hit. */
 const DEPTH = 13, BEHIND = 9;
@@ -24,12 +24,13 @@ interface Aura {
 }
 
 /**
- * Frost bursting from players as something cold hits them, and while it slows
- * them an icy glow, mist and icicles circling them. Their own colour stays:
+ * Frost bursting from players as something cold hits them, and while they are
+ * frozen an icy glow, mist and icicles circling them. Their own colour stays:
  * it says whose side they are on. From state, so the same for everybody.
  */
 export class Chills {
-  private readonly left = new Map<number, number>();
+  /** When each player's freeze ends, as last seen. */
+  private readonly ends = new Map<number, number>();
 
   private readonly auras = new Map<number, Aura>();
   private readonly mist: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -45,20 +46,20 @@ export class Chills {
 
   update(view: RenderView, frameMs: number, timeMs: number): void {
     const w = toPx(view.playerConfig.width), h = toPx(view.playerConfig.height);
-    for (const [id, { x, y, state }] of view.players) {
-      const { slowTicks } = state, before = this.left.get(id) ?? 0;
-      this.left.set(id, slowTicks);
-      if (slowTicks > before) this.burst(x + w / 2, y + h / 2); // only a hit makes it go up
-      const cold = isDead(state) ? 0 : chill(state);
+    for (const [id, pose] of view.players) {
+      const { x, y } = pose, until = statusOf(pose.state, StatusId.Frozen)?.until ?? 0;
+      if (until > (this.ends.get(id) ?? 0)) this.burst(x + w / 2, y + h / 2); // only a hit puts it off
+      this.ends.set(id, until);
+      const cold = statusStrength(pose, StatusId.Frozen);
       this.aura(id, x + w / 2, y + h / 2, cold, timeMs);
       if (cold === 0) continue;
       const often = (perSecond: number): boolean => Math.random() < (perSecond * cold * frameMs) / 1000;
       if (often(FLAKES)) this.fire.sparks(SpellId.Icicles, x + w / 2, y + h * Math.random(), 1, w * 0.8);
       if (often(PUFFS)) this.mist.emitParticleAt(x + w * (Math.random() * 1.6 - 0.3), y + h * (0.3 + 0.7 * Math.random()));
     }
-    for (const id of this.left.keys()) {
+    for (const id of this.ends.keys()) {
       if (view.players.has(id)) continue;
-      this.left.delete(id);
+      this.ends.delete(id);
       this.aura(id, 0, 0, 0, 0);
     }
   }

@@ -10,6 +10,7 @@ export * from './rules.js';
 export { inArea, playersInside } from './shrines.js';
 export * from './sim.js';
 export * from './spells.js';
+export * from './statuses.js';
 export * from './upgrades.js';
 export * from './catalogue.js';
 export * from './strokes.js';

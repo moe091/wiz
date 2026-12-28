@@ -4,7 +4,7 @@ The first real set for the main mode (`GAME_MODE.md`, step 5), the design of the
 
 **How to read this:** what is written plainly was decided by the user. *(default)* marks a gap filled in with a guess, to be changed freely. Every number is a starting point.
 
-**Status: steps 1 and 2 are built.** Mark each step under [Building it](#building-it) when it is done.
+**Status: steps 1 to 3 are built.** Mark each step under [Building it](#building-it) when it is done.
 
 ## Words
 - **Upgrade:** anything you can pick between rounds. There are four kinds:
@@ -108,6 +108,21 @@ Everybody starts with fireball and icicles, for now: Hail and Deep Freeze are us
 - Fireball has an icon too. What comes back within a second always shows as ready, or it would flicker.
 - Empty slots show as faint frames. *(default)*
 
+## Later: the build screen
+Wanted by the user, not scheduled: worth building once there are more upgrades and spells. For players who like to push one or two numbers as high as they go.
+
+**What it shows,** for each player:
+- The equipment slots and what is in them.
+- A detailed list of their talents, spell upgrades and spells. Hovering over anything shows more about it.
+- What is active right now, such as Revenge while it lasts.
+- Stat totals, for example: 115% move speed, 110 health, 2 health/s, 120 mana, 105% mana regeneration, 20% lifesteal, 110% damage, 15% crit chance, 50% crit damage. (Damage and crits aren't stats yet.)
+
+**Where:**
+- On the upgrade screen, next to the options. Hovering over an item there highlights the equipment slot it goes in, so you see what you would replace.
+- In the Tab menu, the same or a similar view, to check your build during a match.
+
+**For the code:** one component fed with data for both places. The totals come from `statsOf`, what is active from the player's `statuses`, and what an item replaces from `replacedBy`, so the screen can't disagree with the game.
+
 ## Dev mode (`DEVGOD`)
 A setting of the game server, off unless set to true. While it is on, a player whose name ends in `_dev` also gets a list of every upgrade on each upgrade screen, and can take what they like from it.
 - It comes on top of the normal options and doesn't use up a pick. *(default)*
@@ -125,7 +140,6 @@ What is missing:
 |---|---|
 | An upgrade can only change `PlayerConfig` numbers | Spell upgrades, triggers, items, spells |
 | Everybody shares one `SpellDef` per spell | Hail, Split Fire, Deep Freeze |
-| One status, written into the player: `slowTicks`, `slowPct` | Revenge, Escapist Boots, Shatter |
 | A projectile is known by caster, tick and slot: **only one per tick** | Hail and Split Fire, which release several at once |
 | Two spell slots | Five |
 | Dash is the only special movement, inside `updatePlayer` | Slam |
@@ -143,7 +157,7 @@ Rule for all of it: **an upgrade is an entry in a table, never an `if` with its 
 
 2. **A player's derived numbers.** `statsOf(p)` grows a sibling, `spellOf(p, spell)`: the spell as this player casts it. Same method: worked out from ids and active statuses, and remembered. The pure functions `canTake` and `addToBuild` (built) hold the rules for ranks and slots, so server and client can't disagree.
 
-3. **Statuses** (`sim/statuses.ts`). A table of statuses, each with stat changes while it lasts and whether it counts as *frozen*. A player has a short list of (status, time left, strength). *Frozen* replaces `slowTicks`/`slowPct`; Revenge and Escapist Boots are two more entries. Later: burning, shielded.
+3. **Statuses** (`sim/statuses.ts`, built). A table of statuses, each with stat changes while it lasts. A player has a short list of (status, the tick it ends, strength): *frozen*, *vengeful* (Revenge) and *fleeing* (Escapist Boots). The same one never adds up: the stronger one counts, and an equal one starts over. Later: burning, shielded.
 
 4. **One way to deal damage.** Every source goes through a single function with attacker, target, amount and spell. In order: bonuses against the target's statuses (Shatter), damage taken, lifesteal, triggers. All new damage gets everything for free.
 
@@ -160,7 +174,7 @@ Rule for all of it: **an upgrade is an entry in a table, never an `if` with its 
 ### Online
 - **Gravity Well** goes against the advice in `ARCHITECTURE.md` section 6 to avoid continuous pulling, since the one being pulled can't predict it. Here they can: the well is part of the state and takes 0.75 s to grow, longer than the news takes to arrive. So their own game already pulls them at the right moment. It must act on present positions, with no rewind, as people react to it where it is drawn.
 - **Slam** is predicted by its caster like a dash. Its hits check where opponents were on the caster's screen, with the same rewind as projectiles.
-- **Statuses from being hit** arrive with the server's word, like damage. Your own speed changes a moment late when Escapist Boots start: a small correction, to be measured.
+- **Statuses from being hit** arrive with the server's word, like damage. Your own speed changes a moment late: once, by less than 12 px with a 120 ms ping. After that it is predicted exactly, the end included, since the state holds the tick a status ends.
 - **Shatter and Split Fire** change nothing about who decides hits.
 - Every step gets its tests over the simulated network, as usual.
 
@@ -172,7 +186,7 @@ Each step ends in something to play, and is finished and tested before the next.
 
 1. **Upgrades as a system, with items. Built.** The catalogue, rarity, ranks, equipment slots and what is on offer; the upgrade screen shows rarity and kind; `DEVGOD`. *To play with:* the plain boots and amulets, the Wizard's Amulet and the Vampiric Cloak. They only change numbers, so they test the system and not themselves.
 2. **Five spell slots and the new bar. Built.** Not yet: a picked spell going into the next free slot, which comes with the first spell to pick (step 5). Keys 1, 2 and 3 with mouse aim, larger icons with their keys. Rename ice spikes to icicles.
-3. **Statuses.** Move freezing over, then *Revenge, Deep Freeze, Escapist Boots*.
+3. **Statuses. Built.** Freezing moved over, then *Revenge, Deep Freeze, Escapist Boots*.
 4. **Spell upgrades.** Numbers per player's spell, several projectiles at once, bonuses against statuses: *Hail, Split Fire, Shatter*.
 5. **Slam,** with dash moved out into its own file first. Bots use it.
 6. **Gravity Well,** the first field. Bots use it.
