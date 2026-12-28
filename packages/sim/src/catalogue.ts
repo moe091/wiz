@@ -1,7 +1,7 @@
 import type { PlayerConfig } from './config.js';
 import { idiv, seconds } from './fixed.js';
 import { AIM_STEPS } from './input.js';
-import { DEFAULT_LOADOUT, SpellId, type SpellDef } from './spells.js';
+import { DEFAULT_LOADOUT, SPELL_SLOTS, SpellId, type SpellDef } from './spells.js';
 import { StatusId, type StatusGrant } from './statuses.js';
 import { MAX_BUILD, hpPerSecond, type Build, type StatChange, type UpgradeEffects } from './upgrades.js';
 
@@ -20,7 +20,7 @@ export type Rarity = (typeof Rarity)[keyof typeof Rarity];
 export type EquipmentSlot = 'shoes' | 'armor' | 'staff' | 'cloak' | 'amulet';
 
 export interface UpgradeDef {
-  readonly kind: 'talent' | 'item' | 'spellUpgrade';
+  readonly kind: 'talent' | 'item' | 'spell' | 'spellUpgrade';
   readonly rarity: Rarity;
   /**
    * Of upgrades in the same group a player has one at a time, and a new one
@@ -35,8 +35,9 @@ export interface UpgradeDef {
 
 const degrees = (n: number): number => idiv(n * AIM_STEPS, 360);
 const change = (stat: keyof PlayerConfig, by: { pct?: number; add?: number }): StatChange => ({ stat, pct: by.pct ?? 0, add: by.add ?? 0 });
-const stats = (...changes: StatChange[]): UpgradeEffects => ({ stats: changes, spells: [], whenHurt: [] });
-const whenHurt = (...grants: StatusGrant[]): UpgradeEffects => ({ stats: [], spells: [], whenHurt: grants });
+const NOTHING: UpgradeEffects = { stats: [], spells: [], whenHurt: [], gives: [] };
+const stats = (...changes: StatChange[]): UpgradeEffects => ({ ...NOTHING, stats: changes });
+const whenHurt = (...grants: StatusGrant[]): UpgradeEffects => ({ ...NOTHING, whenHurt: grants });
 const stacking = (...changes: StatChange[]): UpgradeDef => ({ kind: 'talent', rarity: Rarity.Common, group: null, spell: null, effects: stats(...changes) });
 /** One that can be had only once, or in one of its ranks. */
 const talent = (group: string, rarity: Rarity, effects: UpgradeEffects): UpgradeDef => ({ kind: 'talent', rarity, group, spell: null, effects });
@@ -44,8 +45,10 @@ const item = (slot: EquipmentSlot, rarity: Rarity, effects: UpgradeEffects): Upg
 /** Changes to one spell. To be had once. */
 const spellUpgrade = (name: string, spell: SpellId, rarity: Rarity, ...changes: (readonly [keyof SpellDef, { pct?: number; add?: number }])[]): UpgradeDef => ({
   kind: 'spellUpgrade', rarity, group: name, spell,
-  effects: { stats: [], spells: changes.map(([stat, by]) => ({ spell, stat, pct: by.pct ?? 0, add: by.add ?? 0 })), whenHurt: [] },
+  effects: { ...NOTHING, spells: changes.map(([stat, by]) => ({ spell, stat, pct: by.pct ?? 0, add: by.add ?? 0 })) },
 });
+/** A spell to have, in the next free slot. */
+const newSpell = (name: string, rarity: Rarity, spell: SpellId): UpgradeDef => ({ kind: 'spell', rarity, group: name, spell: null, effects: { ...NOTHING, gives: [spell] } });
 const revenge = (rarity: Rarity, power: number, lasts: number): UpgradeDef =>
   talent('revenge', rarity, whenHurt({ status: StatusId.Vengeful, ticks: seconds(lasts), power }));
 
@@ -60,7 +63,7 @@ export const UpgradeId = {
   CommonAmulet: 10, RareAmulet: 11, EpicAmulet: 12, WizardsAmulet: 13,
   VampiricCloak: 14,
   DeepFreeze: 15, Revenge1: 16, Revenge2: 17, Revenge3: 18, EscapistBoots: 19,
-  Hail: 20, Shatter: 21, SplitFire: 22,
+  Hail: 20, Shatter: 21, SplitFire: 22, Slam: 23,
 } as const;
 export type UpgradeId = (typeof UpgradeId)[keyof typeof UpgradeId];
 
@@ -91,6 +94,7 @@ const BY_ID: Readonly<Record<UpgradeId, UpgradeDef>> = {
   [UpgradeId.SplitFire]: spellUpgrade('splitFire', SpellId.Fireball, Rarity.Legendary,
     ['count', { add: 2 }], ['fanAngle', { add: degrees(8) }], ['size', { pct: -50 }], ['terrainSize', { pct: -50 }],
     ['directDamage', { pct: -40 }], ['splashDamage', { pct: -40 }], ['directKnockback', { pct: -67 }], ['splashKnockback', { pct: -67 }]),
+  [UpgradeId.Slam]: newSpell('slam', Rarity.Rare, SpellId.Slam),
 };
 export const UPGRADES: readonly UpgradeDef[] = Object.values(BY_ID); // integer keys come out in ascending order
 
@@ -105,13 +109,16 @@ export function replacedBy(build: Build, id: number, catalogue = UPGRADES): numb
   return def ? build.find((had) => sameGroup(catalogue[had]!, def)) ?? null : null;
 }
 
-/** Whether someone with this build has a spell. So far everybody has those they start with, and no others. */
-export const hasSpell = (_build: Build, spell: SpellId): boolean => DEFAULT_LOADOUT.includes(spell);
+/** The spells someone with this build has: those everybody starts with, and those they picked. */
+export const spellsOf = (build: Build, catalogue = UPGRADES): readonly number[] => [...DEFAULT_LOADOUT, ...build.flatMap((id) => catalogue[id]?.effects.gives ?? [])];
 
-/** Whether an upgrade is any use to someone with this build: never what they have, something less rare in its place, or a change to a spell they don't have. */
+/** Whether an upgrade is any use to someone with this build: never what they have, something less rare in its place, a change to a spell they don't have, or a spell they have no slot for. */
 export function canTake(build: Build, id: number, catalogue = UPGRADES): boolean {
   const def = catalogue[id];
-  if (!def || (def.spell !== null && !hasSpell(build, def.spell))) return false;
+  if (!def) return false;
+  const spells = spellsOf(build, catalogue);
+  if (def.spell !== null && !spells.includes(def.spell)) return false;
+  if (def.effects.gives.length > 0 && spells.length + def.effects.gives.length > SPELL_SLOTS.length) return false;
   const old = replacedBy(build, id, catalogue);
   return old === null ? build.length < MAX_BUILD : old !== id && catalogue[old]!.rarity <= def.rarity;
 }

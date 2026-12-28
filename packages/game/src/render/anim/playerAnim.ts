@@ -27,6 +27,8 @@ export function pickPlayerLook(p: Readonly<PlayerState>, cfg: PlayerConfig, spel
   let speed = 1;
   if (p.dashTicks > 0) {
     return { anims: ['dash', 'run', 'idle'], facing: p.vx < 0 ? -1 : p.vx > 0 ? 1 : facing, speed: 1 };
+  } else if (p.slamSlot >= 0) {
+    return { anims: ['fall', 'rise', 'idle'], facing, speed: 1 };
   } else if (p.levitating) {
     base = ['levitate', 'rise', 'idle'];
   } else if (!p.grounded) {

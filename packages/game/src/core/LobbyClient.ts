@@ -4,6 +4,7 @@ import {
   type Channel, type ClientMessage, type Connection, type DraftOffer, type NextPhase, type RoomCommand, type RoomFormat, type RosterEntry, type ScoreRow, type ServerMessage,
   type SideScore, type Standing,
 } from '@wiz/protocol';
+import { ConnectionWatch } from './ConnectionWatch.js';
 import { OnlineSession, type ServerLink, type SessionTuning } from './OnlineSession.js';
 
 /** Longer than this between pumps means the page was frozen or hidden (it pumps at least every 100 ms otherwise). */
@@ -114,6 +115,7 @@ export class LobbyClient implements ServerLink {
   private lastPumpAt = -1;
   private lastStallAt = -Infinity;
   private pongs = 0;
+  private readonly watch = new ConnectionWatch();
 
   constructor(private readonly options: LobbyClientOptions) {
     this.conn = options.connection;
@@ -130,6 +132,11 @@ export class LobbyClient implements ServerLink {
   /** A round is being played right now. */
   get playing(): boolean {
     return this.session?.ready === true && !this.result && !this.room && !this.draft;
+  }
+
+  /** The connection is stalling, or was a moment ago. */
+  get connectionTrouble(): boolean {
+    return this.watch.trouble(this.lastPumpAt);
   }
 
   dismissMatchEnd(): void {
@@ -157,7 +164,11 @@ export class LobbyClient implements ServerLink {
     if (this.helloAt < 0) this.helloAt = now;
     const stalled = this.lastPumpAt >= 0 && now - this.lastPumpAt > STALL_MS;
     this.lastPumpAt = now;
-    if (stalled) this.lastStallAt = now;
+    if (stalled) {
+      this.lastStallAt = now;
+      this.watch.froze(now);
+    }
+    if (this.inbox.length > 0) this.watch.heard(now);
     for (const data of this.inbox.splice(0)) {
       this.bytesIn += data.length;
       let m: ServerMessage;
@@ -171,6 +182,7 @@ export class LobbyClient implements ServerLink {
       this.handle(m, now, stalled);
     }
     if (stalled) this.session?.catchUp();
+    this.watch.update(now, this.playing);
     if (this.phase === 'joined' && now - this.lastPingAt > (this.pongs < START_PONGS ? 200 : 1000)) {
       this.lastPingAt = now;
       this.send({ type: 'ping', id: this.pingId++, time: now }, 'unreliable');
@@ -252,6 +264,7 @@ export class LobbyClient implements ServerLink {
         const s = this.session;
         if (!s || m.round !== s.round) return; // from the last round, or ahead of this one's roundStart
         const wasReady = s.ready;
+        this.watch.inputs(now, m.tick, m.inputAck);
         s.receive(m, stalled);
         if (s.ready && !wasReady) this.options.onRound?.(s);
         break;

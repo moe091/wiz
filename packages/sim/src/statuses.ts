@@ -19,6 +19,8 @@ export const StatusId = {
   Fleeing: 2,
   /** Was frozen a moment ago, until a hit broke it: more such hits count as if they still were. */
   Shattered: 3,
+  /** Hits push, but do nothing else (combat.ts). */
+  Immune: 4,
 } as const;
 export type StatusId = (typeof StatusId)[keyof typeof StatusId];
 
@@ -49,6 +51,7 @@ const CHANGES: Readonly<Record<StatusId, readonly PowerChange[]>> = {
   [StatusId.Vengeful]: [{ stat: 'lifestealPct', pct: 0, add: 1 }],
   [StatusId.Fleeing]: [{ stat: 'maxRunSpeed', pct: 1, add: 0 }],
   [StatusId.Shattered]: [],
+  [StatusId.Immune]: [],
 };
 
 /** Even the strongest: a stat that is lowered never gets to nothing. */

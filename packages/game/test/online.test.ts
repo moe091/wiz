@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SpellId, NO_SPELL,
+  AIM_STEPS, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SLAM, SpellId, NO_SPELL,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -221,6 +221,49 @@ describe('OnlineSession over a simulated network', () => {
     expect(w.match.round!.sim.state.players[0]).toMatchObject({ spell2: SpellId.Fireball, spell4: SpellId.Icicles });
   });
 
+  it('slams are predicted exactly, seen by the others, and hit whom their caster saw below them', () => {
+    let n = 0;
+    // Up beside the other player, over them, and down.
+    const slammer = (): InputFrame => {
+      const t = n++ % 420;
+      return { ...NEUTRAL_INPUT, buttons: (t < 45 ? Button.Jump : 0) | (t === 45 || t === 46 ? Button.Cast3 : 0) | (t > 200 && t < 215 ? Button.Left : t > 300 && t < 315 ? Button.Right : 0) };
+    };
+    const w = world({ latencyMs: 60, jitterMs: 5, loss: 0.02 }, 2, 4, [slammer, () => NEUTRAL_INPUT], undefined, undefined, { loadout: [SpellId.Fireball, SpellId.Icicles, SpellId.Slam], player: { spawnProtectTicks: 0 } });
+    w.run(1500);
+    const { sim } = w.match.round!, [a, b] = w.clients, [me, other] = w.clients.map((c) => c.session.localPlayerIds[0]!) as [number, number]; // whoever got through first is 0
+    const victim = sim.getPlayer(other)! as PlayerState, before = a!.session.stats.mispredictions, snaps = a!.session.stats.snapshots;
+    victim.x = sim.getPlayer(me)!.x + 4 * SUBPX;
+    let falling = 0;
+    const landed = new Set<number>();
+    for (let i = 0; i < 1200; i++) {
+      w.run(16);
+      const { state } = b!.session.view(1).players.get(me)!; // as the other one sees them
+      if (state.slamSlot >= 0) falling++;
+      else if (state.slamTick >= 0) landed.add(state.slamTick);
+    }
+    expect((a!.session.stats.mispredictions - before) / (a!.session.stats.snapshots - snaps)).toBeLessThan(0.01);
+    expect(falling).toBeGreaterThan(15);
+    expect(landed.size).toBeGreaterThanOrEqual(2);
+    expect(victim.lastHitBy).toBe(me);
+    const hits = b!.events.filter((e) => e.type === 'hit' && e.player === other).map((e) => e.value);
+    expect(hits).toContain(SLAM.directDamage);
+    expect(b!.events.filter((e) => e.type === 'explode')).toEqual([]); // the wave is drawn from state
+  });
+
+  it('tells of hits that were blocked: once, to everybody, and without damage', () => {
+    const w = world({ latencyMs: 60, jitterMs: 5, loss: 0.02 }, 2, 4, [() => NEUTRAL_INPUT, () => NEUTRAL_INPUT], undefined, undefined, { player: { spawnProtectTicks: 0 } });
+    w.run(1500);
+    const { sim } = w.match.round!, victim = sim.getPlayer(0)! as PlayerState, { hp } = victim;
+    victim.statuses = [{ id: StatusId.Immune, until: sim.tick + 60, power: 1 }];
+    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: victim.x, y: victim.y, vx: 0, vy: 0, age: 0, rewind: 0 });
+    w.run(1500);
+    for (const c of w.clients) {
+      expect(c.events.filter((e) => e.type === 'blocked').map((e) => [e.player, e.other])).toEqual([[0, 1]]);
+      expect(c.events.filter((e) => e.type === 'hit')).toEqual([]);
+    }
+    expect(victim.hp).toBe(hp);
+  });
+
   it('changed spells are predicted exactly, and everybody sees them as they are', () => {
     let n = 0;
     const caster = (): InputFrame => {
@@ -326,6 +369,76 @@ describe('OnlineSession over a simulated network', () => {
     expect(stats.skips).toBe(1);
     // Inputs already on their way are late whatever we do: about a round trip's worth, plus the few it takes to be sure.
     expect(stats.mispredictions - before).toBeLessThan(25);
+  });
+
+  it.each<[string, 'up' | 'down' | 'both', number, number]>([
+    ['both ways, long', 'both', 2500, 0.12], ['both ways', 'both', 1500, 0.12], ['both ways, clearing fast', 'both', 1000, 0.5],
+    ['ours only, long', 'up', 2500, 0.12], ['ours only', 'up', 1000, 0.12], ['theirs only', 'down', 2000, 0.12],
+  ])('is itself again soon after the connection stalled: %s', (_, direction, ms, drainPerMs) => {
+    const w = world({ latencyMs: 20, jitterMs: 3, loss: 0 }, 1, 6);
+    w.run(5000);
+    const { stats } = w.clients[0]!.session, before = { ...stats }, sent = 0.0625; // packets per ms: ours, and the snapshots
+    w.links[0]!.stall({ ms, drainPerMs, direction });
+    w.run(ms + (ms * sent) / (drainPerMs - sent)); // until the backlog has cleared
+    w.run(1000);
+    expect(stats.skips).toBe(before.skips); // what was late was old, not the connection slower
+    expect(stats.lead).toBeLessThan(before.lead + 4);
+    expect(stats.targetSlack).toBeLessThanOrEqual(before.targetSlack + 2);
+    const missed = w.match.clientStats()[0]!.missed, wrong = stats.mispredictions;
+    w.run(4000);
+    expect(w.match.clientStats()[0]!.missed - missed).toBeLessThan(3);
+    expect(stats.mispredictions - wrong).toBeLessThan(5);
+  });
+
+  it("doesn't wait for a backlog that takes ages to clear, but gets ahead of it", () => {
+    const w = world({ latencyMs: 20, jitterMs: 3, loss: 0 }, 1, 6);
+    w.run(5000);
+    const { stats } = w.clients[0]!.session, { lead } = stats;
+    w.links[0]!.stall({ ms: 2500, drainPerMs: 0.075, direction: 'up' }); // clears after 12.5 s
+    w.run(15_000);
+    expect(stats.skips).toBeGreaterThan(0);
+    expect(w.match.clientStats()[0]!.missed).toBeLessThan(600); // all that time would be 900
+    w.run(10_000);
+    expect(stats.lead).toBeLessThan(lead + 4);
+  });
+
+  it.each(['up', 'down', 'both'] as const)('says so while the connection stalls (%s), and only then', (direction) => {
+    const w = world({ latencyMs: 80, jitterMs: 30, loss: 0.1 }, 1, 6);
+    const { lobby } = w.clients[0]!;
+    for (let i = 0; i < 100; i++) {
+      w.run(100);
+      expect(lobby.connectionTrouble).toBe(false);
+    }
+    w.links[0]!.stall({ ms: 1500, drainPerMs: 0.5, direction });
+    w.run(800);
+    expect(lobby.connectionTrouble).toBe(true);
+    w.run(5000);
+    expect(lobby.connectionTrouble).toBe(false);
+  });
+
+  it("doesn't blame the connection for a freeze of our own, or for the break between rounds", () => {
+    const w = world({ latencyMs: 80, jitterMs: 10, loss: 0 }, 1, 6, [], 5 * 60, 3 * 60);
+    const c = w.clients[0]!;
+    w.run(2000);
+    c.frozen = true;
+    w.run(1500);
+    c.frozen = false;
+    for (let i = 0; i < 100; i++) {
+      w.run(100);
+      expect(c.lobby.connectionTrouble).toBe(false);
+    }
+  });
+
+  it('returns from too far ahead within seconds, when a connection that was slow is fast again', () => {
+    const w = world({ latencyMs: 20, jitterMs: 3, loss: 0 }, 1, 6);
+    w.run(4000);
+    const { stats } = w.clients[0]!.session, { lead } = stats;
+    w.links[0]!.setConditions({ latencyMs: 420, jitterMs: 3, loss: 0 });
+    w.run(4000);
+    expect(stats.lead).toBeGreaterThan(lead + 40); // that far ahead, or everything we do would be late
+    w.links[0]!.setConditions({ latencyMs: 20, jitterMs: 3, loss: 0 });
+    w.run(6000);
+    expect(stats.lead).toBeLessThan(lead + 5);
   });
 
   it('sends its view delay, so the server knows how far to rewind its hits', () => {

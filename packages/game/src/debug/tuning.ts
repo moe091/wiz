@@ -105,6 +105,7 @@ const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
       F('directKnockback', 'direct knockback', 'speed', 0, 2000, 10),
       F('splashDamage', 'splash dmg', 'raw', 0, 200, 1),
       F('splashRadius', 'splash radius', 'px', 0, 300, 2),
+      F('splashHeight', 'wave height', 'px', 0, 300, 2),
       F('splashKnockback', 'splash knockback', 'speed', 0, 3000, 10),
     ],
   },

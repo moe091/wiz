@@ -46,7 +46,7 @@ describe('spell upgrades', () => {
 
   it('travel with the config, and can\'t make a spell the sim could not run', () => {
     expect(readConfig(writeConfig(cfg))).toEqual(cfg);
-    const with_ = (c: Partial<SpellChange>) => () => makeConfig({ upgrades: [{ stats: [], spells: [{ spell: SpellId.Fireball, stat: 'size', pct: 0, add: 1, ...c }], whenHurt: [] }] });
+    const with_ = (c: Partial<SpellChange>) => () => makeConfig({ upgrades: [{ stats: [], spells: [{ spell: SpellId.Fireball, stat: 'size', pct: 0, add: 1, ...c }], whenHurt: [], gives: [] }] });
     expect(with_({})).not.toThrow();
     expect(with_({ spell: 31 })).not.toThrow(); // no such spell: does nothing
     for (const bad of [{ pct: -100, add: 0 }, { stat: 'count' as const, add: 40 }, { stat: 'kind' as const }, { pct: -101 }, { spell: -1 }]) expect(with_(bad)).toThrow(RangeError);

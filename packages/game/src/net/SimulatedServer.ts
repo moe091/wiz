@@ -1,5 +1,5 @@
 import { TICK_RATE } from '@wiz/sim';
-import { LoopbackNetwork, TEST_LOBBY_ID, type Connection, type LinkConditions } from '@wiz/protocol';
+import { LoopbackNetwork, TEST_LOBBY_ID, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { DropInLobby, GameServer, freeForAll, fighterBot, type BotDifficulty, type Level } from '@wiz/server';
 
 export interface SimulatedServerOptions {
@@ -20,6 +20,8 @@ export interface SimulatedServerOptions {
  */
 export class SimulatedServer {
   readonly server: GameServer;
+  /** The latest connection, to make it worse while playing. */
+  link: LoopbackLink | null = null;
   private readonly net = new LoopbackNetwork(Date.now() | 0);
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
@@ -35,9 +37,9 @@ export class SimulatedServer {
   }
 
   connect(): Connection {
-    const link = this.net.connect(this.opts.conditions);
-    this.server.connect(link.server);
-    return link.client;
+    this.link = this.net.connect(this.opts.conditions);
+    this.server.connect(this.link.server);
+    return this.link.client;
   }
 
   /** Runs the server at 60 Hz and delivers packets, on a timer independent of rendering. */

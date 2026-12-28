@@ -1,6 +1,6 @@
 import { isAlive, rewindFor } from './combat.js';
 import { SUBPX, idiv, isqrt } from './fixed.js';
-import { emit, spendMana, type StepContext } from './player.js';
+import { emit, spendMana, type StepContext } from './context.js';
 import { SPELL_SLOTS, type SpellDef } from './spells.js';
 import type { PlayerState, StrokeState } from './state.js';
 

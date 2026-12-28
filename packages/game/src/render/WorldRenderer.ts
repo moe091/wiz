@@ -10,6 +10,8 @@ import { DebugBodies } from './players/DebugBodies.js';
 import { Nameplates } from './players/Nameplates.js';
 import type { PlayerBodies } from './players/PlayerBodies.js';
 import { RageAuras } from './players/RageAuras.js';
+import { Shields } from './players/Shields.js';
+import { Slams } from './players/Slams.js';
 import { SpeedTrails } from './players/SpeedTrails.js';
 import { SpriteBodies, createCharacterAnims } from './players/SpriteBodies.js';
 import { DebugTerrain } from './world/DebugTerrain.js';
@@ -37,6 +39,8 @@ export class WorldRenderer {
   private readonly chills: Chills;
   private readonly rage: RageAuras;
   private readonly speed: SpeedTrails;
+  private readonly slams: Slams;
+  private readonly shields: Shields;
   private readonly projectiles: ProjectileRenderer;
   private readonly strokes: StrokeRenderer;
   private readonly nameplates: Nameplates;
@@ -63,6 +67,8 @@ export class WorldRenderer {
     this.chills = new Chills(scene, fire);
     this.rage = new RageAuras(scene);
     this.speed = new SpeedTrails(scene);
+    this.slams = new Slams(scene);
+    this.shields = new Shields(scene);
     this.projectiles = new ProjectileRenderer(scene, fire);
     this.strokes = new StrokeRenderer(scene, fire);
     this.nameplates = new Nameplates(scene);
@@ -77,6 +83,8 @@ export class WorldRenderer {
     this.chills.update(view, frameMs, this.time);
     this.rage.update(view, frameMs, this.time);
     this.speed.update(view, frameMs);
+    this.slams.update(view, frameMs, this.time);
+    this.shields.update(view, this.time);
     this.projectiles.update(view, this.time, events);
     this.strokes.update(view, frameMs, this.time);
     this.nameplates.update(view, this.bodies.height);

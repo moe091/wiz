@@ -28,6 +28,10 @@ export interface PlayerState {
   manaDelay: number;
   dashTicks: number;
   dashCooldown: number;
+  /** Slot of the slam they are in the middle of, or -1 (motions/slam.ts). */
+  slamSlot: number;
+  /** Tick at which their latest slam began. Kept afterwards: clients tell by it that one has landed. */
+  slamTick: number;
   /** 1 while levitation is lifting the player (lets hold-jump levitation keep rising). */
   levitating: number;
   /** 1 while rising from a jump: only then does releasing Jump cut the rise short. */
@@ -72,11 +76,16 @@ export interface PlayerState {
   castLock: number;
   /** Last player to damage this one (kill credit), or -1. */
   lastHitBy: number;
+  /** Tick of the latest hit that did nothing as they were immune, or -1, and whose it was. No health tells of it, so clients go by this. */
+  blockedTick: number;
+  blockedBy: number;
   kills: number;
   deaths: number;
 
   /** Upgrades picked so far: they decide the player's stats (statsOf). Replaced, never changed in place. */
   upgrades: Build;
+  /** Players this slam has hit: each only once. Replaced, never changed in place. */
+  slamHits: readonly number[];
   /** What they are under for now, at most one of each kind. Replaced, never changed in place. */
   statuses: readonly Status[];
 
@@ -88,7 +97,7 @@ export interface PlayerState {
   hy: number[];
 }
 
-type ScalarKey = Exclude<keyof PlayerState, 'hx' | 'hy' | 'upgrades' | 'statuses'>;
+type ScalarKey = Exclude<keyof PlayerState, 'hx' | 'hy' | 'upgrades' | 'statuses' | 'slamHits'>;
 
 /** Serialization order. Append only; bump STATE_VERSION on any change. */
 export const PLAYER_FIELDS = [
@@ -98,7 +107,8 @@ export const PLAYER_FIELDS = [
   'castAim', 'castView', 'cooldown0', 'cooldown1', 'lastHitBy', 'kills', 'deaths', 'jumped',
   'spell0', 'spell1', 'pointX', 'pointY', 'castLock',
   'side', 'hpFrac',
-  'spell2', 'spell3', 'spell4', 'cooldown2', 'cooldown3', 'cooldown4',
+  'spell2', 'spell3', 'spell4', 'cooldown2', 'cooldown3', 'cooldown4', 'slamSlot', 'slamTick',
+  'blockedTick', 'blockedBy',
 ] as const satisfies readonly ScalarKey[];
 
 type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
@@ -214,20 +224,20 @@ export interface SimState {
 
 export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], shrine: null });
 
-export const STATE_VERSION = 13;
+export const STATE_VERSION = 15;
 const HEADER = 7;
-/** Without the upgrades and statuses themselves, but with how many there are. */
-const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 2;
+/** Without the upgrades, statuses and slam hits themselves, but with how many there are. */
+const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 3;
 /** id, until, power. */
 const STATUS_INTS = 3;
 
 export function createPlayer(id: number, x: number, y: number, maxMana: number, maxHp: number, loadout: Loadout = []): PlayerState {
   const p: PlayerState = {
     id, side: NO_SIDE, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
-    dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, buttons: 0, prevButtons: 0,
+    dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, slamSlot: -1, slamTick: -1, buttons: 0, prevButtons: 0,
     levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, hp: maxHp, hpFrac: 0, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
-    castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, cooldown2: 0, cooldown3: 0, cooldown4: 0, lastHitBy: -1, kills: 0, deaths: 0,
-    spell0: NO_SPELL, spell1: NO_SPELL, spell2: NO_SPELL, spell3: NO_SPELL, spell4: NO_SPELL, upgrades: [], statuses: [],
+    castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, cooldown2: 0, cooldown3: 0, cooldown4: 0, lastHitBy: -1, blockedTick: -1, blockedBy: -1, kills: 0, deaths: 0,
+    spell0: NO_SPELL, spell1: NO_SPELL, spell2: NO_SPELL, spell3: NO_SPELL, spell4: NO_SPELL, upgrades: [], statuses: [], slamHits: [],
     hx: new Array<number>(HISTORY_TICKS).fill(x), hy: new Array<number>(HISTORY_TICKS).fill(y),
   };
   SPELL_SLOTS.forEach((s, slot) => (p[s.spell] = loadout[slot] ?? NO_SPELL));
@@ -236,7 +246,7 @@ export function createPlayer(id: number, x: number, y: number, maxMana: number, 
 
 export function writeState(s: Readonly<SimState>): Int32Array {
   let size = HEADER + s.players.length * PLAYER_INTS + s.projectiles.length * PROJECTILE_FIELDS.length;
-  for (const p of s.players) size += p.upgrades.length + p.statuses.length * STATUS_INTS;
+  for (const p of s.players) size += p.upgrades.length + p.statuses.length * STATUS_INTS + p.slamHits.length;
   for (const k of s.strokes) size += STROKE_FIELDS.length + 1 + k.points.length;
   if (s.shrine) size += SHRINE_FIELDS.length + 1 + s.shrine.presence.length;
   const out = new Int32Array(size);
@@ -260,6 +270,8 @@ export function writeState(s: Readonly<SimState>): Int32Array {
       out[o++] = s.until;
       out[o++] = s.power;
     }
+    out[o++] = p.slamHits.length;
+    for (const id of p.slamHits) out[o++] = id;
   }
   for (const q of s.projectiles) for (const f of PROJECTILE_FIELDS) out[o++] = q[f];
   for (const k of s.strokes) {
@@ -301,6 +313,7 @@ export function readState(data: Int32Array): SimState {
       statuses.push({ id, until: ints[k + 1]!, power: ints[k + 2]! });
     }
     p.statuses = statuses;
+    p.slamHits = [...list(1)];
     players.push(p);
   }
   // The rest can still be too short, now that the lists are read.
@@ -350,6 +363,7 @@ export function copyState(src: Readonly<SimState>, dst: SimState = emptyState())
     for (const f of PLAYER_FIELDS) to[f] = from[f];
     to.upgrades = from.upgrades;
     to.statuses = from.statuses;
+    to.slamHits = from.slamHits;
     to.hx.length = to.hy.length = 0;
     to.hx.push(...from.hx);
     to.hy.push(...from.hy);

@@ -103,6 +103,74 @@ export function spikeTexture(scene: Phaser.Scene): string {
   });
 }
 
+/** A glowing V, open at the top: bright at its point, fading out up both arms. */
+export function vTexture(scene: Phaser.Scene): string {
+  const key = 'slam-v', w = 128, h = 128;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, w, h, (ctx) => {
+    const fade = ctx.createLinearGradient(0, 8, 0, h - 14);
+    fade.addColorStop(0, 'rgba(255,255,255,0)');
+    fade.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+    fade.addColorStop(1, 'rgba(255,255,255,1)');
+    ctx.strokeStyle = fade;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const [width, alpha] of [[26, 0.12], [17, 0.22], [9, 0.55], [4, 1]] as const) {
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(16, 10);
+      ctx.quadraticCurveTo(26, 72, w / 2, h - 16);
+      ctx.quadraticCurveTo(w - 26, 72, w - 16, 10);
+      ctx.stroke();
+    }
+  });
+}
+
+/** A pressure wave: sharp at the outer edge, thinning out inwards. */
+export function waveTexture(scene: Phaser.Scene): string {
+  const key = 'wave', size = 256, r = size / 2;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, size, size, (ctx) => {
+    const g = ctx.createRadialGradient(r, r, 0, r, r, r);
+    for (const [at, alpha] of [[0, 0], [0.45, 0.04], [0.75, 0.25], [0.9, 0.95], [0.94, 1], [1, 0]] as const) g.addColorStop(at, `rgba(255,255,255,${alpha})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  });
+}
+
+/** A soap bubble: a bright rim, next to nothing in the middle, and a reflection at the top left. */
+export function bubbleTexture(scene: Phaser.Scene): string {
+  const key = 'bubble', size = 192, r = size / 2;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, size, size, (ctx) => {
+    const g = ctx.createRadialGradient(r, r, 0, r, r, r);
+    for (const [at, alpha] of [[0, 0.05], [0.6, 0.1], [0.82, 0.32], [0.9, 0.95], [0.93, 0.9], [0.96, 0.25], [1, 0]] as const) g.addColorStop(at, `rgba(255,255,255,${alpha})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(r, r, r * 0.7, Math.PI * 1.1, Math.PI * 1.38);
+    ctx.stroke();
+  });
+}
+
+/** A chip of dark stone, lit from above. */
+export function rockTexture(scene: Phaser.Scene): string {
+  const key = 'rock', size = 32;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, size, size, (ctx) => {
+    for (const [color, pts] of [['#5d6f6b', [3, 18, 9, 5, 21, 3, 29, 13, 25, 26, 11, 29]], ['#9fb3ac', [9, 5, 21, 3, 29, 13, 16, 14, 3, 18]]] as const) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) ctx.lineTo(pts[i]!, pts[i + 1]!);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
 /** A cut gem standing on its point, with a soft halo. */
 export function diamondTexture(scene: Phaser.Scene): string {
   const key = 'diamond', size = 96, r = size / 2;

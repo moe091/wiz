@@ -11,6 +11,18 @@ export interface LinkConditions {
 
 export const PERFECT_LINK: LinkConditions = { latencyMs: 0, jitterMs: 0, loss: 0 };
 
+/**
+ * What TCP does when packets get lost: for a while nothing arrives, and then
+ * everything sent since, in order and faster than it was sent, but not at once.
+ */
+export interface Stall {
+  readonly ms: number;
+  /** Packets delivered per ms once it is over, until the backlog is gone. Below what is sent, it never ends. */
+  readonly drainPerMs: number;
+  /** Default: both ways. */
+  readonly direction?: 'up' | 'down' | 'both';
+}
+
 interface Packet {
   at: number;
   seq: number;
@@ -31,6 +43,8 @@ export class LoopbackNetwork {
   private seq = 0;
   private queue: Packet[] = [];
   private rng: number;
+  /** Ends with a backlog, or waiting for a stall to be over. */
+  private readonly stalled = new Set<LoopbackEnd>();
 
   constructor(seed = 1) {
     this.rng = seed | 0;
@@ -45,12 +59,19 @@ export class LoopbackNetwork {
     const server = new LoopbackEnd(this, down);
     client.peer = server;
     server.peer = client;
-    return { client, server, setConditions: (u, d = u) => ((client.conditions = u), (server.conditions = d)) };
+    return {
+      client, server, setConditions: (u, d = u) => ((client.conditions = u), (server.conditions = d)),
+      stall: (s) => {
+        if (s.direction !== 'down') server.stall(this.now + s.ms, s.drainPerMs);
+        if (s.direction !== 'up') client.stall(this.now + s.ms, s.drainPerMs);
+      },
+    };
   }
 
   /** Delivers everything due at or before `now`, in arrival order. */
   update(now: number): void {
     this.now = Math.max(this.now, now);
+    for (const end of this.stalled) if (end.drain(this.now)) this.stalled.delete(end);
     if (this.queue.length === 0) return;
     this.queue.sort((a, b) => a.at - b.at || a.seq - b.seq);
     let i = 0;
@@ -71,6 +92,11 @@ export class LoopbackNetwork {
     this.queue.push({ at, seq: this.seq++, to, data, reason });
   }
 
+  /** @internal */
+  hold(end: LoopbackEnd): void {
+    this.stalled.add(end);
+  }
+
   /** @internal mulberry32 */
   random(): number {
     this.rng = (this.rng + 0x6d2b79f5) | 0;
@@ -84,6 +110,8 @@ export interface LoopbackLink {
   readonly client: Connection;
   readonly server: Connection;
   setConditions(up: LinkConditions, down?: LinkConditions): void;
+  /** Starts now. */
+  stall(stall: Stall): void;
 }
 
 class LoopbackEnd implements Connection {
@@ -94,6 +122,11 @@ class LoopbackEnd implements Connection {
   private closed = false;
   /** Reliable packets never overtake each other. */
   private lastReliableAt = 0;
+  /** While stalled: what has arrived but isn't let through yet (null: that the other end closed), from when on it is, and how fast. */
+  private backlog: { data: Uint8Array | null; reason: string }[] | null = null;
+  private openAt = 0;
+  private drainPerMs = 0;
+  private drained = 0;
 
   constructor(private readonly net: LoopbackNetwork, public conditions: LinkConditions) {}
 
@@ -127,13 +160,46 @@ class LoopbackEnd implements Connection {
   }
 
   /** @internal */
-  remoteClosed(reason: string): void {
+  stall(until: number, drainPerMs: number): void {
+    this.backlog ??= [];
+    this.openAt = this.drained = until;
+    this.drainPerMs = drainPerMs;
+    this.net.hold(this);
+  }
+
+  /** @internal Lets through what is due. @returns whether the stall is over */
+  drain(now: number): boolean {
+    const { backlog } = this;
+    if (!backlog) return true;
+    if (now < this.openAt) return false;
+    const n = Math.floor((now - this.drained) * this.drainPerMs);
+    if (n < backlog.length) {
+      this.drained += n / this.drainPerMs;
+      for (const m of backlog.splice(0, n)) this.pass(m.data, m.reason);
+      return false;
+    }
+    this.backlog = null;
+    for (const m of backlog) this.pass(m.data, m.reason);
+    return true;
+  }
+
+  private pass(data: Uint8Array | null, reason: string): void {
     if (this.closed) return;
+    if (data) return this.onMessage?.(data);
     this.closed = true;
     this.onClose?.(reason);
   }
 
+  /** @internal */
+  remoteClosed(reason: string): void {
+    if (this.closed) return;
+    if (this.backlog) this.backlog.push({ data: null, reason });
+    else this.pass(null, reason);
+  }
+
   deliver(data: Uint8Array): void {
-    if (!this.closed) this.onMessage?.(data);
+    if (this.closed) return;
+    if (this.backlog) this.backlog.push({ data, reason: '' });
+    else this.pass(data, '');
   }
 }

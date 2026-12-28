@@ -15,6 +15,9 @@ export const ICONS = {
   /** Icicles under a drawn line. */
   icicles: icon(`<path stroke-width="3" opacity=".75" d="M6 15c8-8 14 5 21-1s10-3 15-1"/>
     <path fill="currentColor" stroke-width="2" d="M8 21h7l-3.5 14zM20.500 20h7l-3.5 21zM33 20h7l-3.5 15z"/>`),
+  /** An arrow driven into the ground, which breaks open. */
+  slam: icon(`<path stroke-width="4.5" d="M13 19l11 12 11-12"/><path stroke-width="4.5" d="M24 6v20"/>
+    <path stroke-width="3" d="M8 40h32"/><path stroke-width="3" opacity=".75" d="M9 33l-4-5M39 33l4-5"/>`),
   /** A mouse with one button lit up. */
   mouseLeft: mouse('M24 6v14H12v-4a10 10 0 0 1 10-10z'),
   mouseRight: mouse('M24 6v14h12v-4a10 10 0 0 0-10-10z'),

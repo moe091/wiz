@@ -1,3 +1,4 @@
+export * from './ConnectionWatch.js';
 export * from './EventQueue.js';
 export * from './FixedStepper.js';
 export * from './GameLoop.js';

@@ -1,4 +1,5 @@
 export * from './AbilityBar.js';
+export * from './ConnectionWarning.js';
 export * from './DraftUi.js';
 export { initFullscreen } from './fullscreen.js';
 export * from './HurtPulse.js';

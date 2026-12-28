@@ -1,8 +1,9 @@
 import { isAlive, rewindFor } from './combat.js';
 import { ONE, clamp, idiv } from './fixed.js';
-import { emit, spendMana, type StepContext } from './player.js';
+import { emit, spendMana, type StepContext } from './context.js';
 import { SPELL_SLOTS, SpellKind, type SpellDef } from './spells.js';
 import type { PlayerState } from './state.js';
+import { beginSlam } from './motions/slam.js';
 import { beginStroke } from './strokes.js';
 import { cosA, sinA } from './trig.js';
 
@@ -20,12 +21,17 @@ type PressedKind = Exclude<SpellKind, typeof SpellKind.Drawn>;
 
 const BEHAVIOURS: Readonly<Record<PressedKind, CastBehaviour>> = {
   [SpellKind.Projectile]: launchProjectile,
+  [SpellKind.Slam]: beginSlam,
 };
+
+/** Whether a player is where they can cast a spell of this kind. */
+const canCastHere = (p: Readonly<PlayerState>, def: SpellDef): boolean => def.kind !== SpellKind.Slam || p.grounded === 0;
 
 /** Cooldowns, wind-ups and starting new casts. */
 export function updateCasting(ctx: StepContext, p: PlayerState): void {
   if (!isAlive(p)) return;
   for (const s of SPELL_SLOTS) if (p[s.cooldown] > 0) p[s.cooldown]--;
+  if (p.slamSlot >= 0) return; // busy
   if (p.castSlot >= 0) {
     if (--p.castTicks <= 0) {
       release(ctx, p, p.castSlot);
@@ -36,7 +42,7 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
   for (let slot = 0; slot < SPELL_SLOTS.length; slot++) {
     const s = SPELL_SLOTS[slot]!;
     const def = ctx.spellOf(p, p[s.spell]); // undefined: nothing equipped
-    if (!def || !(p.buttons & s.button) || p[s.cooldown] > 0 || p.mana < def.manaCost) continue;
+    if (!def || !(p.buttons & s.button) || p[s.cooldown] > 0 || p.mana < def.manaCost || !canCastHere(p, def)) continue;
     if (def.kind === SpellKind.Drawn) {
       beginStroke(ctx, p, slot);
       continue; // paid for once it is drawn; meanwhile the other slots work as usual

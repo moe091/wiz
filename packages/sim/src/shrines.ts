@@ -1,7 +1,7 @@
 import type { PlayerConfig } from './config.js';
 import { idiv } from './fixed.js';
 import type { AreaDef, CompiledMap } from './map.js';
-import { emit, type StepContext } from './player.js';
+import { emit, type StepContext } from './context.js';
 import { nextInt, type RngState } from './rng.js';
 import type { RulesConfig } from './rules.js';
 import { NO_SIDE, type PlayerState, type ShrineState } from './state.js';

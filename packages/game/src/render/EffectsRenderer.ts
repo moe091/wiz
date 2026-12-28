@@ -12,6 +12,7 @@ const DEPTH = { blaze: 8, flash: 13 };
 const BLAST_MS = { flash: 110, grow: 170, wave: 310, linger: 620 };
 /** Drawn size relative to the splash radius. The outermost part, left out, does next to no damage. */
 const BLAST_SCALE = 0.82;
+const IMMUNE_MS = 250;
 
 /**
  * Short-lived visuals driven by sim events: explosions, deaths, and numbers
@@ -19,6 +20,9 @@ const BLAST_SCALE = 0.82;
  * plays an effect twice.
  */
 export class EffectsRenderer {
+  /** When each player's last 'Immune' appeared (ms). */
+  private readonly immuneAt = new Map<number, number>();
+
   constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {}
 
   update(view: RenderView, events: readonly SimEvent[]): void {
@@ -30,6 +34,9 @@ export class EffectsRenderer {
           break;
         case 'hit':
           this.damageNumber(view, e);
+          break;
+        case 'blocked':
+          this.immune(view, e);
           break;
         case 'death': {
           const pose = view.players.get(e.player);
@@ -54,6 +61,15 @@ export class EffectsRenderer {
     const x = toPx(e.x) + Phaser.Math.Between(-12, 12), y = toPx(e.y); // apart, for several hits in a row
     if (taken) this.floatText(x, y + 24 + size, `-${e.value}`, { color: '#ff3d3d', size, stroke: '#2b0000', rise: -(24 + size / 2) });
     else this.floatText(x, y - 24, `${e.value}`, { color: '#ffd84a', size });
+  }
+
+  /** In place of a number. Once for a volley of hits, or the words would cover each other. */
+  private immune(view: RenderView, e: SimEvent): void {
+    const { localPlayerIds: mine } = view, now = this.scene.time.now;
+    if (!mine.includes(e.player) && !mine.includes(e.other)) return;
+    if (now - (this.immuneAt.get(e.player) ?? -Infinity) < IMMUNE_MS) return;
+    this.immuneAt.set(e.player, now);
+    this.floatText(toPx(e.x), toPx(e.y) - 40, 'Immune', { color: '#ffffff', size: 26 });
   }
 
   /** Fills most of the area the splash reaches, quickly, then burns out slowly enough to be read. */

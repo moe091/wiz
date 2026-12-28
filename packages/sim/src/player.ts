@@ -1,39 +1,11 @@
-import type { RulesConfig } from './rules.js';
 import { HISTORY_TICKS, type PlayerConfig } from './config.js';
-import type { SimEvent } from './events.js';
-import type { StatusGrant } from './statuses.js';
-import { ONE, approach, clamp, idiv, isqrt, sign } from './fixed.js';
+import { emit, spendMana, type StepContext } from './context.js';
+import { ONE, approach, clamp, idiv, sign } from './fixed.js';
 import type { Contact } from './geometry.js';
 import { Button } from './input.js';
-import type { CompiledMap } from './map.js';
-import type { SpellDef } from './spells.js';
-import type { PlayerState, SimState } from './state.js';
-import { cosA, sinA } from './trig.js';
-import { NO_ONE_WAY, type Collider } from './world.js';
-
-export interface StepContext {
-  readonly map: CompiledMap;
-  readonly collider: Collider;
-  /** What all players share: body size and the like. For one player's own stats, use statsOf. */
-  readonly cfg: PlayerConfig;
-  readonly statsOf: (p: Readonly<PlayerState>) => PlayerConfig;
-  /** The statuses a player's upgrades put them under when somebody hurts them. */
-  readonly whenHurt: (p: Readonly<PlayerState>) => readonly StatusGrant[];
-  /** A spell as this player casts it, or as it is without upgrades if they are gone. Undefined if there is no such spell. */
-  readonly spellOf: (p: Readonly<PlayerState> | undefined, spell: number) => SpellDef | undefined;
-  readonly rules: RulesConfig;
-  readonly events: SimEvent[];
-  /** Tick being produced by the current step. */
-  tick: number;
-  /** The state being stepped (replaced on restore). */
-  state: SimState;
-}
-
-export function emit(
-  ctx: StepContext, type: SimEvent['type'], player: number, other = -1, value = 0, x = 0, y = 0,
-): void {
-  ctx.events.push({ tick: ctx.tick, type, player, other, value, x, y });
-}
+import { updateDash } from './motions/dash.js';
+import type { PlayerState } from './state.js';
+import { NO_ONE_WAY } from './world.js';
 
 /** Horizontal increment used when stepping up slopes and ledges. */
 const CLIMB_STEP = 512;
@@ -128,7 +100,8 @@ function climbLift(ctx: StepContext, p: PlayerState, inc: number): number {
   return hi;
 }
 
-function oneWayBottom(ctx: StepContext, p: PlayerState): number {
+/** How far down the feet are for one-way solids: only those below count. */
+export function oneWayBottom(ctx: StepContext, p: PlayerState): number {
   return p.dropTicks > 0 ? NO_ONE_WAY : p.y + ctx.cfg.height;
 }
 
@@ -200,6 +173,7 @@ export function placePlayer(_ctx: StepContext, p: PlayerState, x: number, y: num
   p.vx = 0;
   p.vy = 0;
   p.dashTicks = 0;
+  p.slamSlot = -1;
   p.levitating = 0;
   p.jumped = 0;
   p.grounded = 0;
@@ -207,46 +181,6 @@ export function placePlayer(_ctx: StepContext, p: PlayerState, x: number, y: num
   for (let i = 0; i < HISTORY_TICKS; i++) {
     p.hx[i] = x;
     p.hy[i] = y;
-  }
-}
-
-export function spendMana(cfg: PlayerConfig, p: PlayerState, amount: number): void {
-  if (amount <= 0) return; // free: doesn't hold up regeneration either
-  p.mana -= amount;
-  p.manaDelay = cfg.manaRegenDelayTicks;
-}
-
-/** cos 45°, Q16. */
-const DIAG = 46341;
-
-/**
- * Steers a dash toward the held direction (at least one of dirX/dirY nonzero).
- * It swings around at dashTurn without losing speed, except for a straight
- * reversal, which brakes and comes back along the same line. Speed above
- * dashSpeed (from knockback) is kept; speed below it (from a wall) is regained.
- */
-function steerDash(cfg: PlayerConfig, p: PlayerState, dirX: number, dirY: number, grounded: boolean): void {
-  const { dashSpeed } = cfg;
-  const accel = grounded ? cfg.dashAccel : cfg.dashAirAccel;
-  const unit = dirX !== 0 && dirY !== 0 ? DIAG : ONE;
-  const tx = dirX * unit, ty = dirY * unit;
-  const along = idiv(p.vx * tx + p.vy * ty, ONE);
-  const across = idiv(p.vy * tx - p.vx * ty, ONE); // > 0: velocity is clockwise of the target
-  const cur = isqrt(p.vx * p.vx + p.vy * p.vy);
-  const speed = Math.max(cur, Math.min(cur + accel, dashSpeed));
-
-  if (along < 0 && Math.abs(across) * 4 <= -along) {
-    const fwd = approach(along, dashSpeed, accel), side = approach(across, 0, accel);
-    p.vx = idiv(fwd * tx - side * ty, ONE);
-    p.vy = idiv(fwd * ty + side * tx, ONE);
-  } else if (cur === 0 || (along > 0 && Math.abs(across) * ONE <= cur * sinA(cfg.dashTurn))) {
-    p.vx = idiv(tx * speed, ONE);
-    p.vy = idiv(ty * speed, ONE);
-  } else {
-    const c = cosA(cfg.dashTurn), s = across > 0 ? -sinA(cfg.dashTurn) : sinA(cfg.dashTurn);
-    const { vx, vy } = p;
-    p.vx = idiv((vx * c - vy * s) * speed, ONE * cur);
-    p.vy = idiv((vx * s + vy * c) * speed, ONE * cur);
   }
 }
 
@@ -271,35 +205,14 @@ export function updatePlayer(ctx: StepContext, p: PlayerState): void {
 
   p.coyote = grounded ? cfg.coyoteTicks : Math.max(0, p.coyote - 1);
   p.jumpBuffer = pressed & Button.Jump ? cfg.jumpBufferTicks : Math.max(0, p.jumpBuffer - 1);
+  if (p.slamSlot >= 0) return; // not up to them: motions/slam.ts moves them
 
   const dirX = (b & Button.Right ? 1 : 0) - (b & Button.Left ? 1 : 0);
   const dirY = (b & Button.Down ? 1 : 0) - (b & Button.Up ? 1 : 0);
   if (dirX !== 0) p.facing = dirX;
 
-  // Dash: a burst to dashSpeed in the held 8-way direction, gravity-free for
-  // dashTicks ticks. Holding another direction bends its path (steerDash);
-  // with nothing held it keeps going the way it was. Half of its
-  // extra sideways speed carries on afterwards (dashCarryPct). On the ground, holding Down can't dash into the floor.
-  const dashY = grounded && dirY > 0 ? 0 : dirY;
-  if (p.dashTicks > 0) {
-    p.dashTicks--;
-    if (p.dashTicks === 0) {
-      const most = cfg.maxRunSpeed + idiv(Math.max(0, cfg.dashSpeed - cfg.maxRunSpeed) * cfg.dashCarryPct, 100);
-      p.vx = clamp(p.vx, -most, most);
-    } else if (dirX !== 0 || dashY !== 0) {
-      steerDash(cfg, p, dirX, dashY, grounded);
-    }
-  } else if (pressed & Button.Dash && p.dashCooldown === 0 && p.mana >= cfg.dashManaCost) {
-    const dx = dirX === 0 && dashY === 0 ? p.facing : dirX;
-    const speed = dx !== 0 && dashY !== 0 ? idiv(cfg.dashSpeed * DIAG, ONE) : cfg.dashSpeed;
-    p.vx = dx * speed;
-    p.vy = dashY * speed;
-    p.dashTicks = cfg.dashTicks;
-    p.dashCooldown = cfg.dashCooldownTicks;
-    spendMana(cfg, p, cfg.dashManaCost);
-    emit(ctx, 'dash', p.id);
-  }
-  const dashing = p.dashTicks > 0;
+  // A special movement takes the place of running, jumping, levitating and gravity.
+  const dashing = updateDash(ctx, cfg, p, { pressed, dirX, dirY, grounded });
   if (dashing) p.levitating = 0;
   if (grounded && p.vy < 0) grounded = false;
 

@@ -72,6 +72,14 @@ const MAX_SNAPSHOTS = 64;
 /** Snapshots in a row reporting late inputs before we skip ahead: more than a jitter spike, less than anyone notices. */
 const LATE_LIMIT = 5;
 const MAX_SKIP = 60;
+/** Inputs later than this (ticks) are most likely a backlog clearing after the connection stalled, not a slower connection. */
+const BACKLOG = 12;
+/** How fast a backlog clears is measured over this many ticks. */
+const BACKLOG_TREND = 45;
+/** One that takes longer than this to clear (ticks), or doesn't, isn't worth waiting for: then the connection really is that slow. */
+const BACKLOG_WAIT = 120;
+/** Slack beyond what we aim for (ticks) from which we slow down more than anyone would like, to be done with it. */
+const FAR_AHEAD = 12;
 /** A projectile exploding again this close (units) to where we showed it is the same explosion, corrected. */
 const SAME_BLAST = 64 * SUBPX;
 /** Fields compared to detect a local misprediction. */
@@ -134,8 +142,8 @@ export class OnlineSession implements Session {
   private slackSamples = 0;
   /** The first tick we predicted properly since the last resync: reports about earlier inputs say nothing about our timing now. */
   private slackFrom = 0;
-  /** How late our inputs were in the last few snapshots in a row, as (negative) slack. */
-  private readonly late: number[] = [];
+  /** How late our inputs were, as (negative) slack, in every snapshot since they last weren't. */
+  private readonly late: { readonly tick: number; readonly slack: number }[] = [];
   /** The newest snapshot, while catching up after a freeze. */
   private behind: Int32Array | null = null;
 
@@ -293,8 +301,12 @@ export class OnlineSession implements Session {
     }
     if (before) this.showMissedBlasts(before, state);
 
+    if (m.inputAck < this.slackFrom || m.inputSlack >= 0) this.late.length = 0;
+    else this.late.push({ tick: m.tick, slack: m.inputSlack });
     if (m.inputAck < this.slackFrom) {
       this.stats.slack = this.stats.targetSlack; // no news yet: no reason to adjust
+    } else if (this.inBacklog) {
+      // Old inputs, held up by a stall: neither our timing nor jitter.
     } else if (this.slackSamples++ === 0) {
       this.stats.slack = m.inputSlack;
     } else {
@@ -321,12 +333,12 @@ export class OnlineSession implements Session {
       this.resync(m.state);
     } else {
       this.reconcile(m.state);
-      this.skipAheadIfLate(m);
+      this.skipAheadIfLate();
     }
 
     // Nudge our clock so inputs arrive targetSlackTicks early.
     const slackErr = this.stats.targetSlack - this.stats.slack;
-    this.clockScale = 1 + Math.max(-0.1, Math.min(0.1, slackErr * 0.02));
+    this.clockScale = 1 + Math.max(slackErr < -FAR_AHEAD ? -0.25 : -0.1, Math.min(0.1, slackErr * 0.02));
     this.stats.clockScale = this.clockScale;
   }
 
@@ -402,17 +414,28 @@ export class OnlineSession implements Session {
    * lost time to small hitches), jump ahead by as much as we are short.
    * Speeding up the clock would take a second or more, and every input until
    * then would be mispredicted.
+   *
+   * Not after a stall, when what was held up arrives late but ever less so:
+   * soon it is in time again, and having jumped would leave us far ahead.
    */
-  private skipAheadIfLate(m: Extract<ServerMessage, { type: 'snapshot' }>): void {
-    if (m.inputAck < this.slackFrom || m.inputSlack >= 0) {
-      this.late.length = 0;
-      return;
+  private skipAheadIfLate(): void {
+    const { late } = this;
+    let recent = late;
+    if (this.inBacklog) {
+      const now = late.at(-1)!;
+      recent = late.filter((l) => l.tick >= now.tick - BACKLOG_TREND);
+      const gained = now.slack - recent[0]!.slack;
+      if (now.tick - late[0]!.tick < BACKLOG_TREND || -now.slack * BACKLOG_TREND <= gained * BACKLOG_WAIT) return;
     }
-    this.late.push(m.inputSlack);
-    if (this.late.length < LATE_LIMIT) return;
-    const short = this.stats.targetSlack - Math.max(...this.late);
+    if (recent.length < LATE_LIMIT) return;
+    const short = this.stats.targetSlack - Math.max(...recent.map((l) => l.slack));
     this.predictAhead(Math.min(short, MAX_SKIP));
     this.stats.skips++;
+  }
+
+  /** Our inputs are, or have been since they last arrived in time, so late that it must be a stall. */
+  private get inBacklog(): boolean {
+    return this.late.some((l) => l.slack < -BACKLOG);
   }
 
   private stepPredicted(f: InputFrame): void {
@@ -424,7 +447,7 @@ export class OnlineSession implements Session {
     // players; see showMissedBlasts for when it was wrong. Damage, deaths, respawns and shrines come from snapshots.
     this.events.push(events.filter((e) => {
       if (e.type === 'explode') return (e.player === this.playerId || shotTick(e.value) <= this.lastAuthTick) && this.isNewBlast(e);
-      return e.player === this.playerId && e.type !== 'hit' && e.type !== 'death' && e.type !== 'respawn' && e.type !== 'shrineHelp';
+      return e.player === this.playerId && e.type !== 'hit' && e.type !== 'blocked' && e.type !== 'death' && e.type !== 'respawn' && e.type !== 'shrineHelp';
     }));
     this.events.prune(sim.tick);
     for (const [k, b] of this.blasts) if (b.tick < sim.tick - HISTORY) this.blasts.delete(k);
@@ -485,7 +508,7 @@ export class OnlineSession implements Session {
       if (!old || p.id === this.playerId) continue;
       SPELL_SLOTS.forEach((s, slot) => {
         const spell = p[s.spell], def = defOf(p.id, spell);
-        if (!def || def.splashRadius <= 0 || def.castTicks > 0 || p[s.cooldown] <= old[s.cooldown]) return;
+        if (!def || def.kind !== SpellKind.Projectile || def.splashRadius <= 0 || def.castTicks > 0 || p[s.cooldown] <= old[s.cooldown]) return;
         const spawnTick = b.tick - (def.cooldownTicks - p[s.cooldown]);
         if (spawnTick <= a.tick) return;
         const { width, height } = this.config.player, reach = def.speed / ONE;
@@ -568,7 +591,7 @@ export function shrineEvents({ shrine: a }: Readonly<SimState>, { tick, shrine: 
   return out;
 }
 
-/** Damage, deaths and respawns between two authoritative states, as events stamped with the newer tick. */
+/** Damage, blocked hits, deaths and respawns between two authoritative states, as events stamped with the newer tick. */
 function lifeEvents(a: SimState, b: SimState, cfg: PlayerConfig): SimEvent[] {
   const out: SimEvent[] = [];
   for (const p of b.players) {
@@ -581,6 +604,7 @@ function lifeEvents(a: SimState, b: SimState, cfg: PlayerConfig): SimEvent[] {
     } else if (p.hp < q.hp) {
       out.push({ tick: b.tick, type: 'hit', player: p.id, other: p.lastHitBy, value: q.hp - p.hp, x: cx, y: cy });
     }
+    if (p.blockedTick > q.blockedTick) out.push({ tick: b.tick, type: 'blocked', player: p.id, other: p.blockedBy, value: 0, x: cx, y: cy });
     if (q.respawnTicks > 0 && p.respawnTicks === 0) {
       out.push({ tick: b.tick, type: 'respawn', player: p.id, other: -1, value: 0, x: cx, y: cy });
     }

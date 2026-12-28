@@ -15,7 +15,7 @@ import { SimulatedServer, WebSocketConnection } from './net/index.js';
 import { PLAYER_CHARACTER } from './render/anim/characters.js';
 import { GameScene, type SceneLayer } from './render/GameScene.js';
 import { THEMES } from './render/world/themes/index.js';
-import { AbilityBar, DraftUi, HurtPulse, KillBanner, MatchEndUi, MatchUi, RoomUi, ShrineUi } from './ui/index.js';
+import { AbilityBar, ConnectionWarning, DraftUi, HurtPulse, KillBanner, MatchEndUi, MatchUi, RoomUi, ShrineUi } from './ui/index.js';
 
 /**
  * Composition root of a game: the only module that knows every layer. Turns
@@ -233,13 +233,14 @@ async function playOnline(
     cleanup.push(() => lobby.dispose());
     // Each shows itself when it is its turn.
     const leave = (): void => onExit(null), parent = $('ui');
-    const match = new MatchUi(parent, lobby, leave), draft = new DraftUi(parent, lobby), end = new MatchEndUi(parent, lobby);
+    const match = new MatchUi(parent, lobby, leave), draft = new DraftUi(parent, lobby), end = new MatchEndUi(parent, lobby), warning = new ConnectionWarning(parent, lobby);
     const room = new RoomUi(parent, lobby, { invite: mode.kind === 'server' ? mode.invite : null, onLeave: leave });
-    cleanup.push(() => [match, draft, end, room].forEach((ui) => ui.dispose()), everyFrame(() => {
+    cleanup.push(() => [match, draft, end, room, warning].forEach((ui) => ui.dispose()), everyFrame(() => {
       match.update(now());
       draft.update(now());
       end.update();
       room.update();
+      warning.update();
     }));
     if (import.meta.env.DEV) Object.assign(window, { wizLobby: lobby });
     // Also runs before the first frame and while the tab is hidden; see LobbyClient.pump.

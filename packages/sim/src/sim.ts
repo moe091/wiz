@@ -6,12 +6,14 @@ import { assertInt } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { sanitizeInput, type InputFrame } from './input.js';
 import { compileMap, pathOffset, type CompiledMap, type MapDef, type SpawnDef } from './map.js';
-import { emit, moveAxis, updatePlayer, type StepContext } from './player.js';
+import { emit, type StepContext } from './context.js';
+import { updateSlams } from './motions/slam.js';
+import { moveAxis, updatePlayer } from './player.js';
 import { firstShrine, updateShrine } from './shrines.js';
-import { normalizeLoadout, type Loadout } from './spells.js';
+import { addSpells, normalizeLoadout, type Loadout } from './spells.js';
 import { updateStrokes } from './strokes.js';
 import { expireStatuses } from './statuses.js';
-import { normalizeBuild, spellOf, statsOf, whenHurt, type Build } from './upgrades.js';
+import { normalizeBuild, spellOf, spellsGiven, statsOf, whenHurt, type Build } from './upgrades.js';
 import { NO_SIDE, createPlayer, emptyState, isAlly, readState, writeState, type PlayerState, type SimState } from './state.js';
 import { NO_ONE_WAY, Collider } from './world.js';
 
@@ -24,7 +26,7 @@ export const MAX_PLAYER_ID = 255;
 export const MAX_SIDES = 16;
 
 export interface PlayerOptions {
-  /** Spells to equip, by slot. Default: the config's. */
+  /** Spells to equip, by slot. Default: the config's. Those that their upgrades give go in the next free slots. */
   readonly loadout?: Loadout;
   /** 0 to MAX_SIDES - 1; default: nobody's ally. */
   readonly side?: number;
@@ -85,7 +87,8 @@ export class Simulation {
     if (this.getPlayer(id)) throw new Error(`player ${id} already exists`);
     const spawn = this.startOf(id, side);
     const build = normalizeBuild(upgrades, this.config.upgrades.length), { maxMana, maxHp } = statsOf(this.config, { upgrades: build, statuses: [] });
-    const p = createPlayer(id, spawn.x, spawn.y, maxMana, maxHp, normalizeLoadout(loadout, this.config.spells.length));
+    const spells = this.config.spells.length, equipped = addSpells(normalizeLoadout(loadout, spells), spellsGiven(this.config, build), spells);
+    const p = createPlayer(id, spawn.x, spawn.y, maxMana, maxHp, equipped);
     p.side = side;
     p.upgrades = build;
     this.st.players.push(p);
@@ -132,6 +135,7 @@ export class Simulation {
       if (updateLife(ctx, p)) updatePlayer(ctx, p);
       else p.prevButtons = p.buttons;
     }
+    updateSlams(ctx);
     for (const p of this.st.players) updateCasting(ctx, p);
     updateStrokes(ctx);
     updateProjectiles(ctx);

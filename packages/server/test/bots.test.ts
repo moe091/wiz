@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { AIM_STEPS, Button, SUBPX, Simulation, SpellId } from '@wiz/sim';
+import { AIM_STEPS, Button, SUBPX, Simulation, SpellId, UpgradeId, type Build } from '@wiz/sim';
 import { level1 } from '@wiz/maps';
 import { BOT_DIFFICULTIES, BotBrain, fighterBot, type BotDifficulty } from '../src/index.js';
 
 /** Bots playing level 1 against each other. */
-function match(count: number, seed: number, difficulty: BotDifficulty = 'hard') {
+function match(count: number, seed: number, difficulty: BotDifficulty = 'hard', upgrades: Build = []) {
   const sim = new Simulation(level1.def, { seed });
   const bots = Array.from({ length: count }, (_, i) => fighterBot(seed * 100 + i, difficulty));
-  bots.forEach((_, id) => sim.addPlayer(id));
+  bots.forEach((_, id) => sim.addPlayer(id, { upgrades }));
   return {
     sim,
     step(): void {
@@ -64,6 +64,22 @@ describe('bots', () => {
     expect(casts[SpellId.Fireball]).toBeGreaterThan(casts[SpellId.Icicles]!);
     expect(hits / casts[SpellId.Icicles]!).toBeGreaterThan(0.5);
     expect(hits / casts[SpellId.Icicles]!).toBeLessThan(4); // of 10
+  });
+
+  it('slam when over somebody, if they have it, and often hit', () => {
+    const { sim, step } = match(4, 3, 'hard', [UpgradeId.Slam]);
+    const real = sim.step.bind(sim);
+    let slams = 0;
+    const hit = new Set<string>();
+    sim.step = () => {
+      const events = real();
+      for (const e of events) if (e.type === 'cast' && e.other === SpellId.Slam) slams++;
+      for (const p of sim.state.players) for (const id of p.slamHits) hit.add(`${p.id}:${p.slamTick}:${id}`);
+      return events;
+    };
+    for (let t = 0; t < 60 * 60; t++) step();
+    expect(slams).toBeGreaterThan(6);
+    expect(hit.size / slams).toBeGreaterThan(0.25);
   });
 
   it('do more damage the harder they are', () => {

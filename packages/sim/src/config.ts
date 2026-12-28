@@ -189,9 +189,10 @@ export const MAX_DRAW_TICKS = 120;
 function checkSpell(what: string, s: SpellDef, player: PlayerConfig): void {
   for (const k of SPELL_KEYS) assertInt(`${what}.${k}`, s[k]);
   if (!isSpellKind(s.kind)) throw new RangeError(`${what} has unknown kind ${s.kind}`);
-  if (s.size <= 0 || s.size > player.height) throw new RangeError(`${what}.size must be 1..player height`);
+  // Projectiles move in steps of their size; a slam hits everything it sweeps over.
+  if (s.size <= 0 || (s.size > player.height && s.kind !== SpellKind.Slam)) throw new RangeError(`${what}.size must be 1..player height`);
   if (s.terrainSize <= 0 || s.terrainSize > player.height) throw new RangeError(`${what}.terrainSize must be 1..player height`);
-  if (s.splashRadius < 0 || s.lifetimeTicks <= 0) throw new RangeError(`${what} has invalid radius or lifetime`);
+  if (s.splashRadius < 0 || s.splashHeight < 0 || s.immuneTicks < 0 || s.lifetimeTicks <= 0) throw new RangeError(`${what} has invalid radius or lifetime`);
   if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
     throw new RangeError(`${what} needs 1 <= minSpeedPct <= maxSpeedPct`);
   }
@@ -220,7 +221,7 @@ export function makeConfig(overrides: ConfigOverrides = {}): SimConfig {
   const spells = (overrides.spells ?? SPELLS).map((s) => ({ ...s }));
   if (spells.length > MAX_SPELLS) throw new RangeError(`at most ${MAX_SPELLS} spells`);
   spells.forEach((s, i) => checkSpell(`spells[${i}]`, s, player));
-  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => ({ stats: u.stats.map((c) => ({ ...c })), spells: u.spells.map((c) => ({ ...c })), whenHurt: u.whenHurt.map((g) => ({ ...g })) }));
+  const upgrades = (overrides.upgrades ?? UPGRADES.map((u) => u.effects)).map((u) => ({ stats: u.stats.map((c) => ({ ...c })), spells: u.spells.map((c) => ({ ...c })), whenHurt: u.whenHurt.map((g) => ({ ...g })), gives: [...u.gives] }));
   checkUpgrades(upgrades);
   upgrades.forEach((u, i) => {
     if (u.spells.length > 0) changedSpells(spells, [u]).forEach((s, j) => checkSpell(`spells[${j}] with upgrades[${i}]`, s, player));
@@ -252,13 +253,14 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 22;
+export const CONFIG_VERSION = 25;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells
  * (SPELL_KEYS each), upgrade count, upgrades (number of changes, then stat,
  * pct and add of each; number of changes to spells, then spell, key, pct and add of
- * each; number of statuses when hurt, then status, ticks and power of each).
+ * each; number of statuses when hurt, then status, ticks and power of each;
+ * number of spells given, then each).
  */
 export function writeConfig(cfg: SimConfig): Int32Array {
   return Int32Array.from([
@@ -273,6 +275,7 @@ export function writeConfig(cfg: SimConfig): Int32Array {
       u.stats.length, ...u.stats.flatMap((c) => [PLAYER_CONFIG_KEYS.indexOf(c.stat), c.pct, c.add]),
       u.spells.length, ...u.spells.flatMap((c) => [c.spell, SPELL_KEYS.indexOf(c.stat), c.pct, c.add]),
       u.whenHurt.length, ...u.whenHurt.flatMap((g) => [g.status, g.ticks, g.power]),
+      u.gives.length, ...u.gives,
     ]),
   ]);
 }
@@ -304,7 +307,7 @@ function readUpgrades(data: Int32Array, at: number): UpgradeEffects[] {
   };
   const upgrades: UpgradeEffects[] = [];
   for (let left = next(data.length); left > 0; left--) {
-    const stats: StatChange[] = [], spells: SpellChange[] = [], whenHurt: StatusGrant[] = [];
+    const stats: StatChange[] = [], spells: SpellChange[] = [], whenHurt: StatusGrant[] = [], gives: number[] = [];
     for (let k = next(MAX_STAT_CHANGES); k > 0; k--) {
       const stat = PLAYER_CONFIG_KEYS[next(PLAYER_CONFIG_KEYS.length - 1)]!;
       stats.push({ stat, pct: data[at++]!, add: data[at++]! });
@@ -314,7 +317,8 @@ function readUpgrades(data: Int32Array, at: number): UpgradeEffects[] {
       spells.push({ spell, stat, pct: data[at++]!, add: data[at++]! });
     }
     for (let k = next(MAX_GRANTS); k > 0; k--) whenHurt.push({ status: data[at++] as StatusId, ticks: data[at++]!, power: data[at++]! });
-    upgrades.push({ stats, spells, whenHurt });
+    for (let k = next(SPELL_SLOTS.length); k > 0; k--) gives.push(next(MAX_SPELLS));
+    upgrades.push({ stats, spells, whenHurt, gives });
   }
   if (at !== data.length) throw new RangeError('config length mismatch');
   return upgrades;

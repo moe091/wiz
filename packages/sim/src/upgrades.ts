@@ -1,12 +1,12 @@
 import { seconds, assertInt, idiv } from './fixed.js';
 import type { PlayerConfig, SimConfig } from './config.js';
-import { SPELL_KEYS, type SpellDef } from './spells.js';
+import { SPELL_KEYS, SPELL_SLOTS, type SpellDef } from './spells.js';
 import { checkGrant, underStatuses, type StatusGrant } from './statuses.js';
 import type { PlayerState } from './state.js';
 
 /**
  * What upgrades do. They are data, like spells: changes to a player's
- * stats and spells, and statuses they get on certain occasions. Which ones there are is
+ * stats and spells, spells they get, and statuses on certain occasions. Which ones there are is
  * in catalogue.ts. The state holds only which ones a player has; what they
  * add up to is derived from that, so prediction and rollback need nothing extra.
  */
@@ -33,6 +33,8 @@ export interface UpgradeEffects {
   readonly spells: readonly SpellChange[];
   /** Statuses it puts its owner under whenever somebody hurts them. */
   readonly whenHurt: readonly StatusGrant[];
+  /** Spells (SpellId) its owner gets, in the next free slots. */
+  readonly gives: readonly number[];
 }
 
 /**
@@ -59,7 +61,12 @@ export type Build = readonly number[];
 
 export function checkUpgrades(upgrades: readonly UpgradeEffects[]): void {
   if (upgrades.length > MAX_UPGRADES) throw new RangeError(`at most ${MAX_UPGRADES} upgrades`);
-  upgrades.forEach(({ stats, spells, whenHurt }, i) => {
+  upgrades.forEach(({ stats, spells, whenHurt, gives }, i) => {
+    if (gives.length > SPELL_SLOTS.length) throw new RangeError(`upgrades[${i}] gives more than ${SPELL_SLOTS.length} spells`);
+    for (const id of gives) {
+      assertInt(`upgrades[${i}] gives`, id);
+      if (id < 0) throw new RangeError(`upgrades[${i}] can't give spell ${id}`);
+    }
     if (stats.length > MAX_STAT_CHANGES) throw new RangeError(`upgrades[${i}] changes more than ${MAX_STAT_CHANGES} stats`);
     if (spells.length > MAX_SPELL_CHANGES) throw new RangeError(`upgrades[${i}] changes more than ${MAX_SPELL_CHANGES} things about spells`);
     if (whenHurt.length > MAX_GRANTS) throw new RangeError(`upgrades[${i}] gives more than ${MAX_GRANTS} statuses`);
@@ -150,6 +157,11 @@ export function statsOf(config: SimConfig, p: Pick<PlayerState, 'upgrades' | 'st
 /** A spell as a player casts it: the config's, changed by the upgrades they have. Without a player, or one who has none, as it is. */
 export function spellOf(config: SimConfig, p: Pick<PlayerState, 'upgrades'> | undefined, spell: number): SpellDef | undefined {
   return (p && p.upgrades.length > 0 ? deriveFor(config, p.upgrades).spells : config.spells)[spell];
+}
+
+/** The spells a build gives, in the order they were picked. */
+export function spellsGiven(config: SimConfig, build: Build): readonly number[] {
+  return build.flatMap((id) => config.upgrades[id]?.gives ?? []);
 }
 
 /** The statuses a player's upgrades put them under when somebody hurts them. */

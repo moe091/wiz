@@ -263,6 +263,17 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .match-ping[data-quality='poor']::before { background: #ff6a55; }
 body:not(.clean-view) .match-ping { display: none; } /* the debug HUD is there, and shows it */
 
+.connection-warning {
+  position: absolute; top: 34px; left: 12px; display: grid; padding: 8px 16px 9px;
+  background: rgba(40, 4, 4, 0.9); border-left: 5px solid #ff3b30; border-radius: 3px;
+  color: #ff6057; text-shadow: 0 1px 3px #000; animation: connection-warning 0.8s ease-in-out infinite;
+}
+.connection-warning b { font-size: 28px; line-height: 1.15; font-weight: 700; }
+.connection-warning span { font-size: 15px; color: #ffb3ac; }
+body:not(.clean-view) .connection-warning { top: 80px; left: 50%; translate: -50%; } /* the debug HUD is in the corner */
+@keyframes connection-warning { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .connection-warning { animation: none; } }
+
 .score-screen { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; }
 .score-screen.final { background: rgba(4, 16, 12, 0.6); }
 .score-card {

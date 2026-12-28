@@ -1,4 +1,4 @@
-import { AIM_STEPS, Button, FIREBALL, ICICLES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, seconds, slotOf, spellOf, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState, type SpellDef } from '@wiz/sim';
+import { AIM_STEPS, Button, FIREBALL, ICICLES, NEUTRAL_INPUT, SLAM as SLAM_SPELL, SUBPX, SpellId, isAlly, seconds, slotOf, spellOf, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState, type SpellDef } from '@wiz/sim';
 import type { Bot } from './Lobby.js';
 import { Navigator, navGrid, type Heading } from './navigation.js';
 
@@ -13,6 +13,8 @@ export interface BotSense {
     readonly canDash: boolean;
     /** The button that casts icicles, and the ticks over which they then fall. Null while they aren't equipped, ready and affordable. */
     readonly icicles: { readonly button: number; readonly over: number } | null;
+    /** The button that slams, or null while it can't: only in the air. */
+    readonly slam?: number | null;
     /** What it stands on, if anything. Drop through a ledge with Down and Jump. */
     readonly ground?: 'solid' | 'ledge' | null;
     /** There is a drop to its left or right. */
@@ -27,6 +29,11 @@ export interface BotSense {
   /** The way to the target. Without one it goes straight for it. */
   readonly route?: Heading | null;
 }
+
+/** Where somebody has to be to slam them: this far below, and this far to the side at most; from how far it steers over them (px). */
+const SLAM = { from: 50, to: 380, reach: 45, seek: 110 };
+/** px/tick */
+const SLAM_SPEED = SLAM_SPELL.speed / SUBPX;
 
 /** Leaves for a shrine this long before it opens. */
 const SHRINE_AHEAD = seconds(12);
@@ -43,10 +50,12 @@ export function senseFor(
     ({ x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX, vx: p.vx / SUBPX, vy: p.vy / SUBPX });
   const slot = slotOf(me, SpellId.Icicles), ice = spellOf(me, SpellId.Icicles);
   const icicles = slot && ice && me[slot.cooldown] === 0 && me.mana >= ice.manaCost ? { button: slot.button, over: ice.drawSpreadTicks } : null;
+  const down = slotOf(me, SpellId.Slam), slamDef = spellOf(me, SpellId.Slam);
+  const slam = down && slamDef && !me.grounded && me[down.cooldown] === 0 && me.mana >= slamDef.manaCost ? down.button : null;
   const ground = me.grounded ? (nav?.map.solids[me.groundId]?.oneWay ? 'ledge' : 'solid') : null;
   const my = (me.y + cfg.height / 2) / SUBPX;
   const drop = nav && ground ? { left: nav.grid.dropAhead(x, my, -1), right: nav.grid.dropAhead(x, my, 1) } : { left: false, right: false };
-  const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, icicles, ground, drop } as const;
+  const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, icicles, slam, ground, drop } as const;
   const others = all.filter((p) => p.id !== id && !isAlly(me.side, p) && p.respawnTicks === 0 && p.spawnProtect === 0);
   const area = shrine && shrine.opensIn < SHRINE_AHEAD ? nav?.map.shrines[shrine.area] : undefined;
   const plan = nav?.plan(me, others, cfg, area);
@@ -87,12 +96,14 @@ interface BotSkill {
   readonly spikeError: number;
   /** How far the line strays from straight (px). */
   readonly spikeWobble: number;
+  /** Over somebody, it slams about once in this many ticks. */
+  readonly slam: number;
 }
 
 const SKILLS: Readonly<Record<BotDifficulty, BotSkill>> = {
-  easy: { reaction: 20, attack: [90, 90], dash: [240, 360], aimError: 16, spikes: 25, spikeFollow: 0, spikeExtra: 600, spikeError: 260, spikeWobble: 40 },
-  medium: { reaction: 8, attack: [55, 75], dash: [100, 260], aimError: 11, spikes: 40, spikeFollow: 35, spikeExtra: 500, spikeError: 90, spikeWobble: 25 },
-  hard: { reaction: 0, attack: [40, 60], dash: [60, 200], aimError: 8, spikes: 50, spikeFollow: 100, spikeExtra: 130, spikeError: 60, spikeWobble: 0 },
+  easy: { reaction: 20, attack: [90, 90], dash: [240, 360], aimError: 16, spikes: 25, spikeFollow: 0, spikeExtra: 600, spikeError: 260, spikeWobble: 40, slam: 25 },
+  medium: { reaction: 8, attack: [55, 75], dash: [100, 260], aimError: 11, spikes: 40, spikeFollow: 35, spikeExtra: 500, spikeError: 90, spikeWobble: 25, slam: 8 },
+  hard: { reaction: 0, attack: [40, 60], dash: [60, 200], aimError: 8, spikes: 50, spikeFollow: 100, spikeExtra: 130, spikeError: 60, spikeWobble: 0, slam: 2 },
 };
 
 export interface BotOptions {
@@ -164,7 +175,7 @@ export class BotBrain {
     }
     const { self } = sense, { skill } = this, target = this.notice(sense.target);
     const far = target !== null && Math.hypot(target.x - self.x, target.y - self.y) > ENGAGE;
-    const buttons = sense.route && (sense.hidden || sense.must || far) && this.stuck.wander-- <= 0
+    let buttons = sense.route && (sense.hidden || sense.must || far) && this.stuck.wander-- <= 0
       ? this.follow(self, sense.route)
       : this.move(self, target) | (this.dir > 0 ? Button.Right : Button.Left);
     this.jumpHeld = (buttons & Button.Jump) !== 0;
@@ -179,6 +190,12 @@ export class BotBrain {
       if (point) return { ...NEUTRAL_INPUT, buttons: buttons | this.drawing.button, aim, pointX: Math.round(point.x), pointY: Math.round(point.y) };
       this.drawing = null; // let go: that casts it
       return { ...NEUTRAL_INPUT, buttons, aim };
+    }
+    if (self.slam && near && !sense.hidden && this.shoot) {
+      const under = target.y - self.y, off = target.x + target.vx * (under / SLAM_SPEED) - self.x;
+      if (under > SLAM.from && under < SLAM.to && Math.abs(off) < SLAM.reach && this.rand(skill.slam) === 0) return { ...NEUTRAL_INPUT, buttons: buttons | self.slam, aim };
+      // Close to being over them: steer there.
+      if (under > SLAM.from && Math.abs(off) < SLAM.seek) buttons = (buttons & ~(Button.Left | Button.Right)) | (off > 0 ? Button.Right : Button.Left);
     }
     if (--this.castIn > 0 || !near || sense.hidden || !this.shoot) return { ...NEUTRAL_INPUT, buttons, aim };
     this.castIn = this.wait(skill.attack);

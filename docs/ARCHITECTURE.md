@@ -106,9 +106,12 @@ Rules:
 
 **Own player: predicted.** Inputs apply locally at once and go to the server with the previous 7 repeated, so a lost packet costs nothing. Each snapshot is restored and our unconfirmed inputs replayed on top. Visual error under 64 px is smoothed out over a few frames; larger is a teleport and snaps.
 
-**Clock.** The client runs ahead so inputs arrive just before the server needs them (`targetSlack` ≥ 2 ticks, raised to cover measured jitter, which carries over between rounds) by running up to 10% fast or slow. A missing input repeats the last one, for at most half a second; after that the player stands still. When (re)starting from a snapshot, the lead is the *full* round trip plus slack: the snapshot is already one trip old.
+**Clock.** The client runs ahead so inputs arrive just before the server needs them (`targetSlack` ≥ 2 ticks, raised to cover measured jitter, which carries over between rounds) by running up to 10% fast or slow (25% slow when far too early, to be done with it). A missing input repeats the last one, for at most half a second; after that the player stands still. When (re)starting from a snapshot, the lead is the *full* round trip plus slack: the snapshot is already one trip old.
 - *After a freeze* (over 150 ms without a frame): the backlog of snapshots is skipped, prediction restarts from the newest one, and timings measured across the freeze are thrown away.
 - *Inputs late 5 snapshots in a row* (the connection got slower): skip ahead by the shortfall at once. Easing the clock there would take a second or more of corrections.
+- *A stall* (packets lost, and TCP holds back everything after them, then delivers it faster than it was sent): inputs arrive over 12 ticks late, but ever less so. That says nothing about our timing or jitter, so it is ignored and we wait for the backlog to clear. Skipping ahead there left the client seconds ahead of the server long after. Only if it would take over 2 s to clear, or doesn't, do we skip ahead.
+
+**Telling the player.** `ConnectionWatch` notices a stall in either direction (400 ms without a word from the server, or our inputs that late there), and `ConnectionWarning` says so in flashing red. It only watches. Freezes of the page itself don't count.
 
 - *Explosions* are predicted, but on players that rests on a guess of where they are, redone with every snapshot. Each is identified by caster and spawn tick and shown once; if the projectile turns out to have flown on, or ended without us predicting it, the snapshots settle it (`isNewBlast`, `showMissedBlasts` in `OnlineSession`). Any new effect tied to hitting a player needs the same treatment.
 

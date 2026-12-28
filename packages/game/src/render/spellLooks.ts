@@ -2,9 +2,10 @@ import { SpellId, type SpellDef } from '@wiz/sim';
 
 /** How a spell is drawn. Pure data: the renderers never ask which spell it is. */
 export interface SpellLook {
-  readonly shape: 'ball' | 'spike';
+  /** 'slam': the caster themself, no projectiles (players/Slams.ts). */
+  readonly shape: 'ball' | 'spike' | 'slam';
   /** Its icon in the ability bar (ui/icons.ts). */
-  readonly icon: 'fireball' | 'icicles';
+  readonly icon: 'fireball' | 'icicles' | 'slam';
   /** Hot centre and surrounding colour, of the projectile and its explosion. */
   readonly core: number;
   readonly glow: number;
@@ -28,6 +29,12 @@ const LOOKS: Readonly<Record<SpellId, SpellLook>> = {
     core: 0xd9f6ff, glow: 0x3fa4ff, radius: 10.8,
     fire: [0xffffff, 0xc4efff, 0x74cbff, 0x3a86ff, 0x1c2f8a],
     light: { color: 0x5ab4ff, size: 150, alpha: 0.2 }, // ten at once add up,
+  },
+  [SpellId.Slam]: {
+    shape: 'slam', icon: 'slam',
+    core: 0xffffff, glow: 0xd3dcf5, radius: 16,
+    fire: [0xffffff, 0xe8eeff, 0xb9c4e0, 0x7d88a6, 0x3a4258],
+    light: { color: 0xe4ebff, size: 200, alpha: 0.35 },
   },
 };
 

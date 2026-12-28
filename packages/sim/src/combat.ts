@@ -1,7 +1,8 @@
 import { HISTORY_TICKS } from './config.js';
 import { SUBPX, idiv, isqrt, seconds } from './fixed.js';
 import type { SpawnDef } from './map.js';
-import { emit, placePlayer, type StepContext } from './player.js';
+import { emit, type StepContext } from './context.js';
+import { placePlayer } from './player.js';
 import { nextInt } from './rng.js';
 import { inArea } from './shrines.js';
 import { TerrainHit, type SpellDef } from './spells.js';
@@ -25,6 +26,9 @@ export function isAlive(p: Readonly<PlayerState>): boolean {
 function isVulnerable(p: Readonly<PlayerState>): boolean {
   return p.respawnTicks === 0 && p.spawnProtect === 0;
 }
+
+/** Hits land and push, but do nothing else. */
+const isImmune = (p: Readonly<PlayerState>): boolean => statusOf(p, StatusId.Immune) !== undefined;
 
 /** Nobody respawns with an opponent closer than this, if it can be helped: about what fits on a screen. */
 const SPAWN_CLEARANCE = 700 * SUBPX;
@@ -89,14 +93,20 @@ export function updateLife(ctx: StepContext, p: PlayerState): boolean {
 /** The one way to hurt somebody: bonuses, protection, lifesteal and what being hurt sets off are the same for all damage. */
 export function applyDamage(ctx: StepContext, target: PlayerState, amount: number, attacker: number): void {
   if (amount <= 0 || !isVulnerable(target)) return;
+  const { width, height } = ctx.cfg, x = target.x + (width >> 1), y = target.y + (height >> 1);
+  if (isImmune(target)) {
+    target.blockedTick = ctx.tick;
+    target.blockedBy = attacker;
+    emit(ctx, 'blocked', target.id, attacker, 0, x, y);
+    return;
+  }
   const before = target.hp;
   changeHp(ctx, target, -idiv(amount * ctx.statsOf(target).damageTakenPermille * HP_FRACTIONS, 1000));
   const dealt = before - target.hp; // whole points, and overkill doesn't count, in damage numbers or scores
   target.lastHitBy = attacker;
   const by = ctx.state.players.find((p) => p.id === attacker);
   if (by && by !== target && isAlive(by)) changeHp(ctx, by, idiv(dealt * ctx.statsOf(by).lifestealPct * HP_FRACTIONS, 100));
-  const { width, height } = ctx.cfg;
-  emit(ctx, 'hit', target.id, attacker, dealt, target.x + (width >> 1), target.y + (height >> 1));
+  emit(ctx, 'hit', target.id, attacker, dealt, x, y);
   if (target.hp <= 0) return kill(ctx, target, attacker);
   for (const grant of ctx.whenHurt(target)) giveStatus(target, grant, ctx.tick);
 }
@@ -111,6 +121,7 @@ export function kill(ctx: StepContext, p: PlayerState, attacker: number): void {
   p.deaths++;
   p.vx = p.vy = 0;
   p.dashTicks = 0;
+  p.slamSlot = -1;
   p.levitating = 0;
   p.castSlot = -1;
   p.statuses = [];
@@ -231,7 +242,7 @@ export function rewindFor(ctx: StepContext, viewDelay: number): number {
 const box = { x: 0, y: 0 };
 
 /** Where target p was `rewind` ticks ago (its current position when rewind is 0). */
-function rewoundPosition(ctx: StepContext, p: Readonly<PlayerState>, rewind: number, out: { x: number; y: number }): void {
+export function rewoundPosition(ctx: StepContext, p: Readonly<PlayerState>, rewind: number, out: { x: number; y: number }): void {
   if (rewind <= 0) {
     out.x = p.x;
     out.y = p.y;
@@ -244,18 +255,26 @@ function rewoundPosition(ctx: StepContext, p: Readonly<PlayerState>, rewind: num
 }
 
 /** The side of whoever cast something. Someone who has left has none. */
-function sideOf(ctx: StepContext, owner: number): number {
+export function sideOf(ctx: StepContext, owner: number): number {
   return ctx.state.players.find((p) => p.id === owner)?.side ?? NO_SIDE;
+}
+
+/** Whether what `owner`, on `side`, casts can hit this player now. */
+export function isTarget(p: Readonly<PlayerState>, owner: number, side: number): boolean {
+  return p.id !== owner && !isAlly(side, p) && isVulnerable(p);
+}
+
+/** Whether a player was in an area `rewind` ticks ago. */
+export function isIn(ctx: StepContext, p: Readonly<PlayerState>, rewind: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  rewoundPosition(ctx, p, rewind, box);
+  return x0 < box.x + ctx.cfg.width && box.x < x1 && y0 < box.y + ctx.cfg.height && box.y < y1;
 }
 
 /** Lowest-id vulnerable opponent of the owner overlapping the projectile, rewound for lag compensation. It flies through allies. */
 function playerAt(ctx: StepContext, q: ProjectileState, side: number, x: number, y: number, half: number, size: number, tail: number): PlayerState | null {
-  const { width, height } = ctx.cfg;
   const x0 = x - half, y0 = y - half - tail, x1 = x0 + size, y1 = y - half + size;
   for (const p of ctx.state.players) {
-    if (p.id === q.owner || isAlly(side, p) || !isVulnerable(p)) continue;
-    rewoundPosition(ctx, p, q.rewind, box);
-    if (x0 < box.x + width && box.x < x1 && y0 < box.y + height && box.y < y1) return p;
+    if (isTarget(p, q.owner, side) && isIn(ctx, p, q.rewind, x0, y0, x1, y1)) return p;
   }
   return null;
 }
@@ -274,41 +293,62 @@ function shatter(ctx: StepContext, victim: PlayerState, def: SpellDef): number {
   return idiv(def.directDamage * (100 + def.shatterPct), 100);
 }
 
-function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {
-  knockback(victim, q.vx, q.vy, def.directKnockback);
-  applyDamage(ctx, victim, shatter(ctx, victim, def), q.owner);
+/** All that a direct hit with a spell does to its victim, whom it pushes along (dx, dy). */
+export function strike(ctx: StepContext, victim: PlayerState, def: SpellDef, owner: number, dx: number, dy: number): void {
+  knockback(victim, dx, dy, def.directKnockback);
+  if (isImmune(victim)) return applyDamage(ctx, victim, def.directDamage, owner); // neither frozen nor shattered
+  applyDamage(ctx, victim, shatter(ctx, victim, def), owner);
   if (def.freezeTicks > 0 && isAlive(victim)) {
-    const caster = ctx.state.players.find((p) => p.id === q.owner), { freezeBonusPct, freezeBonusTicks } = caster ? ctx.statsOf(caster) : ctx.cfg;
+    const caster = ctx.state.players.find((p) => p.id === owner), { freezeBonusPct, freezeBonusTicks } = caster ? ctx.statsOf(caster) : ctx.cfg;
     const power = Math.min(MAX_STATUS_POWER, def.freezePct + freezeBonusPct);
     giveStatus(victim, { status: StatusId.Frozen, ticks: def.freezeTicks + freezeBonusTicks, power }, ctx.tick);
   }
+}
+
+function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {
+  strike(ctx, victim, def, q.owner, q.vx, q.vy);
   explode(ctx, q, def, victim);
+}
+
+function explode(ctx: StepContext, q: ProjectileState, def: SpellDef, hitDirectly: PlayerState | null): void {
+  emit(ctx, 'explode', q.owner, q.spell, shotId(q), q.x, q.y);
+  splash(ctx, def, q, hitDirectly ? [hitDirectly.id] : [], true);
+}
+
+/** Where a spell goes off, whose it is, and how far back it checks its targets. */
+interface Impact {
+  readonly owner: number;
+  readonly x: number;
+  readonly y: number;
+  readonly rewind: number;
 }
 
 /**
  * Splash: damage and knockback fall off linearly from the impact point to
- * splashRadius, measured to the nearest point of each player's box. The
- * caster gets the knockback (fireball jumps) but never the damage, and so
- * does a player hit directly, who has taken the direct damage. Allies of the
- * caster feel nothing.
+ * splashRadius, measured to the nearest point of each player's box (only to
+ * the side for a wave, which has a splashHeight). The
+ * caster can get the knockback (fireball jumps) but never the damage, and
+ * those hit directly get only the knockback: they have taken the direct
+ * damage. Allies of the caster feel nothing.
  */
-function explode(ctx: StepContext, q: ProjectileState, def: SpellDef, hitDirectly: PlayerState | null): void {
-  emit(ctx, 'explode', q.owner, q.spell, shotId(q), q.x, q.y);
+export function splash(ctx: StepContext, def: SpellDef, q: Impact, hitDirectly: readonly number[], pushesCaster: boolean): void {
   const R = def.splashRadius;
   if (R <= 0) return;
   const { width, height } = ctx.cfg;
   const side = sideOf(ctx, q.owner);
   for (const p of ctx.state.players) {
     const own = p.id === q.owner;
-    if (!isVulnerable(p) || (!own && isAlly(side, p))) continue;
+    if (own ? !pushesCaster || !isVulnerable(p) : !isTarget(p, q.owner, side)) continue;
     rewoundPosition(ctx, p, own ? 0 : q.rewind, box);
     const dx = Math.max(box.x - q.x, 0, q.x - (box.x + width));
     const dy = Math.max(box.y - q.y, 0, q.y - (box.y + height));
-    const d = isqrt(dx * dx + dy * dy);
+    const wave = def.splashHeight > 0;
+    if (wave && dy >= def.splashHeight) continue;
+    const d = wave ? dx : isqrt(dx * dx + dy * dy);
     if (d >= R) continue;
     const falloff = R - d;
     knockback(p, box.x + (width >> 1) - q.x, box.y + (height >> 1) - q.y, idiv(def.splashKnockback * falloff, R));
-    if (!own && p !== hitDirectly) applyDamage(ctx, p, idiv(def.splashDamage * falloff, R), q.owner);
+    if (!own && !hitDirectly.includes(p.id)) applyDamage(ctx, p, idiv(def.splashDamage * falloff, R), q.owner);
   }
 }
 

@@ -30,6 +30,7 @@ const LOOKS: Readonly<Record<UpgradeId, UpgradeLook>> = {
   [UpgradeId.Hail]: { name: 'Hail', text: 'All icicles fall at once instead of one after the other' },
   [UpgradeId.Shatter]: { name: 'Shatter', text: 'Your fireball deals 40% more damage to frozen players, but ends the freeze' },
   [UpgradeId.SplitFire]: { name: 'Split Fire', text: 'Throw three smaller fireballs, fanned out. Each deals 15 damage instead of 25' },
+  [UpgradeId.Slam]: { name: 'Slam', text: 'In the air, shoot straight down, immune until just after landing: 30 damage to whoever is in the way, and a wide shockwave on landing' },
 };
 
 /** How a rarity is shown. Its colour is only for upgrade names and frames: players are in the colour of their side. */
@@ -49,12 +50,13 @@ export const rarityLook = (id: number): RarityLook => RARITIES[UPGRADES[id]?.rar
 
 const SLOTS: Readonly<Record<EquipmentSlot, string>> = { shoes: 'Shoes', armor: 'Armor', staff: 'Staff', cloak: 'Cloak', amulet: 'Amulet' };
 
-const SPELLS: Readonly<Record<SpellId, string>> = { [SpellId.Fireball]: 'Fireball', [SpellId.Icicles]: 'Icicles' };
+const SPELLS: Readonly<Record<SpellId, string>> = { [SpellId.Fireball]: 'Fireball', [SpellId.Icicles]: 'Icicles', [SpellId.Slam]: 'Slam' };
 
-/** "Talent", where an item is worn, or the spell that is changed. */
+/** "Talent", "New spell", where an item is worn, or the spell that is changed. */
 export function kindName(id: number): string {
   const def = UPGRADES[id];
   if (def && def.spell !== null) return SPELLS[def.spell];
+  if (def?.kind === 'spell') return 'New spell';
   return def?.kind === 'item' ? SLOTS[def.group as EquipmentSlot] : 'Talent';
 }
 

@@ -56,7 +56,7 @@ They stay set until you close the window. To clear one: `Remove-Item Env:BOTS`
 | http://localhost:5173/?clean=1 | Menu, then the real lobby without debug UI, for recording |
 | http://localhost:5173/?rtt=150&jitter=20&loss=5 | Menu, then the real lobby with added lag |
 
-`?net=sim` runs its own server inside the page, so it only needs `dev:client`, and nobody else can join.
+`?net=sim` runs its own server inside the page, so it only needs `dev:client`, and nobody else can join. To see what a connection stall is like, run `wizServer.link.stall({ ms: 2000, drainPerMs: 0.2 })` in the browser console there: 2 s without packets, then the backlog, 0.2 packets per ms.
 
 ## URL options (combine with `&`)
 
