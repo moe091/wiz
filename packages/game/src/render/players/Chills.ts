@@ -53,7 +53,7 @@ export class Chills {
       this.aura(id, x + w / 2, y + h / 2, cold, timeMs);
       if (cold === 0) continue;
       const often = (perSecond: number): boolean => Math.random() < (perSecond * cold * frameMs) / 1000;
-      if (often(FLAKES)) this.fire.sparks(SpellId.IceSpikes, x + w / 2, y + h * Math.random(), 1, w * 0.8);
+      if (often(FLAKES)) this.fire.sparks(SpellId.Icicles, x + w / 2, y + h * Math.random(), 1, w * 0.8);
       if (often(PUFFS)) this.mist.emitParticleAt(x + w * (Math.random() * 1.6 - 0.3), y + h * (0.3 + 0.7 * Math.random()));
     }
     for (const id of this.left.keys()) {
@@ -87,7 +87,7 @@ export class Chills {
 
   /** A star of ice crystals shooting out, in a flash and a ring of frost. */
   private burst(x: number, y: number): void {
-    const { scene } = this, { core, glow } = spellLook(SpellId.IceSpikes);
+    const { scene } = this, { core, glow } = spellLook(SpellId.Icicles);
     const flash = scene.add.image(x, y, glowTexture(scene)).setTint(glow).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH).setDisplaySize(130, 130);
     scene.tweens.add({ targets: flash, alpha: 0, duration: 260, ease: 'Quad.easeOut', onComplete: () => flash.destroy() });
     const ring = scene.add.circle(x, y, 10).setStrokeStyle(2.5, core, 0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH);
@@ -101,6 +101,6 @@ export class Chills {
       scene.tweens.add({ targets: crystal, x: x + ux * far, y: y + uy * far, duration: 340, ease: 'Cubic.easeOut' });
       scene.tweens.add({ targets: crystal, alpha: 0, duration: 340, ease: 'Cubic.easeIn', onComplete: () => crystal.destroy() });
     }
-    this.fire.burst(SpellId.IceSpikes, x, y, REACH, 3, 10);
+    this.fire.burst(SpellId.Icicles, x, y, REACH, 3, 10);
   }
 }

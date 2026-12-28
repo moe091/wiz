@@ -30,7 +30,7 @@ interface Spike {
 }
 
 /**
- * Falling ice spikes. Each comes out of thin air at the point where it was
+ * Falling icicles. Each comes out of thin air at the point where it was
  * drawn: only what has passed that point is visible, tip first. Shatters when
  * it is gone, or on the spot if it hits someone before it was ever visible.
  */

@@ -1,5 +1,5 @@
 import { AIM_STEPS, SPELL_SLOTS, type InputFrame } from '@wiz/sim';
-import { ACTIONS, ACTION_BUTTON, type Action, type KeyBindings } from './bindings.js';
+import { ACTIONS, ACTION_BUTTON, type Action, type KeyBindings, type MouseBindings } from './bindings.js';
 import type { KeyboardDevice } from './devices/KeyboardDevice.js';
 import type { PointerDevice } from './devices/PointerDevice.js';
 import type { InputSource } from './InputSource.js';
@@ -19,7 +19,9 @@ export type ToWorld = (x: number, y: number) => { x: number; y: number } | null;
 
 export interface MouseOptions {
   readonly device: PointerDevice;
-  readonly bindings: Readonly<Partial<Record<Action, readonly number[]>>>;
+  readonly bindings: MouseBindings;
+  /** Casts that aim at the pointer even with a key. */
+  readonly aimed?: readonly Action[];
   readonly origin: AimOrigin;
   /** What the pointer is over, for drawn spells. */
   readonly toWorld?: ToWorld;
@@ -27,8 +29,8 @@ export interface MouseOptions {
 
 /**
  * Keyboard player, optionally with a mouse. Aim depends on how you cast:
- * a mouse button aims at the pointer, a cast key aims with the direction
- * keys (8-way, keeping the last direction). Moving and dashing never change
+ * a mouse button aims at the pointer, and so do the cast keys in `aimed`; any
+ * other cast key aims with the direction keys (8-way, keeping the last direction). Moving and dashing never change
  * where the mouse aims. Mouse aim needs the player's on-screen position,
  * which the render layer supplies through `origin`, so this stays engine-free.
  */
@@ -54,8 +56,9 @@ export class KeyboardSource implements InputSource {
       const click = this.mouse?.bindings[a]?.some((b) => this.mouse!.device.isHeld(b)) ?? false;
       if (key || click) buttons |= ACTION_BUTTON[a];
       if (SPELL_SLOTS.some((s) => s.button === ACTION_BUTTON[a])) {
-        castByKey ||= key;
-        castByMouse ||= click;
+        const atPointer = this.mouse?.aimed?.includes(a) ?? false;
+        castByKey ||= key && !atPointer;
+        castByMouse ||= click || (key && atPointer);
       }
     }
     const dx = (buttons & ACTION_BUTTON.right ? 1 : 0) - (buttons & ACTION_BUTTON.left ? 1 : 0);
@@ -80,7 +83,7 @@ export class KeyboardSource implements InputSource {
       pointX = Math.round(point.x);
       pointY = Math.round(point.y);
     }
-    // A cast key aims with the keys; a click (or no cast) aims with the mouse once it has been used.
+    // Without a cast it aims with the mouse too, once that has been used.
     const useMouse = this.mouseUsed && !(castByKey && !castByMouse);
     return { buttons, aim: useMouse ? this.mouseAim : this.keyAim, viewDelay: 0, pointX, pointY };
   }

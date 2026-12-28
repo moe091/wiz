@@ -82,7 +82,8 @@ Keep it visible: browsers pause hidden and minimized windows.
 | Key | What it does |
 |---|---|
 | Left click | Fireball, at the mouse |
-| Right click + drag | Ice spikes: draw a line and let go (hold for at least 0.13 s), they fall from ten points along it |
+| 1, 2, 3 | Spells in slots 3 to 5, once you have any. Aimed with the mouse |
+| Right click + drag | Icicles: draw a line and let go (hold for at least 0.13 s), they fall from ten points along it |
 | Tab (hold) | Scoreboard |
 | Esc | Leave to the menu. In full screen, the first press only leaves full screen |
 | Alt+Enter | Full screen on or off (also a button in the menu) |
@@ -91,4 +92,4 @@ Keep it visible: browsers pause hidden and minimized windows.
 | R | Reset (sandbox) |
 | H / T / V | Hitboxes (players blue, spells red; a red box stays for a moment where a spell hit) / trails / velocity lines |
 | Mouse wheel | Zoom |
-| 1–5 | Level look switches |
+| 5–9 | Level look switches |

@@ -94,7 +94,7 @@ Round wins are worth **1, 1, 2, 2 and 3**. The side with the most wins the match
 
 - Four spells is probably the ideal number, and five the most anyone can manage.
 - **Any spell can go in any slot.** During breaks players can swap them around, for example to put a spell that is drawn on the right mouse button.
-- Ice spikes are probably too strong for a starting spell. The starting secondary is still to be chosen.
+- Icicles are probably too strong for a starting spell. The starting secondary is still to be chosen.
 - Your build lasts for the whole match, and the next match starts from nothing.
 
 ### Upgrades between rounds

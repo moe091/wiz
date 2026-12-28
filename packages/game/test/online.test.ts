@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, type InputFrame, type SimEvent,
+  AIM_STEPS, Button, FIREBALL, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, type ConfigOverrides, type InputFrame, type SimEvent, SpellId, NO_SPELL,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -36,10 +36,10 @@ interface Client {
   events: SimEvent[];
 }
 
-function openServer(roundTicks?: number, intermissionTicks?: number) {
+function openServer(roundTicks?: number, intermissionTicks?: number, config: ConfigOverrides = {}) {
   const server = new GameServer();
   const lobby = server.openLobby(() => new DropInLobby({
-    id: TEST_LOBBY_ID, name: 'test', levels: [arena], mode: freeForAll(roundTicks), ...(intermissionTicks ? { intermissionTicks } : {}),
+    id: TEST_LOBBY_ID, name: 'test', levels: [arena], mode: { ...freeForAll(roundTicks), config }, ...(intermissionTicks ? { intermissionTicks } : {}),
   }));
   return { server, lobby };
 }
@@ -66,9 +66,9 @@ function player(connection: Connection, name: string, next: () => InputFrame, no
 }
 
 /** A lobby plus clients over a simulated network, all on one fake clock (1 ms resolution). */
-function world(conditions: LinkConditions, clients = 1, seed = 1, scripts: (() => InputFrame)[] = [], roundTicks?: number, intermissionTicks?: number) {
+function world(conditions: LinkConditions, clients = 1, seed = 1, scripts: (() => InputFrame)[] = [], roundTicks?: number, intermissionTicks?: number, config: ConfigOverrides = {}) {
   const net = new LoopbackNetwork(seed);
-  const { server, lobby: match } = openServer(roundTicks, intermissionTicks);
+  const { server, lobby: match } = openServer(roundTicks, intermissionTicks, config);
   let now = 0;
   const links: LoopbackLink[] = [];
   const list: (Client & ReturnType<typeof player>)[] = [];
@@ -161,6 +161,25 @@ describe('OnlineSession over a simulated network', () => {
     expect(drawing).toBeGreaterThan(20);
     expect(spikes).toBeGreaterThan(3);
     expect(a.events.filter((e) => e.type === 'cast' && e.other === 1).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('spells in the last slots are predicted exactly, both at once', () => {
+    let n = 0;
+    const caster = (): InputFrame => {
+      const t = n++ % 300; // draws with one while throwing with the other
+      const buttons = (t % 60 < 3 ? Button.Cast3 : 0) | (t > 20 && t < 60 ? Button.Cast5 : 0) | (t % 100 < 40 ? Button.Right : Button.Left);
+      return { ...NEUTRAL_INPUT, buttons, aim: (t * 37) % AIM_STEPS, pointX: 200 + t * 9, pointY: 1100 };
+    };
+    const loadout = [NO_SPELL, NO_SPELL, SpellId.Fireball, NO_SPELL, SpellId.Icicles];
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 1, 4, [caster], undefined, undefined, { loadout });
+    w.run(2000);
+    const [a] = w.clients, before = a!.session.stats.mispredictions;
+    w.run(12_000);
+    expect(a!.session.stats.mispredictions).toBe(before);
+    const casts = a!.events.filter((e) => e.type === 'cast').map((e) => e.other);
+    expect(casts.filter((id) => id === SpellId.Fireball).length).toBeGreaterThan(8);
+    expect(casts.filter((id) => id === SpellId.Icicles).length).toBeGreaterThanOrEqual(2);
+    expect(w.match.round!.sim.state.players[0]).toMatchObject({ spell2: SpellId.Fireball, spell4: SpellId.Icicles });
   });
 
   it('spikes that hit the moment they appear break once on every screen', () => {

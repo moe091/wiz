@@ -5,7 +5,7 @@ import type { GameScene, SceneLayer } from '../render/GameScene.js';
 
 const BUTTONS: [number, string][] = [
   [Button.Left, '←'], [Button.Right, '→'], [Button.Up, '↑'], [Button.Down, '↓'],
-  [Button.Jump, 'J'], [Button.Dash, 'D'], [Button.Levitate, 'L'], [Button.Cast1, '1'], [Button.Cast2, '2'],
+  [Button.Jump, 'J'], [Button.Dash, 'D'], [Button.Levitate, 'L'], [Button.Cast1, '1'], [Button.Cast2, '2'], [Button.Cast3, '3'], [Button.Cast4, '4'], [Button.Cast5, '5'],
 ];
 
 const pxs = (u: number): string => ((u * TICK_RATE) / SUBPX).toFixed(0).padStart(5);

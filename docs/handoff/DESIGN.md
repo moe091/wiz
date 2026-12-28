@@ -33,7 +33,7 @@ Principles are in `docs/IDEAS.md` under "Level design". Sizes to build with, fro
 | Running for 1 s | 209 |
 | Steepest walkable slope | 50° |
 | Fireball splash radius | 144 |
-| Furthest an ice spike can be drawn | 1000 |
+| Furthest an icicle can be drawn | 1000 |
 
 Practical notes:
 - A level is one file in `packages/maps/src` plus an entry in `MAPS`. Solids are convex polygons and can be one-way or follow a path. Coordinates in px through the helpers in `authoring.ts`, as in `sanctum.ts`.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Button, DEFAULT_PLAYER_CONFIG as C, ICE_SPIKES as DEF, NEUTRAL_INPUT, SPELLS, SUBPX, Simulation, dropDelay, idiv, makeConfig, px, rect, strokeDrops,
+  Button, DEFAULT_PLAYER_CONFIG as C, ICICLES as DEF, NEUTRAL_INPUT, SPELLS, SUBPX, Simulation, dropDelay, idiv, makeConfig, px, rect, strokeDrops,
   strokeLength, type MapDef, type SimEvent,
 } from '../src/index.js';
 import { flatMap, makeSim, standing } from './fixtures.js';
@@ -27,7 +27,7 @@ function draw(sim: Simulation, [x0, y0, x1, y1]: [number, number, number, number
 
 const steps = (sim: Simulation, n: number): SimEvent[] => Array.from({ length: n }, () => [...sim.step()]).flat();
 
-describe('ice spikes', () => {
+describe('icicles', () => {
   it('appear one by one along the line, in the order it was drawn', () => {
     const sim = setup();
     const cast = draw(sim, [800, 200, 350, 200]).find((e) => e.type === 'cast')!; // right to left

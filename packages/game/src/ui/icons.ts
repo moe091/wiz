@@ -1,12 +1,22 @@
 const icon = (paths: string): string =>
   `<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 
+const mouse = (button: string): string =>
+  icon(`<path fill="var(--gold-light)" stroke-width="0" d="${button}"/><path stroke-width="3" d="M22 6h4a10 10 0 0 1 10 10v14a12 12 0 0 1-24 0V16A10 10 0 0 1 22 6zM12 20h24M24 6v14"/>`);
+
 /** Icons as SVG, drawn in the text colour. */
 export const ICONS = {
   /** A chevron with speed lines. */
   dash: icon(`<path stroke-width="4.5" d="M19 13l11 11-11 11"/><path stroke-width="4.5" d="M29 13l11 11-11 11"/>
   <path stroke-width="3" opacity=".75" d="M8 18h9M5 24h14M8 30h9"/>`),
+  /** A ball of fire, flying down to the left with its tail behind it. */
+  fireball: icon(`<circle cx="18" cy="30" r="10" fill="currentColor" stroke-width="2"/>
+    <path stroke-width="4" d="M27 17l8-8M33 25l9-9"/><path stroke-width="3" opacity=".75" d="M19 13l4-4M36 33l4-4"/>`),
   /** Icicles under a drawn line. */
-  spikes: icon(`<path stroke-width="3" opacity=".75" d="M6 15c8-8 14 5 21-1s10-3 15-1"/>
+  icicles: icon(`<path stroke-width="3" opacity=".75" d="M6 15c8-8 14 5 21-1s10-3 15-1"/>
     <path fill="currentColor" stroke-width="2" d="M8 21h7l-3.5 14zM20.500 20h7l-3.5 21zM33 20h7l-3.5 15z"/>`),
+  /** A mouse with one button lit up. */
+  mouseLeft: mouse('M24 6v14H12v-4a10 10 0 0 1 10-10z'),
+  mouseRight: mouse('M24 6v14h12v-4a10 10 0 0 0-10-10z'),
+  mouseMiddle: mouse('M21 9h6v11h-6z'),
 } as const;

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
-import { SPELL_SLOTS, TICK_RATE } from '@wiz/sim';
+import { Button, SPELL_SLOTS, TICK_RATE } from '@wiz/sim';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import type { RenderView } from '../core/RenderView.js';
 import type { Session } from '../core/Session.js';
@@ -11,14 +11,19 @@ import { playerColor } from './players/PlayerBodies.js';
 import { EffectsRenderer } from './EffectsRenderer.js';
 import { Fire } from './Fire.js';
 import type { CharacterDef } from './anim/characters.js';
-import { spellLook } from './spellLooks.js';
+import { spellLook, type SpellLook } from './spellLooks.js';
 import { loadCharacter } from './players/SpriteBodies.js';
 import type { LevelLook } from './world/scenery/look.js';
 import { WorldRenderer, type GraphicsMode } from './WorldRenderer.js';
 
-/** An ability on cooldown (ticks). */
-export interface Ability {
-  readonly icon: 'dash' | 'spikes';
+/** The movement ability or a spell slot of a local player (ticks). */
+export interface AbilityState {
+  /** Which local player, 0 first. */
+  readonly local: number;
+  /** The sim button that uses it. */
+  readonly button: number;
+  /** Null: nothing in this slot. */
+  readonly icon: 'dash' | SpellLook['icon'] | null;
   readonly left: number;
   readonly total: number;
   /** What is left in whole seconds, rounded up. */
@@ -26,6 +31,9 @@ export interface Ability {
   /** CSS colour. */
   readonly color: string;
 }
+
+/** What comes back sooner than this counts as always ready: watching it flicker tells nobody anything. */
+const QUICK = TICK_RATE;
 
 /**
  * Optional extra drawing/UI attached to the scene (debug overlay, HUD, and
@@ -113,22 +121,23 @@ export class GameScene extends Phaser.Scene {
     return this.lastView;
   }
 
-  /** The local players' abilities that take a while to come back, for the ability bar. */
-  abilities(): Ability[] {
+  /** What the local players can use, for the ability bar: the movement ability first, then every spell slot. */
+  abilities(): AbilityState[] {
     const v = this.lastView;
-    return (v?.localPlayerIds ?? []).flatMap((id): Ability[] => {
+    return (v?.localPlayerIds ?? []).flatMap((id, local): AbilityState[] => {
       const p = v!.players.get(id)?.state;
       if (!p) return [];
-      const seconds = (ticks: number): number => Math.ceil(ticks / TICK_RATE);
-      const dash: Ability = {
-        icon: 'dash', left: p.dashCooldown, total: v!.statsOf(p).dashCooldownTicks, seconds: seconds(p.dashCooldown), color: css(vivid(playerColor(p))),
+      const cooling = (ticks: number, total: number) => {
+        const left = total < QUICK ? 0 : ticks;
+        return { left, total, seconds: Math.ceil(left / TICK_RATE) };
       };
-      return [dash, ...SPELL_SLOTS.flatMap((s): Ability[] => {
-        const def = v!.spells[p[s.spell]], look = spellLook(p[s.spell]);
-        return def && look.icon ? [{
-          icon: look.icon, left: p[s.cooldown], total: def.cooldownTicks, seconds: seconds(p[s.cooldown]), color: css(look.glow),
-        }] : [];
-      })];
+      return [
+        { local, button: Button.Dash, icon: 'dash', color: css(vivid(playerColor(p))), ...cooling(p.dashCooldown, v!.statsOf(p).dashCooldownTicks) },
+        ...SPELL_SLOTS.map((s): AbilityState => {
+          const def = v!.spells[p[s.spell]], look = spellLook(p[s.spell]);
+          return { local, button: s.button, icon: def ? look.icon : null, color: css(look.glow), ...cooling(p[s.cooldown], def?.cooldownTicks ?? 0) };
+        }),
+      ];
     });
   }
 

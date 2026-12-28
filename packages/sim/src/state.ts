@@ -54,6 +54,9 @@ export interface PlayerState {
   /** SpellId equipped in each slot, or NO_SPELL (see SPELL_SLOTS). */
   spell0: number;
   spell1: number;
+  spell2: number;
+  spell3: number;
+  spell4: number;
   /** Spell slot being wound up, or -1. */
   castSlot: number;
   /** Ticks until the wound-up spell is released. */
@@ -63,6 +66,9 @@ export interface PlayerState {
   castView: number;
   cooldown0: number;
   cooldown1: number;
+  cooldown2: number;
+  cooldown3: number;
+  cooldown4: number;
   /** Bit per slot whose button has to be let go before that slot draws again. */
   castLock: number;
   /** Last player to damage this one (kill credit), or -1. */
@@ -91,6 +97,7 @@ export const PLAYER_FIELDS = [
   'castAim', 'castView', 'cooldown0', 'cooldown1', 'lastHitBy', 'kills', 'deaths', 'jumped',
   'spell0', 'spell1', 'pointX', 'pointY', 'castLock',
   'slowTicks', 'slowPct', 'side', 'hpFrac',
+  'spell2', 'spell3', 'spell4', 'cooldown2', 'cooldown3', 'cooldown4',
 ] as const satisfies readonly ScalarKey[];
 
 type MissingField = Exclude<ScalarKey, (typeof PLAYER_FIELDS)[number]>;
@@ -196,7 +203,7 @@ export interface SimState {
 
 export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], shrine: null });
 
-export const STATE_VERSION = 10;
+export const STATE_VERSION = 11;
 const HEADER = 7;
 /** Without the upgrades themselves, but with how many there are. */
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 1;
@@ -206,8 +213,8 @@ export function createPlayer(id: number, x: number, y: number, maxMana: number, 
     id, side: NO_SIDE, x, y, vx: 0, vy: 0, facing: 1, grounded: 0, groundId: -1, coyote: 0, jumpBuffer: 0,
     dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, buttons: 0, prevButtons: 0,
     levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, slowTicks: 0, slowPct: 0, hp: maxHp, hpFrac: 0, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
-    castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, lastHitBy: -1, kills: 0, deaths: 0,
-    spell0: NO_SPELL, spell1: NO_SPELL, upgrades: [],
+    castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, cooldown2: 0, cooldown3: 0, cooldown4: 0, lastHitBy: -1, kills: 0, deaths: 0,
+    spell0: NO_SPELL, spell1: NO_SPELL, spell2: NO_SPELL, spell3: NO_SPELL, spell4: NO_SPELL, upgrades: [],
     hx: new Array<number>(HISTORY_TICKS).fill(x), hy: new Array<number>(HISTORY_TICKS).fill(y),
   };
   SPELL_SLOTS.forEach((s, slot) => (p[s.spell] = loadout[slot] ?? NO_SPELL));

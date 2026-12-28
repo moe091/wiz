@@ -110,7 +110,7 @@ export interface SimConfig {
   readonly rules: RulesConfig;
 }
 
-export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.IceSpikes];
+export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.Icicles];
 
 // The pace of the game is one factor over all of these and the spells: to change
 // it, scale speeds (and knockback) by it, accelerations by its square, dash time
@@ -242,7 +242,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 19;
+export const CONFIG_VERSION = 20;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells

@@ -1,13 +1,13 @@
 import Phaser from 'phaser';
 import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
-import { TICK_RATE } from '@wiz/sim';
+import { Button, TICK_RATE } from '@wiz/sim';
 import { pathfinder, senseFor, type BotDifficulty, type BotSense } from '@wiz/server';
 import { sideCss, sideLook } from './core/modes.js';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
 import {
-  AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_SOLO,
+  AutopilotSource, KEYS_SHARED_LEFT, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_AIMED, MOUSE_SOLO, keyHints,
   PointerDevice, type InputSource,
 } from './input/index.js';
 import type { GameMode, GameOptions } from './launch.js';
@@ -86,16 +86,18 @@ class Stage {
       : autopilot !== 'off'
         ? [new AutopilotSource({ shoot: autopilot === 'full', difficulty: botDifficulty, sense: () => this.sense() })]
         : [new KeyboardSource(keyboard, KEYS_SOLO, {
-          device: pointer, bindings: MOUSE_SOLO,
+          device: pointer, bindings: MOUSE_SOLO, aimed: MOUSE_AIMED,
           origin: () => this.scene?.aimOrigin(this.aimPlayer) ?? null, toWorld: (x, y) => this.scene?.toWorld(x, y) ?? null,
         })];
     this.inputs = new LocalInputs(sources, [keyboard, pointer]);
-    const abilities = new AbilityBar($('ui'));
+    const abilities = new AbilityBar($('ui')), hints = twoPlayers ? [keyHints(KEYS_SHARED_LEFT), keyHints(KEYS_SHARED_RIGHT)] : [keyHints(KEYS_SOLO, MOUSE_SOLO)];
     this.hurt = new HurtPulse($('ui'));
     this.banner = new KillBanner($('ui'));
     this.shrine = new ShrineUi($('ui'));
     cleanup.push(() => this.hurt.dispose(), () => this.banner.dispose(), () => this.shrine.dispose());
-    cleanup.push(everyFrame(() => abilities.update(this.scene?.abilities() ?? [])), () => abilities.dispose());
+    cleanup.push(everyFrame(() => abilities.update((this.scene?.abilities() ?? [])
+      .map((a) => ({ ...a, main: a.button === Button.Dash, hint: hints[a.local]?.get(a.button) ?? null }))
+      .filter((a) => a.icon || a.hint))), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
       this.game?.destroy(true);

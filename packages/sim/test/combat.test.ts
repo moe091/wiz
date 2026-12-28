@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, NO_SPELL, ONE, SPELLS, SpellId, Simulation, cosA, idiv, makeConfig, px, readConfig, sinA, writeConfig,
+  AIM_STEPS, Button, DEFAULT_PLAYER_CONFIG as C, FIREBALL, NO_SPELL, ONE, SPELLS, SPELL_SLOTS, SpellId, Simulation, cosA, idiv, makeConfig, px, readConfig, sinA, slotOf, writeConfig,
   type InputFrame, type ProjectileState, type SimEvent,
 } from '../src/index.js';
 import { FLOOR_Y, PLAYER_H, PLAYER_W, flatMap, makeSim, standing } from './fixtures.js';
@@ -72,6 +72,20 @@ describe('casting', () => {
       expect(sim.state.projectiles.at(-1)).toMatchObject({ owner: 0, slot: 1, spell: 0 });
     });
 
+    it('has five slots, each with a button, a spell and a cooldown of its own', () => {
+      const cooldowns = SPELL_SLOTS.map((s) => s.cooldown);
+      SPELL_SLOTS.forEach((s, slot) => {
+        const sim = makeSim(flatMap()), loadout = SPELL_SLOTS.map((_, i) => (i === slot ? SpellId.Fireball : NO_SPELL));
+        sim.addPlayer(0, { loadout });
+        run(sim, 1, { 0: { ...idle, buttons: s.button } });
+        expect(sim.state.projectiles).toMatchObject([{ slot, spell: SpellId.Fireball }]);
+        expect(cooldowns.map((c) => sim.getPlayer(0)![c] > 0)).toEqual(loadout.map((id) => id !== NO_SPELL));
+        expect(slotOf(sim.getPlayer(0)!, SpellId.Fireball)).toBe(s);
+        expect(slotOf(sim.getPlayer(0)!, SpellId.Icicles)).toBeUndefined();
+      });
+      expect(new Set(SPELL_SLOTS.map((s) => s.button)).size).toBe(5);
+    });
+
     it('does nothing for an empty slot', () => {
       const sim = makeSim(flatMap());
       sim.addPlayer(0, { loadout: [] });
@@ -91,10 +105,10 @@ describe('casting', () => {
 
     it('sends the default loadout with the config, and rejects spells that do not exist', () => {
       const cfg = makeConfig({ ...twoSpells, loadout: [1] });
-      expect(cfg.loadout).toEqual([1, NO_SPELL]);
+      expect(cfg.loadout).toEqual([1, NO_SPELL, NO_SPELL, NO_SPELL, NO_SPELL]);
       expect(readConfig(writeConfig(cfg))).toEqual(cfg);
       expect(() => makeConfig({ loadout: [SPELLS.length] })).toThrow();
-      expect(() => makeConfig({ loadout: [0, 0, 0] })).toThrow();
+      expect(() => makeConfig({ loadout: [0, 0, 0, 0, 0, 0] })).toThrow();
       expect(() => makeConfig({ spells: [{ ...FIREBALL, kind: 99 }] })).toThrow();
       expect(() => makeSim(flatMap()).addPlayer(0, { loadout: [-2] })).toThrow();
       expect(SPELLS[SpellId.Fireball]).toBe(FIREBALL);

@@ -133,8 +133,8 @@ export const FIREBALL: SpellDef = {
   drawSpreadTicks: 0,
 };
 
-/** Draw a line; ice spikes fall from ten points along it, in the order it was drawn. */
-export const ICE_SPIKES: SpellDef = {
+/** Draw a line; icicles fall from ten points along it, in the order it was drawn. */
+export const ICICLES: SpellDef = {
   kind: SpellKind.Drawn,
   manaCost: 1500,
   cooldownTicks: seconds(4),
@@ -169,12 +169,12 @@ export const ICE_SPIKES: SpellDef = {
  * Every spell in the game. A spell's id is its index in SPELLS and in
  * SimConfig.spells: it goes over the wire, so append only.
  */
-export const SpellId = { Fireball: 0, IceSpikes: 1 } as const;
+export const SpellId = { Fireball: 0, Icicles: 1 } as const;
 export type SpellId = (typeof SpellId)[keyof typeof SpellId];
 
 const BY_ID: Readonly<Record<SpellId, SpellDef>> = {
   [SpellId.Fireball]: FIREBALL,
-  [SpellId.IceSpikes]: ICE_SPIKES,
+  [SpellId.Icicles]: ICICLES,
 };
 export const SPELLS: readonly SpellDef[] = Object.values(BY_ID); // integer keys come out in ascending order
 
@@ -189,7 +189,14 @@ export const NO_SPELL = -1;
 export const SPELL_SLOTS = [
   { button: Button.Cast1, spell: 'spell0', cooldown: 'cooldown0' },
   { button: Button.Cast2, spell: 'spell1', cooldown: 'cooldown1' },
+  { button: Button.Cast3, spell: 'spell2', cooldown: 'cooldown2' },
+  { button: Button.Cast4, spell: 'spell3', cooldown: 'cooldown3' },
+  { button: Button.Cast5, spell: 'spell4', cooldown: 'cooldown4' },
 ] as const;
+export type SpellSlot = (typeof SPELL_SLOTS)[number];
+
+/** The slot a player has a spell in. Don't assume one: any spell can be in any slot. */
+export const slotOf = (p: Readonly<Record<SpellSlot['spell'], number>>, spell: SpellId): SpellSlot | undefined => SPELL_SLOTS.find((s) => p[s.spell] === spell);
 
 /** Spell ids by slot. Missing slots are empty. */
 export type Loadout = readonly number[];

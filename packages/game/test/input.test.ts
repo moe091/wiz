@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIM_STEPS, Button } from '@wiz/sim';
 import {
-  KEYS_SHARED_LEFT, MOUSE_SOLO, PointerDevice, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, boundCodes,
+  KEYS_SHARED_LEFT, MOUSE_SOLO, PointerDevice, KEYS_SHARED_RIGHT, KEYS_SOLO, KeyboardDevice, KeyboardSource, LocalInputs, MOUSE_AIMED, boundCodes, keyHints, keyName,
 } from '../src/input/index.js';
 
 const device = (): KeyboardDevice => new KeyboardDevice(null);
@@ -77,7 +77,7 @@ describe('KeyboardSource with a mouse', () => {
     const kb = device();
     const mouse = new PointerDevice(null, null);
     const origin = { x: 100, y: 100 };
-    const src = new KeyboardSource(kb, KEYS_SOLO, { device: mouse, bindings: MOUSE_SOLO, origin: () => origin });
+    const src = new KeyboardSource(kb, KEYS_SOLO, { device: mouse, bindings: MOUSE_SOLO, aimed: MOUSE_AIMED, origin: () => origin });
     const inputs = new LocalInputs([src], [kb, mouse]);
     const pointAt = (x: number, y: number): void => {
       mouse.x = x;
@@ -114,6 +114,23 @@ describe('KeyboardSource with a mouse', () => {
     kb.release('KeyA');
     mouse.press(0);
     expect(inputs.sample()[0]!.aim).toBe((AIM_STEPS * 3) / 4); // up, from the mouse
+  });
+
+  it('the keys of the other spell slots aim with the mouse', () => {
+    const { kb, inputs, pointAt } = setup();
+    pointAt(100, 0); // straight up
+    inputs.sample();
+    kb.press('KeyA');
+    kb.press('Digit2');
+    expect(inputs.sample()[0]).toMatchObject({ buttons: Button.Left | Button.Cast4, aim: (AIM_STEPS * 3) / 4 });
+  });
+
+  it('names what to press, from the bindings', () => {
+    const solo = keyHints(KEYS_SOLO, MOUSE_SOLO), right = keyHints(KEYS_SHARED_RIGHT);
+    expect([Button.Dash, Button.Cast1, Button.Cast2, Button.Cast3, Button.Cast5].map((b) => solo.get(b)))
+      .toEqual([{ key: 'Shift' }, { mouse: 'left' }, { mouse: 'right' }, { key: '1' }, { key: '3' }]);
+    expect([Button.Dash, Button.Cast1, Button.Cast2].map((b) => right.get(b))).toEqual([{ key: 'Shift' }, { key: '.' }, undefined]);
+    expect(['Space', 'KeyF', 'ArrowLeft', 'Numpad3', 'F5', 'ControlLeft'].map(keyName)).toEqual(['Space', 'F', 'Left', 'Num 3', 'F5', 'Ctrl']);
   });
 
   it('reports what the pointer is over, for drawn spells', () => {

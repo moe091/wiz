@@ -2,52 +2,65 @@ import { el } from './dom.js';
 import { coolingPct } from './format.js';
 import { ICONS } from './icons.js';
 
-/** One ability on cooldown, for one local player. */
-export interface Cooldown {
-  readonly icon: keyof typeof ICONS;
-  /** Time left and the full cooldown, in the same unit. */
+/** What to press: a mouse button, or what is written on a key. */
+export type AbilityKey = { readonly mouse: 'left' | 'middle' | 'right' } | { readonly key: string };
+
+/** One place in the bar. */
+export interface Ability {
+  /** Null: nothing in this slot. */
+  readonly icon: keyof typeof ICONS | null;
+  /** The movement ability, drawn larger than spells. */
+  readonly main: boolean;
+  /** Time left and the full cooldown, in the same unit. Always 0 left for what comes back too soon to wait for. */
   readonly left: number;
   readonly total: number;
   /** Time left in whole seconds, rounded up: 0 only when ready. */
   readonly seconds: number;
   /** CSS colour it glows in when ready. */
   readonly color: string;
+  /** What to press for it. */
+  readonly hint: AbilityKey | null;
 }
 
-interface Icon {
+interface Place {
   readonly root: HTMLElement;
-  readonly name: Cooldown['icon'];
+  readonly disc: HTMLElement;
   readonly seconds: HTMLElement;
+  /** What it was built for. */
+  readonly key: string;
   shown: string;
 }
 
+const keyOf = ({ icon, main, hint }: Ability): string => JSON.stringify([icon, main, hint]);
+
 /**
- * Icons at the bottom of the screen for abilities with a real cooldown: dark while
- * cooling down with the seconds left on top, lighting up from the bottom,
- * glowing once it is ready.
+ * The movement ability and the spell slots at the bottom of the screen, with
+ * the key for each. Dark while cooling down with the seconds left on top,
+ * lighting up from the bottom, glowing once it is ready.
  */
 export class AbilityBar {
   private readonly root = el('div', 'ability-bar');
-  private readonly icons: Icon[] = [];
+  private readonly places: Place[] = [];
 
   constructor(parent: HTMLElement) {
     parent.append(this.root);
   }
 
   /** Call each frame. The page is only touched when something changed. */
-  update(abilities: readonly Cooldown[]): void {
-    if (this.icons.length !== abilities.length || this.icons.some((icon, i) => icon.name !== abilities[i]!.icon)) {
-      for (const icon of this.icons.splice(0)) icon.root.remove();
-      for (const a of abilities) this.icons.push(this.add(a.icon));
+  update(abilities: readonly Ability[]): void {
+    if (this.places.length !== abilities.length || this.places.some((place, i) => place.key !== keyOf(abilities[i]!))) {
+      for (const place of this.places.splice(0)) place.root.remove();
+      for (const a of abilities) this.places.push(this.add(a));
     }
-    abilities.forEach((d, i) => {
-      const icon = this.icons[i]!, cooling = coolingPct(d.left, d.total), key = `${cooling} ${d.seconds} ${d.color}`;
-      if (icon.shown === key) return;
-      icon.shown = key;
-      icon.root.style.setProperty('--cooling', `${cooling}%`);
-      icon.root.style.setProperty('--glow', d.color);
-      icon.seconds.textContent = d.seconds > 0 ? String(d.seconds) : '';
-      icon.root.classList.toggle('ready', cooling === 0);
+    abilities.forEach((a, i) => {
+      if (!a.icon) return;
+      const place = this.places[i]!, cooling = coolingPct(a.left, a.total), key = `${cooling} ${a.seconds} ${a.color}`;
+      if (place.shown === key) return;
+      place.shown = key;
+      place.disc.style.setProperty('--cooling', `${cooling}%`);
+      place.disc.style.setProperty('--glow', a.color);
+      place.seconds.textContent = a.seconds > 0 ? String(a.seconds) : '';
+      place.disc.classList.toggle('ready', cooling === 0);
     });
   }
 
@@ -55,12 +68,21 @@ export class AbilityBar {
     this.root.remove();
   }
 
-  private add(name: Cooldown['icon']): Icon {
-    const root = el('div', 'ability');
-    root.innerHTML = ICONS[name];
-    const seconds = el('div', 'ability-seconds');
-    root.append(el('div', 'ability-shade'), seconds);
+  private add(a: Ability): Place {
+    const disc = el('div', a.icon ? 'ability' : 'ability empty'), seconds = el('div', 'ability-seconds');
+    if (a.icon) disc.innerHTML = ICONS[a.icon];
+    disc.append(el('div', 'ability-shade'), seconds);
+    const root = el('div', a.main ? 'ability-place main' : 'ability-place', disc, keyLabel(a.hint));
     this.root.append(root);
-    return { root, name, seconds, shown: '' };
+    return { root, disc, seconds, key: keyOf(a), shown: '' };
   }
+}
+
+function keyLabel(hint: AbilityKey | null): HTMLElement {
+  if (!hint) return el('div', 'ability-key');
+  if ('key' in hint) return el('div', 'ability-key', el('kbd', '', hint.key));
+  const mouse = el('div', 'ability-key');
+  mouse.innerHTML = ICONS[hint.mouse === 'left' ? 'mouseLeft' : hint.mouse === 'right' ? 'mouseRight' : 'mouseMiddle'];
+  mouse.title = `${hint.mouse} mouse button`;
+  return mouse;
 }

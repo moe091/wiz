@@ -15,9 +15,12 @@ export const Button = {
   Cast1: 1 << 7,
   /** Spell slot 1 (secondary). */
   Cast2: 1 << 8,
+  Cast3: 1 << 9,
+  Cast4: 1 << 10,
+  Cast5: 1 << 11,
 } as const;
 
-export const BUTTON_MASK = (1 << 9) - 1;
+export const BUTTON_MASK = (1 << 12) - 1;
 
 /** Largest viewDelay a client can claim. The sim caps the actual rewind further (maxRewindTicks). */
 export const MAX_VIEW_DELAY = 255;

@@ -4,7 +4,7 @@ Last updated 2026-12-27, when the level for the main mode was built.
 
 ## Works today
 - Movement: run, jump, levitate (shares mana with spells), dash with a cooldown.
-- Two spells: fireball (left click) and ice spikes (hold right click, draw a line, let go).
+- Two spells: fireball (left click) and icicles (hold right click, draw a line, let go).
 - **Create Match:** a private room with an invite link, sides, formats from 1v1 to 3v3 and 5-way, and bots. The host starts a match of five rounds with team colours and team points, with an upgrade screen before each round (placeholder upgrades) and a results screen at the end. Then everybody returns to the room. Sides fight over shrines that open one at a time, and bots play for them too. These are steps 1 to 4 of the main mode, "Ascendancy" (working title).
 - The test lobby: free-for-all rounds with scoreboard, end screen and intermission. Live rounds are 3 minutes.
 - Three levels. `triad` is the one of the main mode, with three shrine areas. `sanctum` is the one of the test lobby: 5600 × 2600 px, rooms, an open hall, a vertical shaft, tunnels below and islands above. A first version for testing combat, not final. `level1` is the old movement test course (`MAP=level1`).
@@ -15,7 +15,7 @@ Last updated 2026-12-27, when the level for the main mode was built.
 ## Next, in order
 The goal is a first session with friends that makes them want to play again.
 
-1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 to 4 are done; next is step 5, real upgrades. How often shrines get claimed still needs a look after playing ("Still open" there). The first set is agreed and split into six steps in `docs/UPGRADES.md`; step 1 is built, step 2 (five spell slots and the new ability bar) is next. Later upgrades are designed together with the user: ask, don't invent a set.
+1. **The main game mode:** sides, shrines, five rounds and upgrades between them. Rules and build order are in `docs/GAME_MODE.md`. Steps 1 to 4 are done; next is step 5, real upgrades. How often shrines get claimed still needs a look after playing ("Still open" there). The first set is agreed and split into six steps in `docs/UPGRADES.md`; steps 1 and 2 are built, step 3 (statuses: Revenge, Deep Freeze, Escapist Boots) is next. Later upgrades are designed together with the user: ask, don't invent a set.
 2. **The rest of game feel** (agreed), alongside it:
    - Sound: there is none at all. Casts, explosions, hits dealt and taken, dash, kills, plus a volume setting. Play it from de-duplicated `SimEvent`s, like the effects.
    - A small kill feed.
@@ -32,7 +32,7 @@ The goal is a first session with friends that makes them want to play again.
 - None right now.
 
 ## Settled, don't reopen
-- Ice spikes have no limit on hits per cast. All ten landing is rare and should be rewarded.
+- Icicles have no limit on hits per cast. All ten landing is rare and should be rewarded.
 - Fireballs push their caster but don't hurt them.
 - Everybody sees equally much of the level, whatever their screen.
 - Players may zoom 40% either way: it is easy to hack in, so everyone gets it.

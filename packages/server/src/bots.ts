@@ -1,4 +1,4 @@
-import { AIM_STEPS, Button, FIREBALL, ICE_SPIKES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, seconds, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState } from '@wiz/sim';
+import { AIM_STEPS, Button, FIREBALL, ICICLES, NEUTRAL_INPUT, SUBPX, SpellId, isAlly, seconds, slotOf, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ShrineState } from '@wiz/sim';
 import type { Bot } from './Lobby.js';
 import { Navigator, navGrid, type Heading } from './navigation.js';
 
@@ -11,8 +11,8 @@ export interface BotSense {
     /** 0..1 */
     readonly mana: number;
     readonly canDash: boolean;
-    /** Ice spikes are equipped, ready and affordable. */
-    readonly canSpike: boolean;
+    /** The button that casts icicles, or 0 while they aren't equipped, ready and affordable. */
+    readonly icicles: number;
     /** What it stands on, if anything. Drop through a ledge with Down and Jump. */
     readonly ground?: 'solid' | 'ledge' | null;
     /** There is a drop to its left or right. */
@@ -38,11 +38,11 @@ export function senseFor(players: Iterable<Readonly<PlayerState>>, id: number, c
   const x = (me.x + cfg.width / 2) / SUBPX, y = (me.y + cfg.height / 3) / SUBPX;
   const seen = (p: Readonly<PlayerState>): NonNullable<BotSense['target']> =>
     ({ x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX, vx: p.vx / SUBPX, vy: p.vy / SUBPX });
-  const canSpike = me.spell1 === SpellId.IceSpikes && me.cooldown1 === 0 && me.mana >= ICE_SPIKES.manaCost;
+  const slot = slotOf(me, SpellId.Icicles), icicles = slot && me[slot.cooldown] === 0 && me.mana >= ICICLES.manaCost ? slot.button : 0;
   const ground = me.grounded ? (nav?.map.solids[me.groundId]?.oneWay ? 'ledge' : 'solid') : null;
   const my = (me.y + cfg.height / 2) / SUBPX;
   const drop = nav && ground ? { left: nav.grid.dropAhead(x, my, -1), right: nav.grid.dropAhead(x, my, 1) } : { left: false, right: false };
-  const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, canSpike, ground, drop } as const;
+  const self = { x, y, mana: me.mana / cfg.maxMana, canDash: me.dashCooldown === 0, icicles, ground, drop } as const;
   const others = all.filter((p) => p.id !== id && !isAlly(me.side, p) && p.respawnTicks === 0 && p.spawnProtect === 0);
   const area = shrine && shrine.opensIn < SHRINE_AHEAD ? nav?.map.shrines[shrine.area] : undefined;
   const plan = nav?.plan(me, others, cfg, area);
@@ -73,7 +73,7 @@ interface BotSkill {
   readonly dash: Wait;
   /** Fireball aim error, up to this many degrees either way. */
   readonly aimError: number;
-  /** Share of attacks that are ice spikes, when those are ready (%). */
+  /** Share of attacks that are icicles, when those are ready (%). */
   readonly spikes: number;
   /** How often it draws the way its target is going, so that the spikes run along with it (%). Otherwise against it. */
   readonly spikeFollow: number;
@@ -105,16 +105,16 @@ const RANGE = 700;
 const ENGAGE = 600;
 /** Gives a route this long (ticks) without getting anywhere. */
 const PATIENCE = 100;
-/** Ice spikes are drawn this far above the target (px). */
+/** Icicles are drawn this far above the target (px). */
 const SPIKE_HEIGHT = 85;
 /** Ticks a spike takes to fall that far. */
-const SPIKE_FALL = Math.sqrt((2 * SPIKE_HEIGHT * SUBPX) / ICE_SPIKES.gravity);
+const SPIKE_FALL = Math.sqrt((2 * SPIKE_HEIGHT * SUBPX) / ICICLES.gravity);
 /** Longest attempt (ticks) at getting over something in the way before trying the other direction. */
 const CLIMB = 110;
 
 /**
  * Plays a simple opponent: keeps its distance, hops, dashes, flies up to
- * targets above it, climbs out of pits, leads its shots, and draws ice spikes
+ * targets above it, climbs out of pits, leads its shots, and draws icicles
  * along the way it expects its target to go. While its target is out of sight
  * or far off it follows the route it is given; in a fight it only notices
  * walls by not getting anywhere. The same inputs always give the same outputs
@@ -139,7 +139,7 @@ export class BotBrain {
   private castIn = 60;
   private dashIn = 90;
   /** The line it is drawing: for how long so far and in all (ticks), and how wrong it is about the target. */
-  private drawing: { age: number; ticks: number; error: number; lead: number; way: number; phase: number } | null = null;
+  private drawing: { button: number; age: number; ticks: number; error: number; lead: number; way: number; phase: number } | null = null;
   /** Its target over the last skill.reaction ticks, oldest first. */
   private readonly seen: NonNullable<BotSense['target']>[] = [];
   private readonly skill: BotSkill;
@@ -172,15 +172,15 @@ export class BotBrain {
     const near = Math.hypot(target.x - self.x, target.y - self.y) < RANGE;
     if (this.drawing) {
       const point = this.draw(this.drawing, target);
-      if (point) return { ...NEUTRAL_INPUT, buttons: buttons | Button.Cast2, aim, pointX: Math.round(point.x), pointY: Math.round(point.y) };
+      if (point) return { ...NEUTRAL_INPUT, buttons: buttons | this.drawing.button, aim, pointX: Math.round(point.x), pointY: Math.round(point.y) };
       this.drawing = null; // let go: that casts it
       return { ...NEUTRAL_INPUT, buttons, aim };
     }
     if (--this.castIn > 0 || !near || sense.hidden || !this.shoot) return { ...NEUTRAL_INPUT, buttons, aim };
     this.castIn = this.wait(skill.attack);
-    if (self.canSpike && this.rand(100) < skill.spikes) {
+    if (self.icicles && this.rand(100) < skill.spikes) {
       this.drawing = {
-        age: 0, ticks: 20 + this.rand(15), error: this.either(skill.spikeError), lead: this.rand(101) / 100,
+        button: self.icicles, age: 0, ticks: 20 + this.rand(15), error: this.either(skill.spikeError), lead: this.rand(101) / 100,
         way: (Math.sign(target.vx) || (this.rand(2) ? 1 : -1)) * (this.rand(100) < skill.spikeFollow ? 1 : -1), phase: this.rand(628) / 100,
       };
       return { ...NEUTRAL_INPUT, buttons, aim }; // starts next tick
@@ -208,7 +208,7 @@ export class BotBrain {
   private draw(d: NonNullable<BotBrain['drawing']>, target: NonNullable<BotSense['target']>): { x: number; y: number } | null {
     if (d.age > d.ticks) return null;
     const along = d.age / d.ticks; // 0: first spike, 1: last
-    const until = d.ticks - d.age + ICE_SPIKES.castTicks + along * ICE_SPIKES.drawSpreadTicks + SPIKE_FALL;
+    const until = d.ticks - d.age + ICICLES.castTicks + along * ICICLES.drawSpreadTicks + SPIKE_FALL;
     d.age++;
     const { spikeExtra, spikeWobble } = this.skill;
     return {

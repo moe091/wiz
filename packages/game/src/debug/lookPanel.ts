@@ -27,7 +27,7 @@ function load(storage: string, defaults: LevelLook): EditableLook {
   return look;
 }
 
-/** Switches (checkboxes, and number keys while playing) and light sliders for the level's look. Works online too. */
+/** Switches (checkboxes, and the number keys from 6 on while playing) and light sliders for the level's look. Works online too. */
 export function createLookPanel(
   root: HTMLElement, theme: string, defaults: LevelLook, onChange: (look: LevelLook) => void,
 ): { dispose(): void } {
@@ -59,8 +59,9 @@ export function createLookPanel(
       set(box.checked);
       box.blur(); // or Space would toggle it instead of jumping
     });
-    keys[`Digit${i + 1}`] = () => set(!look[key]);
-    row.append(box, `${i + 1} ${label}`);
+    const digit = i + 6; // after 1 to 3, which cast spells, and 5 below
+    keys[`Digit${digit}`] = () => set(!look[key]);
+    row.append(box, `${digit} ${label}`);
     root.append(row);
   });
 

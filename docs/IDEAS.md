@@ -44,7 +44,7 @@ Things we might build later. Nothing here is decided or scheduled; what is decid
 | Type | Effect |
 |---|---|
 | Spells | Fireballs shoot out mini fireballs when they hit a surface ⚠ |
-| Spells | Ice spikes spawn extra spikes ⚠ |
+| Spells | Icicles spawn extra spikes ⚠ |
 | Spells | Freeze you apply slows by 50% instead of 30% |
 | Movement | Direct fireball hits take 1 s off the dash cooldown |
 | Movement | Two dash charges, each with the normal cooldown |
@@ -73,7 +73,7 @@ Bought or upgraded like spells.
 
 ## Spells
 - **Status effects** and spell elements (frozen, burning…): planned, see "Known gaps" in `ARCHITECTURE.md`.
-- **Ice spikes in waves:** three waves per point, about 0.5 s apart, to control an area.
+- **Icicles in waves:** three waves per point, about 0.5 s apart, to control an area.
 
 ---
 

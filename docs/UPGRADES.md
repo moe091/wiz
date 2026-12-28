@@ -4,7 +4,7 @@ The first real set for the main mode (`GAME_MODE.md`, step 5), the design of the
 
 **How to read this:** what is written plainly was decided by the user. *(default)* marks a gap filled in with a guess, to be changed freely. Every number is a starting point.
 
-**Status: step 1 is built.** Mark each step under [Building it](#building-it) when it is done.
+**Status: steps 1 and 2 are built.** Mark each step under [Building it](#building-it) when it is done.
 
 ## Words
 - **Upgrade:** anything you can pick between rounds. There are four kinds:
@@ -100,12 +100,12 @@ Everybody starts with fireball and icicles, for now: Hail and Deep Freeze are us
 
 - A spell you pick goes in the next free slot. With all five full, no more spells are offered. *(default)*
 - **Later:** choosing and rearranging slots. So which spell is in which slot is kept as its own piece of data, never worked out from the order of picks.
-- **Spells on 1, 2 and 3 aim with the mouse.** Today every spell cast with a key aims with the direction keys. That stays for F and for two players on one keyboard.
+- **Spells on 1, 2 and 3 aim with the mouse.** Fireball on F still aims with the direction keys, as do all casts of two players on one keyboard.
 
 ## The bar at the bottom
 - All icons larger, and the movement ability clearly the largest, on the left.
 - Under each icon the key it is bound to: "Shift", a mouse with the left or right button lit up, "1". It comes from the actual key bindings, not from fixed text, so it stays right when keys can be changed.
-- Fireball gets an icon too: today only abilities with a longer cooldown have one.
+- Fireball has an icon too. What comes back within a second always shows as ready, or it would flicker.
 - Empty slots show as faint frames. *(default)*
 
 ## Dev mode (`DEVGOD`)
@@ -171,7 +171,7 @@ They pick at random already. They need to learn to use new spells: slam from abo
 Each step ends in something to play, and is finished and tested before the next.
 
 1. **Upgrades as a system, with items. Built.** The catalogue, rarity, ranks, equipment slots and what is on offer; the upgrade screen shows rarity and kind; `DEVGOD`. *To play with:* the plain boots and amulets, the Wizard's Amulet and the Vampiric Cloak. They only change numbers, so they test the system and not themselves.
-2. **Five spell slots and the new bar.** Keys 1, 2 and 3 with mouse aim, larger icons with their keys. Rename ice spikes to icicles.
+2. **Five spell slots and the new bar. Built.** Not yet: a picked spell going into the next free slot, which comes with the first spell to pick (step 5). Keys 1, 2 and 3 with mouse aim, larger icons with their keys. Rename ice spikes to icicles.
 3. **Statuses.** Move freezing over, then *Revenge, Deep Freeze, Escapist Boots*.
 4. **Spell upgrades.** Numbers per player's spell, several projectiles at once, bonuses against statuses: *Hail, Split Fire, Shatter*.
 5. **Slam,** with dash moved out into its own file first. Bots use it.
