@@ -86,6 +86,8 @@ export interface PlayerState {
   upgrades: Build;
   /** Players this slam has hit: each only once. Replaced, never changed in place. */
   slamHits: readonly number[];
+  /** Projectiles that their last spell that parries has destroyed: owner, shotId, owner, shotId... So that others can tell that those didn't explode. */
+  parried: readonly number[];
   /** What they are under for now, at most one of each kind. Replaced, never changed in place. */
   statuses: readonly Status[];
 
@@ -97,7 +99,7 @@ export interface PlayerState {
   hy: number[];
 }
 
-type ScalarKey = Exclude<keyof PlayerState, 'hx' | 'hy' | 'upgrades' | 'statuses' | 'slamHits'>;
+type ScalarKey = Exclude<keyof PlayerState, 'hx' | 'hy' | 'upgrades' | 'statuses' | 'slamHits' | 'parried'>;
 
 /** Serialization order. Append only; bump STATE_VERSION on any change. */
 export const PLAYER_FIELDS = [
@@ -138,13 +140,15 @@ export interface ProjectileState {
   age: number;
   /** Ticks targets are rewound for this projectile's hit tests (lag compensation). */
   rewind: number;
+  /** Players it has gone through. Lists are replaced, never changed in place. */
+  hits: readonly number[];
 }
 
 export const PROJECTILE_FIELDS = [
   'owner', 'spawnTick', 'slot', 'shot', 'spell', 'x', 'y', 'vx', 'vy', 'age', 'rewind',
 ] as const satisfies readonly (keyof ProjectileState)[];
 
-type MissingProjectileField = Exclude<keyof ProjectileState, (typeof PROJECTILE_FIELDS)[number]>;
+type MissingProjectileField = Exclude<keyof ProjectileState, (typeof PROJECTILE_FIELDS)[number] | 'hits'>;
 const _allProjectileFields: MissingProjectileField extends never ? true : MissingProjectileField = true;
 void _allProjectileFields;
 
@@ -185,6 +189,36 @@ type MissingStrokeField = Exclude<keyof StrokeState, (typeof STROKE_FIELDS)[numb
 const _allStrokeFields: MissingStrokeField extends never ? true : MissingStrokeField = true;
 void _allStrokeFields;
 
+/** A spell that stays in one place for a time (fields.ts). Its shape follows from this, the tick and the SpellDef. */
+export interface FieldState {
+  /** With owner, a stable identity across client and server. */
+  owner: number;
+  startTick: number;
+  slot: number;
+  /** SpellId. */
+  spell: number;
+  x: number;
+  y: number;
+  /** Which way it goes from there: a unit vector, Q16. */
+  dirX: number;
+  dirY: number;
+  /** How far it could reach (units): all of its length, or up to the wall in a beam's way. */
+  length: number;
+  /** Beams: the same direction as an angle, and how fast it is turning (TURN_STEPS, per tick). 0 for the rest. */
+  angle: number;
+  turn: number;
+  /** Tick at which it goes off in a blast, or -1 as long as its caster keeps it up. */
+  burstTick: number;
+  /** Players the last pulse hit, and how many in a row have: id, count, id, count... Replaced, never changed in place. */
+  streaks: readonly number[];
+}
+
+export const FIELD_FIELDS = ['owner', 'startTick', 'slot', 'spell', 'x', 'y', 'dirX', 'dirY', 'length', 'angle', 'turn', 'burstTick'] as const satisfies readonly (keyof FieldState)[];
+
+type MissingFieldField = Exclude<keyof FieldState, (typeof FIELD_FIELDS)[number] | 'streaks'>;
+const _allFieldFields: MissingFieldField extends never ? true : MissingFieldField = true;
+void _allFieldFields;
+
 /** The shrine being fought over, or announced (shrines.ts). */
 export interface ShrineState {
   /** Which of the level's shrine areas. */
@@ -218,16 +252,18 @@ export interface SimState {
   projectiles: ProjectileState[];
   /** In the order they were started (then owner id). */
   strokes: StrokeState[];
+  /** In the order they were started (then owner id). */
+  fields: FieldState[];
   /** Null in modes and levels without shrines. */
   shrine: ShrineState | null;
 }
 
-export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], shrine: null });
+export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], fields: [], shrine: null });
 
-export const STATE_VERSION = 15;
-const HEADER = 7;
+export const STATE_VERSION = 19;
+const HEADER = 8;
 /** Without the upgrades, statuses and slam hits themselves, but with how many there are. */
-const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 3;
+const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 4;
 /** id, until, power. */
 const STATUS_INTS = 3;
 
@@ -237,7 +273,7 @@ export function createPlayer(id: number, x: number, y: number, maxMana: number, 
     dropTicks: 0, mana: maxMana, manaDelay: 0, dashTicks: 0, dashCooldown: 0, slamSlot: -1, slamTick: -1, buttons: 0, prevButtons: 0,
     levitating: 0, jumped: 0, aim: 0, viewDelay: 0, pointX: 0, pointY: 0, castLock: 0, hp: maxHp, hpFrac: 0, respawnTicks: 0, spawnProtect: 0, castSlot: -1,
     castTicks: 0, castAim: 0, castView: 0, cooldown0: 0, cooldown1: 0, cooldown2: 0, cooldown3: 0, cooldown4: 0, lastHitBy: -1, blockedTick: -1, blockedBy: -1, kills: 0, deaths: 0,
-    spell0: NO_SPELL, spell1: NO_SPELL, spell2: NO_SPELL, spell3: NO_SPELL, spell4: NO_SPELL, upgrades: [], statuses: [], slamHits: [],
+    spell0: NO_SPELL, spell1: NO_SPELL, spell2: NO_SPELL, spell3: NO_SPELL, spell4: NO_SPELL, upgrades: [], statuses: [], slamHits: [], parried: [],
     hx: new Array<number>(HISTORY_TICKS).fill(x), hy: new Array<number>(HISTORY_TICKS).fill(y),
   };
   SPELL_SLOTS.forEach((s, slot) => (p[s.spell] = loadout[slot] ?? NO_SPELL));
@@ -246,7 +282,9 @@ export function createPlayer(id: number, x: number, y: number, maxMana: number, 
 
 export function writeState(s: Readonly<SimState>): Int32Array {
   let size = HEADER + s.players.length * PLAYER_INTS + s.projectiles.length * PROJECTILE_FIELDS.length;
-  for (const p of s.players) size += p.upgrades.length + p.statuses.length * STATUS_INTS + p.slamHits.length;
+  for (const q of s.projectiles) size += 1 + q.hits.length;
+  for (const f of s.fields) size += FIELD_FIELDS.length + 1 + f.streaks.length;
+  for (const p of s.players) size += p.upgrades.length + p.statuses.length * STATUS_INTS + p.slamHits.length + p.parried.length;
   for (const k of s.strokes) size += STROKE_FIELDS.length + 1 + k.points.length;
   if (s.shrine) size += SHRINE_FIELDS.length + 1 + s.shrine.presence.length;
   const out = new Int32Array(size);
@@ -257,6 +295,7 @@ export function writeState(s: Readonly<SimState>): Int32Array {
   out[4] = s.projectiles.length;
   out[5] = s.strokes.length;
   out[6] = s.shrine ? 1 : 0;
+  out[7] = s.fields.length;
   let o = HEADER;
   for (const p of s.players) {
     for (const f of PLAYER_FIELDS) out[o++] = p[f];
@@ -272,12 +311,23 @@ export function writeState(s: Readonly<SimState>): Int32Array {
     }
     out[o++] = p.slamHits.length;
     for (const id of p.slamHits) out[o++] = id;
+    out[o++] = p.parried.length >> 1;
+    for (const v of p.parried) out[o++] = v;
   }
-  for (const q of s.projectiles) for (const f of PROJECTILE_FIELDS) out[o++] = q[f];
+  for (const q of s.projectiles) {
+    for (const f of PROJECTILE_FIELDS) out[o++] = q[f];
+    out[o++] = q.hits.length;
+    for (const id of q.hits) out[o++] = id;
+  }
   for (const k of s.strokes) {
     for (const f of STROKE_FIELDS) out[o++] = k[f];
     out[o++] = k.points.length;
     for (const v of k.points) out[o++] = v;
+  }
+  for (const f of s.fields) {
+    for (const k of FIELD_FIELDS) out[o++] = f[k];
+    out[o++] = f.streaks.length;
+    for (const v of f.streaks) out[o++] = v;
   }
   if (s.shrine) {
     for (const f of SHRINE_FIELDS) out[o++] = s.shrine[f];
@@ -289,22 +339,22 @@ export function writeState(s: Readonly<SimState>): Int32Array {
 
 export function readState(data: Int32Array): SimState {
   if (data[0] !== STATE_VERSION) throw new RangeError(`snapshot version ${data[0]} != ${STATE_VERSION}`);
-  const np = data[3]!, nq = data[4]!, nk = data[5]!;
+  const np = data[3]!, nq = data[4]!, nk = data[5]!, nf = data[7]!;
   const fixed = HEADER + np * PLAYER_INTS + nq * PROJECTILE_FIELDS.length;
-  if (!(np >= 0 && nq >= 0 && nk >= 0) || data.length < fixed) throw new RangeError('snapshot length mismatch');
+  if (!(np >= 0 && nq >= 0 && nk >= 0 && nf >= 0) || data.length < fixed) throw new RangeError('snapshot length mismatch');
   let o = HEADER;
+  /** The next list, of things that take `size` ints each. */
+  const list = (size: number): Int32Array => {
+    const n = (data[o++] ?? -1) * size;
+    if (!(n >= 0 && o + n <= data.length)) throw new RangeError('snapshot length mismatch');
+    return data.subarray(o, (o += n));
+  };
   const players: PlayerState[] = [];
   for (let i = 0; i < np; i++) {
     const p = { hx: [], hy: [] } as unknown as PlayerState;
     for (const f of PLAYER_FIELDS) p[f] = data[o++]!;
     for (let k = 0; k < HISTORY_TICKS; k++) p.hx.push(data[o++]!);
     for (let k = 0; k < HISTORY_TICKS; k++) p.hy.push(data[o++]!);
-    /** The next list, of things that take `size` ints each. */
-    const list = (size: number): Int32Array => {
-      const n = data[o++]! * size;
-      if (!(n >= 0 && o + n <= data.length)) throw new RangeError('snapshot length mismatch');
-      return data.subarray(o, (o += n));
-    };
     p.upgrades = [...list(1)];
     const statuses: Status[] = [], ints = list(STATUS_INTS);
     for (let k = 0; k < ints.length; k += STATUS_INTS) {
@@ -314,6 +364,7 @@ export function readState(data: Int32Array): SimState {
     }
     p.statuses = statuses;
     p.slamHits = [...list(1)];
+    p.parried = [...list(2)];
     players.push(p);
   }
   // The rest can still be too short, now that the lists are read.
@@ -322,6 +373,7 @@ export function readState(data: Int32Array): SimState {
   for (let i = 0; i < nq; i++) {
     const q = {} as ProjectileState;
     for (const f of PROJECTILE_FIELDS) q[f] = data[o++]!;
+    q.hits = [...list(1)];
     projectiles.push(q);
   }
   const strokes: StrokeState[] = [];
@@ -334,6 +386,15 @@ export function readState(data: Int32Array): SimState {
     o = end;
     strokes.push(k);
   }
+  const fields: FieldState[] = [];
+  for (let i = 0; i < nf; i++) {
+    const from = o + FIELD_FIELDS.length + 1, n = data[from - 1] ?? -1;
+    if (n < 0 || n % 2 !== 0 || from + n > data.length) throw new RangeError('snapshot length mismatch');
+    const f = { streaks: [...data.subarray(from, from + n)] as readonly number[] } as FieldState;
+    for (const k of FIELD_FIELDS) f[k] = data[o++]!;
+    o = from + n;
+    fields.push(f);
+  }
   let shrine: ShrineState | null = null;
   if (data[6]) {
     const from = o + SHRINE_FIELDS.length + 1, n = data[from - 1] ?? -1;
@@ -343,7 +404,7 @@ export function readState(data: Int32Array): SimState {
     o = from + n;
   }
   if (o !== data.length) throw new RangeError('snapshot length mismatch');
-  return { tick: data[1]!, rng: data[2]!, players, projectiles, strokes, shrine };
+  return { tick: data[1]!, rng: data[2]!, players, projectiles, strokes, fields, shrine };
 }
 
 /**
@@ -364,6 +425,7 @@ export function copyState(src: Readonly<SimState>, dst: SimState = emptyState())
     to.upgrades = from.upgrades;
     to.statuses = from.statuses;
     to.slamHits = from.slamHits;
+    to.parried = from.parried;
     to.hx.length = to.hy.length = 0;
     to.hx.push(...from.hx);
     to.hy.push(...from.hy);
@@ -377,9 +439,11 @@ export function copyState(src: Readonly<SimState>, dst: SimState = emptyState())
       dst.projectiles.push(to);
     }
     for (const f of PROJECTILE_FIELDS) to[f] = from[f];
+    to.hits = from.hits;
   }
   dst.projectiles.length = src.projectiles.length;
   dst.strokes = src.strokes.map((k) => ({ ...k, points: [...k.points] })); // few, and only now and then
+  dst.fields = src.fields.map((f) => ({ ...f }));
   dst.shrine = src.shrine && { ...src.shrine, presence: [...src.shrine.presence] };
   return dst;
 }

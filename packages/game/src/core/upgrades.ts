@@ -29,8 +29,9 @@ const LOOKS: Readonly<Record<UpgradeId, UpgradeLook>> = {
   [UpgradeId.EscapistBoots]: { name: 'Escapist Boots', text: '+35% movement speed for 2.5 s after taking damage' },
   [UpgradeId.Hail]: { name: 'Hail', text: 'All icicles fall at once instead of one after the other' },
   [UpgradeId.Shatter]: { name: 'Shatter', text: 'Your fireball deals 40% more damage to frozen players, but ends the freeze' },
-  [UpgradeId.SplitFire]: { name: 'Split Fire', text: 'Throw three smaller fireballs, fanned out. Each deals 15 damage instead of 25' },
+  [UpgradeId.SplitFire]: { name: 'Split Fire', text: 'Throw three smaller fireballs, fanned out. Each deals 12 damage instead of 20' },
   [UpgradeId.Slam]: { name: 'Slam', text: 'In the air, shoot straight down, immune until just after landing: 30 damage to whoever is in the way, and a wide shockwave on landing' },
+  [UpgradeId.Icicles]: { name: 'Icicles', text: 'Draw a line, and ten icicles fall from along it: 10 damage each, and they slow whoever they hit by 30% for 2.5 s' },
 };
 
 /** How a rarity is shown. Its colour is only for upgrade names and frames: players are in the colour of their side. */
@@ -50,7 +51,7 @@ export const rarityLook = (id: number): RarityLook => RARITIES[UPGRADES[id]?.rar
 
 const SLOTS: Readonly<Record<EquipmentSlot, string>> = { shoes: 'Shoes', armor: 'Armor', staff: 'Staff', cloak: 'Cloak', amulet: 'Amulet' };
 
-const SPELLS: Readonly<Record<SpellId, string>> = { [SpellId.Fireball]: 'Fireball', [SpellId.Icicles]: 'Icicles', [SpellId.Slam]: 'Slam' };
+const SPELLS: Readonly<Record<SpellId, string>> = { [SpellId.Fireball]: 'Fireball', [SpellId.Icicles]: 'Icicles', [SpellId.Slam]: 'Slam', [SpellId.ArcaneTorrent]: 'Arcane Torrent', [SpellId.ArcaneLaser]: 'Arcane Laser', [SpellId.Slash]: 'Slash' };
 
 /** "Talent", "New spell", where an item is worn, or the spell that is changed. */
 export function kindName(id: number): string {

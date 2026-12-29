@@ -82,8 +82,9 @@ Keep it visible: browsers pause hidden and minimized windows.
 | Key | What it does |
 |---|---|
 | Left click | Fireball, at the mouse |
+| Right click | Slash, towards the mouse: short range, stops people in their tracks and destroys fireballs in its way. 6 s cooldown, 3 s if it destroys something |
 | 1, 2, 3 | Spells in slots 3 to 5, once you have any. Aimed with the mouse |
-| Right click + drag | Icicles: draw a line and let go (hold for at least 0.13 s), they fall from ten points along it |
+| (once picked) hold + drag | Icicles: draw a line and let go (hold for at least 0.13 s), they fall from ten points along it |
 | Tab (hold) | Scoreboard |
 | Esc | Leave to the menu. In full screen, the first press only leaves full screen |
 | Alt+Enter | Full screen on or off (also a button in the menu) |

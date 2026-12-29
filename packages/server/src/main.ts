@@ -4,7 +4,7 @@ import { TICK_RATE } from '@wiz/sim';
 import { GAME_SERVER_PORT, MAIN_SERVER_PORT, MAX_MESSAGE_BYTES, TEST_LOBBY_ID } from '@wiz/protocol';
 import { readOpenTicket } from '@wiz/protocol/tickets';
 import { DEFAULT_MAP_ID, DEFAULT_MATCH_MAP_ID, MAPS, getMap } from '@wiz/maps';
-import { DEFAULT_BOT_DIFFICULTY, fighterBot, isBotDifficulty } from './bots.js';
+import { DEFAULT_BOT_DIFFICULTY, fighterBot, isBotDifficulty } from './bots/index.js';
 import { DropInLobby } from './DropInLobby.js';
 import { freeForAll, shrineBattle } from './GameMode.js';
 import { GameServer } from './GameServer.js';

@@ -196,3 +196,51 @@ export function diamondTexture(scene: Phaser.Scene): string {
     ctx.fill();
   });
 }
+
+/** A crescent bulging to the right: sharp and bright along its front, thinning out behind. */
+export function crescentTexture(scene: Phaser.Scene): string {
+  const key = 'crescent', w = 72, h = 128;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, w, h, (ctx) => {
+    // One on top of the other, each thinner and with its back further forward.
+    const LAYERS = 14;
+    for (let i = 0; i < LAYERS; i++) {
+      const t = i / (LAYERS - 1), end = 4 + t * 14;
+      ctx.beginPath();
+      ctx.moveTo(4 + t * 10, end);
+      ctx.quadraticCurveTo(132 - t * 6, h / 2, 4 + t * 10, h - end);
+      ctx.quadraticCurveTo(38 + t * 76, h / 2, 4 + t * 10, end);
+      ctx.fillStyle = `rgba(255,255,255,${0.09 + 0.16 * t})`;
+      ctx.fill();
+    }
+  });
+}
+
+/** A bar lying on its side: bright along its middle, soft towards both edges, the same all along. */
+export function beamTexture(scene: Phaser.Scene): string {
+  const key = 'beam', w = 8, h = 64;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, w, h, (ctx) => {
+    for (let y = 1; y < h - 1; y++) {
+      const off = Math.abs((y + 0.5) / h - 0.5) * 2;
+      ctx.fillStyle = `rgba(255,255,255,${(1 - off ** 2) ** 2})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+  });
+}
+
+/** A soft streak lying on its side, brightest near its front (the right). */
+export function streakTexture(scene: Phaser.Scene): string {
+  const key = 'streak', w = 64, h = 16;
+  if (scene.textures.exists(key)) return key;
+  return texture(scene, key, w, h, (ctx) => {
+    for (let x = 1; x < w - 1; x++) {
+      const t = x / w, along = Math.min(1, t * 1.25) ** 2 * Math.min(1, (1 - t) * 5), g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0.08, 'rgba(255,255,255,0)');
+      g.addColorStop(0.5, `rgba(255,255,255,${along})`);
+      g.addColorStop(0.92, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, 0, 1, h);
+    }
+  });
+}

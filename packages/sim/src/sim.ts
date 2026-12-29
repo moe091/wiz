@@ -7,6 +7,7 @@ import { hashInt32 } from './hash.js';
 import { sanitizeInput, type InputFrame } from './input.js';
 import { compileMap, pathOffset, type CompiledMap, type MapDef, type SpawnDef } from './map.js';
 import { emit, type StepContext } from './context.js';
+import { updateFields } from './fields.js';
 import { updateSlams } from './motions/slam.js';
 import { moveAxis, updatePlayer } from './player.js';
 import { firstShrine, updateShrine } from './shrines.js';
@@ -108,6 +109,7 @@ export class Simulation {
     this.st.players = this.st.players.filter((p) => p.id !== id);
     this.st.projectiles = this.st.projectiles.filter((q) => q.owner !== id);
     this.st.strokes = this.st.strokes.filter((k) => k.owner !== id);
+    this.st.fields = this.st.fields.filter((f) => f.owner !== id);
   }
 
   /** Input used from the next step on, until changed. Values are sanitized. */
@@ -138,6 +140,7 @@ export class Simulation {
     updateSlams(ctx);
     for (const p of this.st.players) updateCasting(ctx, p);
     updateStrokes(ctx);
+    updateFields(ctx);
     updateProjectiles(ctx);
     updateShrine(ctx);
     recordHistory(ctx);

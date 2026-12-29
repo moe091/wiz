@@ -1,10 +1,12 @@
 import { HISTORY_TICKS, type PlayerConfig } from './config.js';
 import { emit, spendMana, type StepContext } from './context.js';
+import { MOVEMENT, keepChannel } from './fields.js';
 import { ONE, approach, clamp, idiv, sign } from './fixed.js';
 import type { Contact } from './geometry.js';
 import { Button } from './input.js';
 import { updateDash } from './motions/dash.js';
 import type { PlayerState } from './state.js';
+import { StatusId, statusOf } from './statuses.js';
 import { NO_ONE_WAY } from './world.js';
 
 /** Horizontal increment used when stepping up slopes and ledges. */
@@ -186,9 +188,11 @@ export function placePlayer(_ctx: StepContext, p: PlayerState, x: number, y: num
 
 export function updatePlayer(ctx: StepContext, p: PlayerState): void {
   const cfg = ctx.statsOf(p);
-  const b = p.buttons;
-  const pressed = b & ~p.prevButtons;
-  p.prevButtons = b;
+  // Somebody staggered can't move by themself. Keys still held when it is over work again, except for a dash.
+  const allowed = statusOf(p, StatusId.Staggered) ? ~MOVEMENT : ~0;
+  const pressed = p.buttons & ~p.prevButtons & allowed;
+  p.prevButtons = p.buttons;
+  const b = keepChannel(ctx, p, pressed) & allowed;
 
   unstick(ctx, p);
 

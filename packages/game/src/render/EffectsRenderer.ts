@@ -14,6 +14,18 @@ const BLAST_MS = { flash: 110, grow: 170, wave: 310, linger: 620 };
 /** Drawn size relative to the splash radius. The outermost part, left out, does next to no damage. */
 const BLAST_SCALE = 0.82;
 const IMMUNE_MS = 250;
+/** An explosion that never was, as it turns out: swept this far (px) and gone within so long. */
+const SWEEP = { px: 60, ms: 80 };
+
+/** An explosion being shown. */
+interface Blast {
+  readonly spell: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly parts: readonly (Phaser.GameObjects.Image | Phaser.GameObjects.Arc)[];
+  readonly startedAt: number;
+}
 
 /**
  * Short-lived visuals driven by sim events: explosions, deaths, and numbers
@@ -24,14 +36,21 @@ export class EffectsRenderer {
   /** When each player's last 'Immune' appeared (ms). */
   private readonly immuneAt = new Map<number, number>();
 
+  /** By caster and shotId. */
+  private readonly blasts = new Map<string, Blast>();
+
   constructor(private readonly scene: Phaser.Scene, private readonly fire: Fire) {}
 
   update(view: RenderView, events: readonly SimEvent[]): void {
+    for (const [key, b] of this.blasts) if (this.scene.time.now - b.startedAt > BLAST_MS.linger) this.blasts.delete(key);
     for (const e of events) {
       switch (e.type) {
         case 'explode':
           if (spellLook(e.other).shape !== 'ball') break; // spikes shatter: SpikeRenderer
           this.explosion(view, e);
+          break;
+        case 'parry':
+          this.sweepAway(view, e);
           break;
         case 'hit':
           this.damageNumber(view, e);
@@ -77,10 +96,12 @@ export class EffectsRenderer {
   private explosion(view: RenderView, e: SimEvent): void {
     const spell = e.other, def = view.spellOf(view.players.get(e.player)?.state, spell), cast = castLook(def, view.spells[spell]);
     const { core, glow, fire } = spellLook(spell), x = toPx(e.x), y = toPx(e.y), r = Math.max(12, toPx(def?.splashRadius ?? 0) * BLAST_SCALE);
+    const parts: Blast['parts'][number][] = [];
     /** One additive layer: grows from `from` to `to` px across, then fades. */
     const layer = (key: string, color: number, from: number, to: number, alpha: number, fadeMs: number, depth = DEPTH.blaze): void => {
       const image = this.scene.add.image(x, y, key).setTint(color).setBlendMode(Phaser.BlendModes.ADD)
         .setDisplaySize(from, from).setAlpha(alpha * cast.glow).setDepth(depth).setAngle(Math.random() * 360);
+      parts.push(image);
       const scale = to / image.width;
       this.scene.tweens.add({ targets: image, scaleX: scale, scaleY: scale, duration: BLAST_MS.grow, ease: 'Cubic.easeOut' });
       this.scene.tweens.add({ targets: image, angle: `+=${Phaser.Math.Between(-40, 40)}`, duration: fadeMs });
@@ -96,10 +117,31 @@ export class EffectsRenderer {
 
     // A shock wave marks the blast's edge as it opens up.
     const wave = this.scene.add.circle(x, y, r * 0.3).setStrokeStyle(2.5, core, 0.7).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.blaze);
+    parts.push(wave);
     this.scene.tweens.add({ targets: wave, radius: r, duration: BLAST_MS.grow, ease: 'Cubic.easeOut' });
     this.scene.tweens.add({ targets: wave, alpha: 0, duration: BLAST_MS.wave, ease: 'Quad.easeOut', onComplete: () => wave.destroy() });
 
     this.fire.burst(spell, x, y, r, Math.round(30 * cast.glow), Math.round(100 * cast.glow), cast);
+    this.blasts.set(`${e.player}:${e.value}`, { spell, x, y, radius: r, parts, startedAt: this.scene.time.now });
+  }
+
+  /**
+   * The projectile was parried. Whoever threw it may already have been shown
+   * how it explodes, as their game can't know that before the server says so:
+   * that explosion is blown away from the player who parried it.
+   */
+  private sweepAway(view: RenderView, e: SimEvent): void {
+    const key = `${e.other}:${e.value}`, blast = this.blasts.get(key), by = view.players.get(e.player);
+    if (!blast) return;
+    this.blasts.delete(key);
+    const { x, y } = blast, fromX = by ? by.x + toPx(view.playerConfig.width) / 2 : x, fromY = by ? by.y + toPx(view.playerConfig.height) / 2 : y;
+    const dx = x - fromX, dy = y - fromY, d = Math.hypot(dx, dy) || 1;
+    for (const part of blast.parts) {
+      if (!part.active) continue; // burnt out already
+      this.scene.tweens.killTweensOf(part);
+      this.scene.tweens.add({ targets: part, x: x + (dx / d) * SWEEP.px, y: y + (dy / d) * SWEEP.px, alpha: 0, duration: SWEEP.ms, ease: 'Quad.easeOut', onComplete: () => part.destroy() });
+    }
+    this.fire.sweep(blast.spell, x, y, blast.radius * 1.5, fromX, fromY);
   }
 
   private burst(x: number, y: number): void {

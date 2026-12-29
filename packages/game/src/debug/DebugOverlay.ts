@@ -111,6 +111,13 @@ export class DebugOverlay implements SceneLayer {
       }
       this.boxes = new Map(view.projectiles.map((q) => [q.key, q]));
       for (const q of view.projectiles) box(q.x, q.y, q.size, q.tail, 1);
+      for (const { shape, x, y, dirX, dirY, reach, width } of view.fields) {
+        const fx = x + dirX * reach, fy = y + dirY * reach, sx = (-dirY * width) / 2, sy = (dirX * width) / 2;
+        const start = shape === 'beam' ? [{ x: x - sx, y: y - sy }, { x: x + sx, y: y + sy }] : [{ x, y }];
+        const outline = [...start, { x: fx + sx, y: fy + sy }, { x: fx - sx, y: fy - sy }].map((v) => new Phaser.Math.Vector2(v.x, v.y));
+        over.fillStyle(COLORS.projectileBox, 0.35).fillPoints(outline, true);
+        over.lineStyle(1, COLORS.projectileBox, 1).strokePoints(outline, true, true);
+      }
       this.impacts = this.impacts.filter((i) => (i.age += frameMs) < IMPACT_MS);
       for (const i of this.impacts) box(i.x, i.y, i.size, i.tail, 1 - i.age / IMPACT_MS);
     }

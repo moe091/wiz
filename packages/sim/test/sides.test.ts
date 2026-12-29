@@ -8,7 +8,7 @@ function row(sides: readonly (number | undefined)[]): Simulation {
     { config: { player: { spawnProtectTicks: 0 } } },
   );
   sides.forEach((side, id) => sim.addPlayer(id, side === undefined ? {} : { side }));
-  const ball: ProjectileState = { owner: 0, spawnTick: 0, slot: 0, shot: 0, spell: SpellId.Fireball, x: px(170), y: px(80), vx: px(10), vy: 0, age: 0, rewind: 0 };
+  const ball: ProjectileState = { owner: 0, spawnTick: 0, slot: 0, shot: 0, spell: SpellId.Fireball, x: px(170), y: px(80), vx: px(10), vy: 0, age: 0, rewind: 0, hits: [] };
   (sim.state.projectiles as ProjectileState[]).push(ball);
   return sim;
 }

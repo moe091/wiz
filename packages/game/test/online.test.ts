@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SLAM, SpellId, NO_SPELL,
+  AIM_STEPS, ARCANE_TORRENT, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SLAM, FIREBALL, SpellId, NO_SPELL, SPELLS,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -26,6 +26,12 @@ function script(seed: number): () => InputFrame {
     return { buttons, aim, viewDelay: 0, pointX: 0, pointY: 0 };
   };
 }
+
+/** So that there is more than one slash to look at in a few seconds. */
+const QUICK_SLASH = SPELLS.map((s, id) => (id === SpellId.Slash ? { ...s, cooldownTicks: 50 } : s));
+
+/** The cone, which nobody starts with anymore. */
+const TORRENT = [SpellId.Fireball, SpellId.ArcaneTorrent];
 
 interface Client {
   lobby: LobbyClient;
@@ -139,7 +145,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(worst(500)).toBe(0);
     const before = me.stats.mispredictions;
     (sim.state.projectiles as ProjectileState[]).push({
-      owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0,
+      owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0, hits: [],
     });
     const shift = worst(500);
     expect(shift).toBeGreaterThan(0); // nobody can know of the hit before the server says so
@@ -175,7 +181,7 @@ describe('OnlineSession over a simulated network', () => {
       const t = n++ % 400;
       return { ...NEUTRAL_INPUT, buttons: t < 40 ? Button.Cast2 : 0, pointX: 200 + t * 12, pointY: 1100 - ((t * 7) % 90) };
     };
-    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT]);
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT], undefined, undefined, { loadout: [SpellId.Fireball, SpellId.Icicles] });
     w.run(2000);
     const [a, b] = [w.clients[0]!, w.clients[1]!];
     const id = a.session.localPlayerIds[0]!;
@@ -200,6 +206,192 @@ describe('OnlineSession over a simulated network', () => {
     expect(drawing).toBeGreaterThan(20);
     expect(spikes).toBeGreaterThan(3);
     expect(a.events.filter((e) => e.type === 'cast' && e.other === 1).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('channeled spells: predicted exactly, the same cone on every screen, and still small when the news arrives', () => {
+    let n = 0;
+    const caster = (): InputFrame => {
+      const t = n++ % 260; // starts it on the run; ends it by letting go, or by running on
+      const held = t > 40 && t < (n % 520 < 260 ? 110 : 160), run = t < 60 ? Button.Right : t > 150 && t < 215 ? Button.Left : 0;
+      return { ...NEUTRAL_INPUT, buttons: (held ? Button.Cast2 : 0) | run, aim: 0, pointX: 300 + (t % 7) * 30, pointY: 1250 + (t % 5) * 20 };
+    };
+    const w = world({ latencyMs: 40, jitterMs: 0, loss: 0 }, 2, 4, [caster, () => NEUTRAL_INPUT], undefined, undefined, { loadout: TORRENT });
+    w.run(2000);
+    const [a, b] = w.clients, before = a!.session.stats.mispredictions, id = a!.session.localPlayerIds[0]!;
+    const cones = [new Map<string, string>(), new Map<string, string>()], first = new Map<string, number>();
+    for (let i = 0; i < 1500; i++) {
+      w.run(16);
+      [a!, b!].forEach((c, k) => {
+        for (const f of c.session.view(1).fields) {
+          expect(f.owner).toBe(id);
+          if (k === 1 && !first.has(f.key)) first.set(f.key, f.reach);
+          cones[k]!.set(f.key, [f.x, f.y, f.dirX, f.dirY].join());
+        }
+      });
+    }
+    expect(a!.session.stats.mispredictions).toBe(before);
+    expect(cones[1]!.size).toBeGreaterThan(3);
+    for (const [key, cone] of [...cones[1]!].slice(1)) expect(cones[0]!.get(key)).toBe(cone); // the first may have begun before we looked
+    for (const reach of [...first.values()].slice(1)) expect(reach).toBeLessThan(108); // of 180: before it first hurts
+  });
+
+  it('a channeled spell only hurts those who are in it on their own screen', () => {
+    let n = 0, m = 0;
+    const caster = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: n++ % 120 < 58 ? Button.Cast2 : 0, pointX: 215, pointY: 1382 }); // too short for a blast, which would throw them out
+    const runner = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: (m++ >> 5) % 2 ? Button.Left : Button.Right }); // in and out of it
+    const w = world({ latencyMs: 40, jitterMs: 0, loss: 0 }, 2, 4, [caster, runner], undefined, undefined, { loadout: TORRENT, player: { spawnProtectTicks: 0, maxHp: 5000 } });
+    w.run(2000);
+    const { sim } = w.match.round!, step = sim.step.bind(sim), a = w.clients[0]!, b = w.clients[1]!, victim = b.session.localPlayerIds[0]!, hits: number[] = [];
+    (sim.getPlayer(a.session.localPlayerIds[0]!) as PlayerState).x = 150 * SUBPX; // whoever got through first is on the left
+    (sim.getPlayer(victim) as PlayerState).x = 250 * SUBPX;
+    sim.step = () => {
+      const events = step();
+      for (const e of events) if (e.type === 'hit' && e.player === victim) hits.push(e.tick);
+      return events;
+    };
+    /** By tick: how far inside the cone the victim was on their screen (px, less than 0: outside). */
+    const inside = new Map<number, number>();
+    for (let i = 0; i < 9000; i++) {
+      w.run(4);
+      const view = b.session.view(1), f = view.fields[0], me = view.players.get(victim)!;
+      if (!f) continue;
+      inside.set(view.tick, Math.min(f.x + f.reach - me.x, me.x + 20 - f.x)); // it opens to the right, along the ground
+    }
+    expect(hits.length).toBeGreaterThan(30);
+    const known = hits.filter((t) => inside.has(t));
+    expect(known.length).toBeGreaterThan(hits.length * 0.9);
+    for (const t of known) expect(inside.get(t)!, `tick ${t}`).toBeGreaterThan(-0.5);
+  });
+
+  it('the blast of a channeled spell throws people at the same moment on their own screen as on the server', () => {
+    let n = 0;
+    const caster = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: n++ % 200 < 70 ? Button.Cast2 : 0, pointX: 215, pointY: 1382 });
+    const w = world({ latencyMs: 50, jitterMs: 0, loss: 0 }, 2, 4, [caster, () => NEUTRAL_INPUT], undefined, undefined, { loadout: TORRENT, player: { spawnProtectTicks: 0, maxHp: 5000 } });
+    w.run(1000);
+    const { sim } = w.match.round!, step = sim.step.bind(sim), [a, b] = w.clients, victim = b!.session.localPlayerIds[0]!, blasts: number[] = [];
+    const place = (): void => {
+      (sim.getPlayer(a!.session.localPlayerIds[0]!) as PlayerState).x = 150 * SUBPX;
+      (sim.getPlayer(victim) as PlayerState).x = 270 * SUBPX;
+    };
+    place();
+    sim.step = () => {
+      const events = step();
+      if (events.some((e) => e.type === 'hit' && e.player === victim && e.value === ARCANE_TORRENT.splashDamage)) blasts.push(sim.tick);
+      if (blasts.length > 0 && sim.tick === blasts.at(-1)! + 60) place(); // back into it
+      return events;
+    };
+    /** Tick at which the victim's own game first shows them flying, for each blast. */
+    const thrown: number[] = [];
+    let still = true;
+    for (let i = 0; i < 4000; i++) {
+      w.run(4);
+      const view = b!.session.view(1), flying = view.players.get(victim)!.state.vx > 300;
+      if (flying && still) thrown.push(view.tick);
+      still = !flying;
+    }
+    expect(blasts.length).toBeGreaterThan(2);
+    for (const t of blasts.slice(1, -1)) expect(Math.min(...thrown.map((s) => Math.abs(s - t)))).toBeLessThanOrEqual(1);
+  });
+
+  it('a beam is predicted exactly for its caster, and only hurts others when they are in it on their own screen', () => {
+    let n = 0;
+    // Swings it up and down past somebody 400 px away, changing direction at once as nobody could follow smoothly.
+    const caster = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: n++ % 250 < 180 ? Button.Cast2 : 0, aim: (Math.floor(n / 37) % 2 ? 0 : AIM_STEPS - 170) });
+    const w = world({ latencyMs: 40, jitterMs: 5, loss: 0 }, 2, 4, [caster, () => NEUTRAL_INPUT], undefined, undefined, { loadout: [SpellId.Fireball, SpellId.ArcaneLaser], player: { spawnProtectTicks: 0, maxHp: 5000 } });
+    w.run(2000);
+    const { sim } = w.match.round!, step = sim.step.bind(sim), [a, b] = w.clients, victim = b!.session.localPlayerIds[0]!, hits: number[] = [];
+    (sim.getPlayer(a!.session.localPlayerIds[0]!) as PlayerState).x = 2260 * SUBPX;
+    (sim.getPlayer(victim) as PlayerState).x = 2660 * SUBPX; // flat ground
+    w.run(1000);
+    const before = a!.session.stats.mispredictions;
+    sim.step = () => {
+      const events = step();
+      for (const e of events) if (e.type === 'hit' && e.player === victim) hits.push(e.tick);
+      return events;
+    };
+    /** By tick: how far the victim was from the edge of the beam on their own screen (px, 0 or less: in it). */
+    const away = new Map<number, number>();
+    let turned = 0;
+    for (let i = 0; i < 6000; i++) {
+      w.run(4);
+      const mine = a!.session.view(1).fields[0];
+      if (mine) turned = Math.max(turned, Math.abs(mine.dirY));
+      const view = b!.session.view(1), f = view.fields[0], me = view.players.get(victim)!;
+      if (!f) continue;
+      const at = f.y + (f.dirY / f.dirX) * (me.x + 10 - f.x); // the middle of the beam where they stand
+      away.set(view.tick, Math.max(me.y - at, at - me.y - 36) - f.width / 2);
+    }
+    expect(a!.session.stats.mispredictions).toBe(before);
+    expect(turned).toBeGreaterThan(0.1);
+    expect(hits.length).toBeGreaterThan(25);
+    const known = hits.filter((t) => away.has(t)).map((t) => away.get(t)!);
+    expect(known.length).toBeGreaterThan(hits.length * 0.9);
+    expect(Math.max(...known)).toBeLessThanOrEqual(1);
+  });
+
+  it('slash: predicted exactly by its caster, parries what they see on their screen, without an explosion there', () => {
+    let n = 0, slashing = false, throwing = false;
+    const caster = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: slashing ? Button.Cast2 : 0, aim: 0 });
+    const thrower = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: throwing && n++ % 60 < 2 ? Button.Cast1 : 0, aim: AIM_STEPS / 2 });
+    const w = world({ latencyMs: 50, jitterMs: 3, loss: 0 }, 2, 4, [caster, thrower], undefined, undefined, { spells: QUICK_SLASH, player: { spawnProtectTicks: 0, maxHp: 5000 } });
+    w.run(2000);
+    const { sim } = w.match.round!, [a, b] = w.clients, me = a!.session.localPlayerIds[0]!, them = b!.session.localPlayerIds[0]!;
+    (sim.getPlayer(me) as PlayerState).x = 2260 * SUBPX;
+    (sim.getPlayer(them) as PlayerState).x = 2500 * SUBPX; // close enough for a level fireball
+    w.run(1000);
+    const before = a!.session.stats.mispredictions, hp = sim.getPlayer(me)!.hp;
+    for (const c of [a!, b!]) c.events.length = 0;
+    throwing = true;
+    let parries = 0, last = '';
+    for (let i = 0; i < 3000; i++) {
+      w.run(4);
+      // Pressed when the fireball looks about 110 px away.
+      const view = a!.session.view(1), x = view.players.get(me)!.x + 10;
+      slashing = view.projectiles.some((q) => q.state.owner === them && q.x - x > 60 && q.x - x < 120);
+      const now = sim.getPlayer(me)!.parried.join();
+      if (now && now !== last) parries++;
+      last = now;
+    }
+    expect(parries).toBeGreaterThan(8);
+    expect(sim.getPlayer(me)!.hp).toBe(hp);
+    expect(a!.session.stats.mispredictions).toBe(before);
+    expect(a!.events.filter((e) => e.type === 'explode')).toEqual([]);
+    // The thrower may be shown one: their game predicts the hit before it can know of the slash. Both are told of every
+    // parry, once, and with what it takes to find that explosion.
+    for (const c of [a!, b!]) {
+      const told = c.events.filter((e) => e.type === 'parry');
+      expect(told.length).toBeGreaterThanOrEqual(parries - 1); // the last may still be on its way
+      expect(told.length).toBeLessThanOrEqual(parries + 1);
+      expect(new Set(told.map((e) => e.value)).size).toBe(told.length);
+      expect(told.every((e) => e.player === me && e.other === them)).toBe(true);
+      for (const x of c.events.filter((e) => e.type === 'explode')) {
+        const end = told.find((e) => e.value === x.value);
+        expect(end).toBeDefined();
+        expect(end!.tick - x.tick).toBeLessThan(15);
+      }
+    }
+  });
+
+  it('slash: its victim is stopped with little to correct', () => {
+    let n = 0;
+    const caster = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: n++ % 80 === 0 ? Button.Cast2 : 0, aim: 0 });
+    const w = world({ latencyMs: 40, jitterMs: 3, loss: 0 }, 2, 4, [caster, () => ({ ...NEUTRAL_INPUT, buttons: Button.Left })], undefined, undefined, { spells: QUICK_SLASH, player: { spawnProtectTicks: 0, maxHp: 5000 } });
+    w.run(2000);
+    const { sim } = w.match.round!, [a, b] = w.clients, me = a!.session.localPlayerIds[0]!, them = b!.session.localPlayerIds[0]!;
+    let hits = 0, worst = 0, hp = 5000;
+    for (let i = 0; i < 2500; i++) {
+      if (i % 330 === 0) {
+        (sim.getPlayer(me) as PlayerState).x = 2260 * SUBPX;
+        (sim.getPlayer(them) as PlayerState).x = 2500 * SUBPX;
+        w.run(200); // that correction is ours
+      }
+      w.run(4);
+      worst = Math.max(worst, b!.session.stats.lastCorrectionPx);
+      if (sim.getPlayer(them)!.hp < hp) hits++;
+      hp = sim.getPlayer(them)!.hp;
+    }
+    expect(hits).toBeGreaterThan(3);
+    expect(worst).toBeLessThan(40);
   });
 
   it('spells in the last slots are predicted exactly, both at once', () => {
@@ -255,7 +447,7 @@ describe('OnlineSession over a simulated network', () => {
     w.run(1500);
     const { sim } = w.match.round!, victim = sim.getPlayer(0)! as PlayerState, { hp } = victim;
     victim.statuses = [{ id: StatusId.Immune, until: sim.tick + 60, power: 1 }];
-    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: victim.x, y: victim.y, vx: 0, vy: 0, age: 0, rewind: 0 });
+    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: victim.x, y: victim.y, vx: 0, vy: 0, age: 0, rewind: 0, hits: [] });
     w.run(1500);
     for (const c of w.clients) {
       expect(c.events.filter((e) => e.type === 'blocked').map((e) => [e.player, e.other])).toEqual([[0, 1]]);
@@ -271,7 +463,7 @@ describe('OnlineSession over a simulated network', () => {
       const buttons = (t % 60 < 3 ? Button.Cast1 : 0) | (t > 20 && t < 60 ? Button.Cast2 : 0) | (t % 100 < 40 ? Button.Right : Button.Left);
       return { ...NEUTRAL_INPUT, buttons, aim: t < 150 ? AIM_STEPS / 4 : (t * 37) % AIM_STEPS, pointX: 200 + t * 9, pointY: 1100 }; // first at its feet: thrown by its own fire
     };
-    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [caster, () => NEUTRAL_INPUT]);
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [caster, () => NEUTRAL_INPUT], undefined, undefined, { loadout: [SpellId.Fireball, SpellId.Icicles] });
     w.run(1500);
     w.match.round!.sim.state.players[0]!.upgrades = [UpgradeId.SplitFire, UpgradeId.Hail];
     w.run(1000);
@@ -283,7 +475,7 @@ describe('OnlineSession over a simulated network', () => {
       ice = Math.max(ice, projectiles.filter((q) => q.state.spell === SpellId.Icicles).length);
       const balls = projectiles.filter((q) => q.state.spell === SpellId.Fireball);
       fire = Math.max(fire, balls.length);
-      for (const q of balls) expect(q.size).toBe(12);
+      for (const q of balls) expect(q.size).toBe(FIREBALL.size / SUBPX / 2);
     }
     expect(ice).toBeGreaterThan(6); // those over a platform break sooner
     expect(fire).toBe(3);
@@ -296,7 +488,7 @@ describe('OnlineSession over a simulated network', () => {
       const t = n++ % 420; // right across the other player, who stands at 250
       return { ...NEUTRAL_INPUT, buttons: t > 60 && t < 80 ? Button.Cast2 : 0, pointX: 190 + Math.max(0, t - 60) * 7, pointY: 1382 };
     };
-    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT]);
+    const w = world({ latencyMs: 60, jitterMs: 0, loss: 0 }, 2, 4, [artist, () => NEUTRAL_INPUT], undefined, undefined, { loadout: [SpellId.Fireball, SpellId.Icicles] });
     const real = new Set<string>();
     const sim = w.match.round!.sim, step = sim.step.bind(sim);
     sim.step = () => {

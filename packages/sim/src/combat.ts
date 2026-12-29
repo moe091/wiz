@@ -5,7 +5,7 @@ import { emit, type StepContext } from './context.js';
 import { placePlayer } from './player.js';
 import { nextInt } from './rng.js';
 import { inArea } from './shrines.js';
-import { TerrainHit, type SpellDef } from './spells.js';
+import { SPELL_SLOTS, TerrainHit, type SpellDef } from './spells.js';
 import { MAX_STATUS_POWER, StatusId, endStatus, giveStatus, statusOf } from './statuses.js';
 import { HP_FRACTIONS } from './upgrades.js';
 import { NO_SIDE, isAlly, shotId, type PlayerState, type ProjectileState } from './state.js';
@@ -13,7 +13,7 @@ import { NO_ONE_WAY } from './world.js';
 
 /*
  * Projectiles, damage, death and respawn. Runs after movement each step:
- * casting (casting.ts, strokes.ts) -> projectiles -> history. Everything is integer and in a
+ * casting (casting.ts, strokes.ts) -> fields (fields.ts) -> projectiles -> history. Everything is integer and in a
  * fixed order (players by id, projectiles by spawn order), so client
  * prediction, server and replays agree exactly.
  */
@@ -150,8 +150,44 @@ function knockback(p: PlayerState, dx: number, dy: number, strength: number): vo
   }
 }
 
+/** What the first parry of a cast earns. */
+function refund(p: PlayerState, slot: number, def: SpellDef): void {
+  const { cooldown } = SPELL_SLOTS[slot]!;
+  p[cooldown] = Math.max(0, p[cooldown] - idiv(def.cooldownTicks * def.parryRefundPct, 100));
+}
+
+/**
+ * Projectiles touching an opponent's that parries are gone. Checked before
+ * they move, so that one which is about to hit somebody behind a new slash
+ * doesn't get there first.
+ */
+function parry(ctx: StepContext): void {
+  const { players, projectiles } = ctx.state;
+  const all = projectiles.map((q) => {
+    const owner = players.find((p) => p.id === q.owner), def = ctx.spellOf(owner, q.spell), half = (def?.size ?? 0) >> 1;
+    return { q, owner, def, parries: def?.parries === 1, x0: q.x - half, y0: q.y - half - (def ? hitTail(def, dropStart(q, def), q.y) : 0), x1: q.x + half, y1: q.y + half, gone: false };
+  });
+  if (!all.some((a) => a.parries)) return;
+  for (const s of all) {
+    if (!s.parries || s.gone) continue;
+    for (const o of all) {
+      if (o.gone || s.gone || o.q.owner === s.q.owner || !o.owner || isAlly(s.owner?.side ?? NO_SIDE, o.owner)) continue;
+      if (o.x0 >= s.x1 || o.x1 <= s.x0 || o.y0 >= s.y1 || o.y1 <= s.y0) continue;
+      o.gone = true;
+      if (o.parries) s.gone = true;
+      else if (s.owner) {
+        if (s.owner.parried.length === 0) refund(s.owner, s.q.slot, s.def!);
+        s.owner.parried = [...s.owner.parried, o.q.owner, shotId(o.q)];
+        emit(ctx, 'parry', s.q.owner, o.q.owner, shotId(o.q), o.q.x, o.q.y);
+      }
+    }
+  }
+  ctx.state.projectiles = all.filter((a) => !a.gone).map((a) => a.q);
+}
+
 /** Moves every projectile; removes the ones that hit something or expired. */
 export function updateProjectiles(ctx: StepContext): void {
+  parry(ctx);
   const list = ctx.state.projectiles;
   let kept = 0;
   for (let i = 0; i < list.length; i++) {
@@ -206,7 +242,12 @@ function stepProjectile(ctx: StepContext, q: ProjectileState): boolean {
   let fx = sx, fy = sy; // last free position
   for (let k = 1; k <= n; k++) {
     const nx = sx + idiv(q.vx * k, n), ny = sy + idiv(q.vy * k, n);
-    if (target(nx, ny)) {
+    if (def.pierce) {
+      for (let victim = target(nx, ny); victim; victim = target(nx, ny)) {
+        q.hits = [...q.hits, victim.id];
+        strike(ctx, victim, def, q.owner, q.vx, q.vy);
+      }
+    } else if (target(nx, ny)) {
       const t = firstContact(fx, fy, nx, ny, (x, y) => target(x, y) !== null);
       const victim = target(along(fx, nx, t + 1), along(fy, ny, t + 1))!;
       q.x = along(fx, nx, t); // just outside, so the blast pushes the victim away and not onwards from within
@@ -270,11 +311,11 @@ export function isIn(ctx: StepContext, p: Readonly<PlayerState>, rewind: number,
   return x0 < box.x + ctx.cfg.width && box.x < x1 && y0 < box.y + ctx.cfg.height && box.y < y1;
 }
 
-/** Lowest-id vulnerable opponent of the owner overlapping the projectile, rewound for lag compensation. It flies through allies. */
+/** Lowest-id vulnerable opponent of the owner overlapping the projectile, and not hit by it before, rewound for lag compensation. It flies through allies. */
 function playerAt(ctx: StepContext, q: ProjectileState, side: number, x: number, y: number, half: number, size: number, tail: number): PlayerState | null {
   const x0 = x - half, y0 = y - half - tail, x1 = x0 + size, y1 = y - half + size;
   for (const p of ctx.state.players) {
-    if (isTarget(p, q.owner, side) && isIn(ctx, p, q.rewind, x0, y0, x1, y1)) return p;
+    if (isTarget(p, q.owner, side) && !q.hits.includes(p.id) && isIn(ctx, p, q.rewind, x0, y0, x1, y1)) return p;
   }
   return null;
 }
@@ -303,6 +344,15 @@ export function strike(ctx: StepContext, victim: PlayerState, def: SpellDef, own
     const power = Math.min(MAX_STATUS_POWER, def.freezePct + freezeBonusPct);
     giveStatus(victim, { status: StatusId.Frozen, ticks: def.freezeTicks + freezeBonusTicks, power }, ctx.tick);
   }
+  if (def.staggerTicks > 0 && isAlive(victim)) stagger(victim, def.staggerTicks, ctx.tick);
+}
+
+/** Stops somebody dead. Whatever pushes them after that still does. */
+function stagger(p: PlayerState, ticks: number, tick: number): void {
+  p.vx = p.vy = 0;
+  p.dashTicks = p.jumpBuffer = 0;
+  p.levitating = p.jumped = 0;
+  giveStatus(p, { status: StatusId.Staggered, ticks, power: 1 }, tick);
 }
 
 function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: PlayerState): void {

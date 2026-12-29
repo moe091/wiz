@@ -16,7 +16,7 @@ function duel(first: number[] = [], second: number[] = []): Simulation {
 /** `by` hits the other player directly. */
 function hit(sim: Simulation, by = 0, spell: number = SpellId.Fireball): void {
   const { x, y, vx, vy } = sim.getPlayer(1 - by)!; // it moves before the projectile does
-  const q: ProjectileState = { owner: by, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0 };
+  const q: ProjectileState = { owner: by, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, hits: [] };
   (sim.state.projectiles as ProjectileState[]).push(q);
   sim.step();
 }
@@ -53,7 +53,7 @@ describe('statuses', () => {
 
   it('end with death', () => {
     const sim = duel([], [U.Revenge1]);
-    for (let i = 0; i < 3; i++) hit(sim);
+    for (let i = 0; i < 4; i++) hit(sim);
     expect(has(sim, 1, StatusId.Vengeful)).toBe(20);
     hit(sim);
     expect(sim.getPlayer(1)).toMatchObject({ deaths: 1, statuses: [] });
@@ -87,12 +87,12 @@ describe('Revenge', () => {
     const me = sim.getPlayer(0)! as { hp: number };
     me.hp = 50;
     hit(sim);
-    expect(sim.getPlayer(0)).toMatchObject({ hp: 52, hpFrac: 3000 }); // the cloak alone: 2.5
+    expect(sim.getPlayer(0)).toMatchObject({ hp: 52, hpFrac: 0 }); // the cloak alone: 10% of 20
     hit(sim, 1);
     expect(left(sim, 0, StatusId.Vengeful)).toBe(seconds(3));
     me.hp = 50;
     hit(sim);
-    expect(sim.getPlayer(0)).toMatchObject({ hp: 58, hpFrac: 0 }); // 30% of 25 and the half from before
+    expect(sim.getPlayer(0)).toMatchObject({ hp: 56, hpFrac: 0 }); // 30% of 20
     steps(sim, seconds(3) - 2);
     expect(has(sim, 0, StatusId.Vengeful)).toBe(20);
     steps(sim, 1);

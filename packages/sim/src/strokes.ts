@@ -1,4 +1,5 @@
 import { isAlive, rewindFor } from './combat.js';
+import { endChannel } from './fields.js';
 import { SUBPX, idiv, isqrt } from './fixed.js';
 import { emit, spendMana, type StepContext } from './context.js';
 import { SPELL_SLOTS, type SpellDef } from './spells.js';
@@ -28,6 +29,7 @@ export function strokeKey(k: Readonly<StrokeState>): string {
 /** Starts drawing, unless this player is already doing so or hasn't let go of the button since. */
 export function beginStroke(ctx: StepContext, p: PlayerState, slot: number): void {
   if (p.castLock & (1 << slot)) return;
+  endChannel(ctx, p);
   p.castLock |= 1 << slot;
   ctx.state.strokes.push({ owner: p.id, startTick: ctx.tick, slot, spell: p[SPELL_SLOTS[slot]!.spell], castTick: -1, points: [] });
 }
@@ -66,6 +68,7 @@ export function isCastable(k: Readonly<StrokeState>, age: number, def: SpellDef)
 }
 
 function cast(ctx: StepContext, p: PlayerState, k: StrokeState, def: SpellDef): boolean {
+  endChannel(ctx, p);
   spendMana(ctx.statsOf(p), p, def.manaCost);
   p[SPELL_SLOTS[k.slot]!.cooldown] = def.cooldownTicks;
   p.castAim = p.aim;
@@ -79,9 +82,9 @@ function addPoint(ctx: StepContext, p: Readonly<PlayerState>, k: StrokeState, de
   const cx = p.x + (ctx.cfg.width >> 1), cy = p.y + (ctx.cfg.height >> 1);
   let dx = p.pointX * SUBPX - cx, dy = p.pointY * SUBPX - cy;
   const d = isqrt(dx * dx + dy * dy);
-  if (d > def.drawRange) {
-    dx = idiv(dx * def.drawRange, d);
-    dy = idiv(dy * def.drawRange, d);
+  if (d > def.range) {
+    dx = idiv(dx * def.range, d);
+    dy = idiv(dy * def.range, d);
   }
   k.points.push(cx + dx, cy + dy);
 }
@@ -102,7 +105,7 @@ function release(ctx: StepContext, k: StrokeState, def: SpellDef): boolean {
     const caster = ctx.state.players.find((p) => p.id === k.owner);
     ctx.state.projectiles.push({
       owner: k.owner, spawnTick: ctx.tick, slot: k.slot, shot: i, spell: k.spell, x, y, vx: 0, vy: 0, age: 0,
-      rewind: rewindFor(ctx, caster?.viewDelay ?? 0),
+      rewind: rewindFor(ctx, caster?.viewDelay ?? 0), hits: [],
     });
   }
   return since < dropDelay(def, def.drawCount - 1) + LINGER_TICKS;

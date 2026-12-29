@@ -16,6 +16,11 @@ import { SpeedTrails } from './players/SpeedTrails.js';
 import { SpriteBodies, createCharacterAnims } from './players/SpriteBodies.js';
 import { DebugTerrain } from './world/DebugTerrain.js';
 import { ProjectileRenderer } from './world/ProjectileRenderer.js';
+import { BeamRenderer } from './world/BeamRenderer.js';
+import { ConeRenderer } from './world/ConeRenderer.js';
+import { SlashRenderer } from './world/SlashRenderer.js';
+import { Parries } from './players/Parries.js';
+import { Staggers } from './players/Staggers.js';
 import { StrokeRenderer } from './world/StrokeRenderer.js';
 import { ShrineZone } from './world/ShrineZone.js';
 import type { LevelLook } from './world/scenery/look.js';
@@ -42,7 +47,12 @@ export class WorldRenderer {
   private readonly slams: Slams;
   private readonly shields: Shields;
   private readonly projectiles: ProjectileRenderer;
+  private readonly slashes: SlashRenderer;
+  private readonly staggers: Staggers;
+  private readonly parries: Parries;
   private readonly strokes: StrokeRenderer;
+  private readonly cones: ConeRenderer;
+  private readonly beams: BeamRenderer;
   private readonly nameplates: Nameplates;
   private readonly shrine: ShrineZone;
   /** The level in its theme; null in debug mode. */
@@ -70,7 +80,12 @@ export class WorldRenderer {
     this.slams = new Slams(scene);
     this.shields = new Shields(scene);
     this.projectiles = new ProjectileRenderer(scene, fire);
+    this.slashes = new SlashRenderer(scene, fire);
+    this.staggers = new Staggers(scene);
+    this.parries = new Parries(scene);
     this.strokes = new StrokeRenderer(scene, fire);
+    this.cones = new ConeRenderer(scene, fire);
+    this.beams = new BeamRenderer(scene, fire);
     this.nameplates = new Nameplates(scene);
     this.shrine = new ShrineZone(scene);
   }
@@ -86,7 +101,12 @@ export class WorldRenderer {
     this.slams.update(view, frameMs, this.time);
     this.shields.update(view, this.time);
     this.projectiles.update(view, this.time, events);
+    this.slashes.update(view);
+    this.staggers.update(view, this.time);
+    this.parries.update(view, frameMs, events);
     this.strokes.update(view, frameMs, this.time);
+    this.cones.update(view, frameMs, this.time);
+    this.beams.update(view, frameMs, this.time);
     this.nameplates.update(view, this.bodies.height);
     this.shrine.update(view, frameMs, events);
   }

@@ -21,6 +21,8 @@ export const StatusId = {
   Shattered: 3,
   /** Hits push, but do nothing else (combat.ts). */
   Immune: 4,
+  /** Can't move by themself: the movement keys do nothing (player.ts), nor can they slam. */
+  Staggered: 5,
 } as const;
 export type StatusId = (typeof StatusId)[keyof typeof StatusId];
 
@@ -52,6 +54,7 @@ const CHANGES: Readonly<Record<StatusId, readonly PowerChange[]>> = {
   [StatusId.Fleeing]: [{ stat: 'maxRunSpeed', pct: 1, add: 0 }],
   [StatusId.Shattered]: [],
   [StatusId.Immune]: [],
+  [StatusId.Staggered]: [],
 };
 
 /** Even the strongest: a stat that is lowered never gets to nothing. */

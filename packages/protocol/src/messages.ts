@@ -13,7 +13,7 @@ import type { Channel } from './transport.js';
  * - inputs and snapshots carry the round they belong to, because ticks start
  *   again at 0 every round.
  */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 22;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const MAX_INPUT_BATCH = 16;
 export const MAX_NAME_LENGTH = 16;

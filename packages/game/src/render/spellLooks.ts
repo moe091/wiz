@@ -2,10 +2,10 @@ import { SpellId, type SpellDef } from '@wiz/sim';
 
 /** How a spell is drawn. Pure data: the renderers never ask which spell it is. */
 export interface SpellLook {
-  /** 'slam': the caster themself, no projectiles (players/Slams.ts). */
-  readonly shape: 'ball' | 'spike' | 'slam';
+  /** No projectiles: 'slam', the caster themself (players/Slams.ts), and 'field' (world/ConeRenderer.ts, world/BeamRenderer.ts). 'slash': world/SlashRenderer.ts. */
+  readonly shape: 'ball' | 'spike' | 'slam' | 'field' | 'slash';
   /** Its icon in the ability bar (ui/icons.ts). */
-  readonly icon: 'fireball' | 'icicles' | 'slam';
+  readonly icon: 'fireball' | 'icicles' | 'slam' | 'torrent' | 'laser' | 'slash';
   /** Hot centre and surrounding colour, of the projectile and its explosion. */
   readonly core: number;
   readonly glow: number;
@@ -20,7 +20,7 @@ export interface SpellLook {
 const LOOKS: Readonly<Record<SpellId, SpellLook>> = {
   [SpellId.Fireball]: {
     shape: 'ball', icon: 'fireball',
-    core: 0xffd166, glow: 0xff6a1f, radius: 10.4,
+    core: 0xffd166, glow: 0xff6a1f, radius: 9.1,
     fire: [0xfff2c2, 0xffc040, 0xff7a1a, 0xe0361a, 0x6e1420],
     light: { color: 0xff8a3c, size: 380, alpha: 0.6 },
   },
@@ -35,6 +35,24 @@ const LOOKS: Readonly<Record<SpellId, SpellLook>> = {
     core: 0xffffff, glow: 0xd3dcf5, radius: 16,
     fire: [0xffffff, 0xe8eeff, 0xb9c4e0, 0x7d88a6, 0x3a4258],
     light: { color: 0xe4ebff, size: 200, alpha: 0.35 },
+  },
+  [SpellId.ArcaneTorrent]: {
+    shape: 'field', icon: 'torrent',
+    core: 0xf3deff, glow: 0xa24dff, radius: 4,
+    fire: [0xffffff, 0xe7c2ff, 0xb466ff, 0x7a2fe0, 0x35127a],
+    light: { color: 0x9a4dff, size: 260, alpha: 0.5 },
+  },
+  [SpellId.Slash]: {
+    shape: 'slash', icon: 'slash',
+    core: 0x7fbcff, glow: 0x1f66ff, radius: 24,
+    fire: [0xb8dcff, 0x7fbcff, 0x4a94ff, 0x1f66ff, 0x14307a],
+    light: { color: 0x4a90ff, size: 300, alpha: 0.5 },
+  },
+  [SpellId.ArcaneLaser]: {
+    shape: 'field', icon: 'laser',
+    core: 0xf3deff, glow: 0xa24dff, radius: 4,
+    fire: [0xffffff, 0xe7c2ff, 0xb466ff, 0x7a2fe0, 0x35127a],
+    light: { color: 0x9a4dff, size: 260, alpha: 0.5 },
   },
 };
 

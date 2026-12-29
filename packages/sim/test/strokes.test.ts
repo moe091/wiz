@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  Button, DEFAULT_PLAYER_CONFIG as C, ICICLES as DEF, NEUTRAL_INPUT, SPELLS, SUBPX, Simulation, dropDelay, idiv, makeConfig, px, rect, shotId, strokeDrops,
+  Button, DEFAULT_PLAYER_CONFIG as C, ICICLES as DEF, NEUTRAL_INPUT, SPELLS, SUBPX, Simulation, SpellId, dropDelay, idiv, makeConfig, px, rect, shotId, strokeDrops,
   strokeLength, type MapDef, type SimEvent,
 } from '../src/index.js';
 import { flatMap, makeSim, standing } from './fixtures.js';
@@ -8,7 +8,7 @@ import { flatMap, makeSim, standing } from './fixtures.js';
 /** The floor is at y = 600; the caster stands at x = 100. */
 const setup = (others: number[] = [], extra: MapDef['solids'] = []): Simulation => {
   const sim = makeSim(flatMap(extra, [100, ...others].map((x) => standing(x))));
-  [0, ...others.map((_, i) => i + 1)].forEach((id) => sim.addPlayer(id));
+  [0, ...others.map((_, i) => i + 1)].forEach((id) => sim.addPlayer(id, { loadout: [SpellId.Fireball, SpellId.Icicles] }));
   return sim;
 };
 
@@ -177,7 +177,7 @@ describe('icicles', () => {
     sim.setInput(0, { ...NEUTRAL_INPUT, buttons: Button.Cast2, pointX: 30000, pointY: -30000 });
     steps(sim, 20);
     const p = sim.getPlayer(0)!, pts = sim.state.strokes[0]!.points;
-    for (let i = 0; i < pts.length; i += 2) expect(Math.hypot(pts[i]! - p.x, pts[i + 1]! - p.y)).toBeLessThan(DEF.drawRange + px(30));
+    for (let i = 0; i < pts.length; i += 2) expect(Math.hypot(pts[i]! - p.x, pts[i + 1]! - p.y)).toBeLessThan(DEF.range + px(30));
   });
 
   it('survive a snapshot at any moment', () => {
@@ -196,7 +196,7 @@ describe('icicles', () => {
   });
 
   it('rejects definitions the sim could not run', () => {
-    const with_ = (o: object) => () => makeConfig({ spells: [SPELLS[0]!, { ...DEF, ...o }] });
+    const with_ = (o: object) => () => makeConfig({ spells: [SPELLS[0]!, { ...DEF, ...o }], loadout: [0, 1] });
     expect(with_({})).not.toThrow();
     for (const o of [{ drawCount: 1 }, { drawMinTicks: 0 }, { drawMaxTicks: 5 }, { drawSpreadTicks: -1 }, { drawCount: 33 }, { count: 0 }, { count: 33 }, { fanAngle: -1 }, { shatterPct: -1 }, { cooldownTicks: 10 }, { freezePct: 100 }]) expect(with_(o)).toThrow(RangeError);
   });

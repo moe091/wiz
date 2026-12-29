@@ -1,7 +1,7 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { AIM_STEPS } from './input.js';
-import { DEFAULT_LOADOUT, MAX_SHOTS, SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellKind, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
+import { DEFAULT_LOADOUT, MAX_SHOTS, SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellKind, isChannel, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 import { DEFAULT_RULES, RULES_KEYS, checkRules, type RulesConfig } from './rules.js';
 import { UPGRADES } from './catalogue.js';
 import { MAX_STATUS_POWER, type StatusGrant, type StatusId } from './statuses.js';
@@ -189,16 +189,23 @@ export const MAX_DRAW_TICKS = 120;
 function checkSpell(what: string, s: SpellDef, player: PlayerConfig): void {
   for (const k of SPELL_KEYS) assertInt(`${what}.${k}`, s[k]);
   if (!isSpellKind(s.kind)) throw new RangeError(`${what} has unknown kind ${s.kind}`);
-  // Projectiles move in steps of their size; a slam hits everything it sweeps over.
-  if (s.size <= 0 || (s.size > player.height && s.kind !== SpellKind.Slam)) throw new RangeError(`${what}.size must be 1..player height`);
+  // Projectiles move in steps shorter than their size and terrainSize; what goes through players can be bigger than one.
+  if (s.size <= 0 || (s.size > player.height && s.kind !== SpellKind.Slam && !s.pierce)) throw new RangeError(`${what}.size must be 1..player height`);
   if (s.terrainSize <= 0 || s.terrainSize > player.height) throw new RangeError(`${what}.terrainSize must be 1..player height`);
   if (s.splashRadius < 0 || s.splashHeight < 0 || s.immuneTicks < 0 || s.lifetimeTicks <= 0) throw new RangeError(`${what} has invalid radius or lifetime`);
   if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
     throw new RangeError(`${what} needs 1 <= minSpeedPct <= maxSpeedPct`);
   }
   if (s.count < 1 || s.count > MAX_SHOTS || s.fanAngle < 0 || s.fanAngle >= AIM_STEPS) throw new RangeError(`${what} needs a count of 1..${MAX_SHOTS} and an angle below a full turn`);
+  if (s.parryRefundPct < 0 || s.parryRefundPct > 100) throw new RangeError(`${what}.parryRefundPct must be 0..100`);
+  if (s.staggerTicks < 0) throw new RangeError(`${what}.staggerTicks can't be negative`);
   if (s.shatterPct < 0) throw new RangeError(`${what} can't take damage away from the frozen`);
   if (s.tail < 0 || s.freezeTicks < 0 || s.freezePct < 0 || s.freezePct > MAX_STATUS_POWER) throw new RangeError(`${what} has an invalid tail or freeze`);
+  if (isChannel(s.kind) && (s.pulseTicks < 1 || s.channelTicks < s.pulseTicks || s.growTicks < 1 || s.fieldLength < s.growTicks || s.fieldWidth < 2 || s.range < 0)) {
+    throw new RangeError(`${what} needs a pulse, a time to grow, a length and a width`);
+  }
+  if (s.kind === SpellKind.Beam && (s.turnSpeed < 1 || s.turnAccel < 1)) throw new RangeError(`${what} can't turn`);
+  if (s.rampSteps < 0 || s.burstAfterTicks < 0 || s.burstDelayTicks < 0) throw new RangeError(`${what} has an invalid ramp or blast`);
   if (s.kind === SpellKind.Drawn) {
     if (s.drawMinTicks < 1 || s.drawMaxTicks < s.drawMinTicks || s.drawMaxTicks > MAX_DRAW_TICKS) {
       throw new RangeError(`${what} needs 1 <= drawMinTicks <= drawMaxTicks <= ${MAX_DRAW_TICKS}`);
@@ -253,7 +260,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 26;
+export const CONFIG_VERSION = 31;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells

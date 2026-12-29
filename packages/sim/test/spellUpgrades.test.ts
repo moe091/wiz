@@ -24,7 +24,7 @@ const throwAt = (sim: Simulation, aim: number): void => {
 /** Player 0 hits player 1 directly. */
 function hit(sim: Simulation, spell: number, shot = 0): void {
   const { x, y, vx, vy } = sim.getPlayer(1)!;
-  const q: ProjectileState = { owner: 0, spawnTick: sim.tick, slot: 0, shot, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0 };
+  const q: ProjectileState = { owner: 0, spawnTick: sim.tick, slot: 0, shot, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, hits: [] };
   (sim.state.projectiles as ProjectileState[]).push(q);
 }
 
@@ -39,9 +39,11 @@ describe('spell upgrades', () => {
 
   it('are about a spell their owner has, and can be had once', () => {
     for (const u of UPGRADES) expect(u.kind === 'spellUpgrade').toBe(u.spell !== null);
-    for (const id of [U.Hail, U.Shatter, U.SplitFire]) expect([canTake([], id), canTake([id], id)]).toEqual([true, false]);
+    for (const id of [U.Hail, U.Shatter, U.SplitFire]) expect([canTake([U.Icicles], id), canTake([U.Icicles, id], id)]).toEqual([true, false]);
+    // Those about freezing are of no use without icicles.
+    expect([U.Hail, U.Shatter, U.DeepFreeze, U.SplitFire].map((id) => canTake([], id))).toEqual([false, false, false, true]);
     const other = UPGRADES.map((u, i) => (i === U.Hail ? { ...u, spell: 7 as SpellId } : u));
-    expect(canTake([], U.Hail, other)).toBe(false);
+    expect(canTake([U.Icicles], U.Hail, other)).toBe(false);
   });
 
   it('travel with the config, and can\'t make a spell the sim could not run', () => {
@@ -73,9 +75,9 @@ describe('projectiles of the same cast', () => {
 
 describe('Hail', () => {
   it('lets all icicles fall at once, along the line', () => {
-    const sim = duel([U.Hail]);
+    const sim = duel([U.Icicles, U.Hail]);
     for (let i = 0; i <= 20; i++) {
-      sim.setInput(0, { ...NEUTRAL_INPUT, buttons: Button.Cast2, pointX: 300 + i * 10, pointY: 200 });
+      sim.setInput(0, { ...NEUTRAL_INPUT, buttons: Button.Cast3, pointX: 300 + i * 10, pointY: 200 });
       sim.step();
     }
     sim.setInput(0, NEUTRAL_INPUT);
@@ -100,14 +102,14 @@ describe('Split Fire', () => {
     const angles = sim.state.projectiles.map((q) => (Math.atan2(q.vy, q.vx) * 180) / Math.PI);
     expect(angles).toHaveLength(3);
     [-8, 0, 8].forEach((a, i) => expect(Math.abs(angles[i]! - a)).toBeLessThan(0.6)); // the first tick's gravity included
-    expect(spellOf(cfg, { upgrades: [U.SplitFire] }, SpellId.Fireball)).toMatchObject({ size: px(12), terrainSize: px(8), directDamage: 15, splashDamage: 9 });
+    expect(spellOf(cfg, { upgrades: [U.SplitFire] }, SpellId.Fireball)).toMatchObject({ size: FIREBALL.size / 2, terrainSize: FIREBALL.terrainSize / 2, directDamage: 12, splashDamage: 9 });
   });
 
-  it('deals 15 with each ball that hits', () => {
+  it('deals 12 with each ball that hits', () => {
     const sim = duel([U.SplitFire]);
     for (const shot of [0, 1, 2]) hit(sim, SpellId.Fireball, shot);
     sim.step();
-    expect(sim.getPlayer(1)!.hp).toBe(C.maxHp - 45);
+    expect(sim.getPlayer(1)!.hp).toBe(C.maxHp - 36);
   });
 
   it('makes a fireball jump about as strong as one ball does', () => {
@@ -133,13 +135,13 @@ describe('Shatter', () => {
     const sim = duel([U.Shatter]);
     hit(sim, SpellId.Fireball);
     sim.step();
-    expect(sim.getPlayer(1)!.hp).toBe(75); // not frozen: as usual
+    expect(sim.getPlayer(1)!.hp).toBe(80); // not frozen: as usual
     hit(sim, SpellId.Icicles);
     sim.step();
-    expect([sim.getPlayer(1)!.hp, frozen(sim)]).toEqual([65, true]);
+    expect([sim.getPlayer(1)!.hp, frozen(sim)]).toEqual([70, true]);
     hit(sim, SpellId.Fireball);
     sim.step();
-    expect([sim.getPlayer(1)!.hp, frozen(sim)]).toEqual([65 - idiv(FIREBALL.directDamage * 140, 100), false]);
+    expect([sim.getPlayer(1)!.hp, frozen(sim)]).toEqual([70 - idiv(FIREBALL.directDamage * 140, 100), false]);
   });
 
   it('leaves the freeze alone without it, and with icicles', () => {
@@ -154,7 +156,7 @@ describe('Shatter', () => {
   });
 
   it('counts for all balls of Split Fire that hit within 50 ms of each other', () => {
-    for (const [apart, damage] of [[0, 21 * 3], [1, 21 * 3], [2, 21 + 21 + 15]] as const) {
+    for (const [apart, damage] of [[0, 16 * 3], [1, 16 * 3], [2, 16 + 16 + 12]] as const) {
       const sim = duel([U.Shatter, U.SplitFire]);
       hit(sim, SpellId.Icicles);
       sim.step();
@@ -173,7 +175,7 @@ describe('Shatter', () => {
     sim.step();
     const { x, y } = sim.getPlayer(1)!, before = sim.getPlayer(1)!.hp;
     // Into the floor beside them.
-    (sim.state.projectiles as ProjectileState[]).push({ owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: x - px(40), y: y + px(20), vx: 0, vy: px(12), age: 0, rewind: 0 });
+    (sim.state.projectiles as ProjectileState[]).push({ owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: x - px(40), y: y + px(20), vx: 0, vy: px(12), age: 0, rewind: 0, hits: [] });
     for (let i = 0; i < 4; i++) sim.step();
     expect(before - sim.getPlayer(1)!.hp).toBeGreaterThan(0);
     expect(before - sim.getPlayer(1)!.hp).toBeLessThanOrEqual(FIREBALL.splashDamage);

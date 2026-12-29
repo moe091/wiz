@@ -17,10 +17,10 @@ function duel(first: number[], second: number[]): Simulation {
 }
 
 /** Player 0 hits player 1 directly with a fireball: 25 damage. */
-function hit(sim: Simulation): void {
+function hit(sim: Simulation, spell: SpellId = SpellId.Fireball): void {
   const { x, y, vx, vy } = sim.getPlayer(1)!; // it moves before the ball does
   const ball: ProjectileState = {
-    owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0,
+    owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, hits: [],
   };
   (sim.state.projectiles as ProjectileState[]).push(ball);
   sim.step();
@@ -93,11 +93,11 @@ describe('upgrades', () => {
   it('count small reductions of damage in full over several hits', () => {
     const sim = duel([], [U.Warding]);
     const left = [1, 2, 3, 4].map(() => {
-      hit(sim);
+      hit(sim, SpellId.Icicles);
       return sim.getPlayer(1)!.hp;
     });
-    expect(left).toEqual([76, 52, 28, 5]); // 23.75 a hit
-    hit(sim);
+    expect(left).toEqual([90, 81, 71, 62]); // 9.5 a hit
+    for (let i = 0; i < 4; i++) hit(sim);
     expect(sim.getPlayer(1)!.deaths).toBe(1);
   });
 
@@ -108,8 +108,9 @@ describe('upgrades', () => {
     expect(me.hp).toBe(100);
     me.hp = 50;
     hit(sim);
-    hit(sim);
-    expect(sim.getPlayer(0)).toMatchObject({ hp: 55, hpFrac: 0 }); // 2.5 each time
+    hit(sim, SpellId.Icicles);
+    hit(sim, SpellId.Icicles);
+    expect(sim.getPlayer(0)).toMatchObject({ hp: 54, hpFrac: 0 }); // 2, 1 and 1
   });
 
   it('regenerate health, but not for the dead', () => {
@@ -124,7 +125,7 @@ describe('upgrades', () => {
 
   it('come back after death with the health they give', () => {
     const sim = duel([], [U.Vitality]);
-    for (let i = 0; i < 5; i++) hit(sim);
+    for (let i = 0; i < 6; i++) hit(sim);
     for (let i = 0; i < C.respawnTicks + 1; i++) sim.step();
     expect(sim.getPlayer(1)).toMatchObject({ deaths: 1, hp: 110 });
   });

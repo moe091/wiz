@@ -6,7 +6,7 @@ import {
 import { MAX_INPUT_BATCH, type Channel, type ClientMessage, type ServerMessage } from '@wiz/protocol';
 import { EventQueue } from './EventQueue.js';
 import {
-  interpolatePlayers, interpolateProjectiles, platformOffsets, shrineView, strokePoses, type PlayerPose, type ProjectilePose, type RenderView,
+  fieldPoses, interpolatePlayers, interpolateProjectiles, platformOffsets, shrineView, strokePoses, windUpPoses, type PlayerPose, type ProjectilePose, type RenderView,
 } from './RenderView.js';
 import type { Session } from './Session.js';
 import { PlaybackClock } from './PlaybackClock.js';
@@ -138,6 +138,9 @@ export class OnlineSession implements Session {
   /** Explosions shown, by caster and spawn tick of the projectile. */
   private readonly blasts = new Map<string, { tick: number; x: number; y: number }>();
 
+  /** Parries shown, by caster and spawn tick of what was destroyed, and when. */
+  private readonly parries = new Map<string, number>();
+
   private lastNow = -1;
   private slackSamples = 0;
   /** The first tick we predicted properly since the last resync: reports about earlier inputs say nothing about our timing now. */
@@ -262,7 +265,7 @@ export class OnlineSession implements Session {
     return {
       map, playerConfig: cfg, statsOf: (p) => statsOf(this.config, p), spellOf: (p, spell) => spellOf(this.config, p, spell), spells, localPlayerIds: this.localPlayerIds, tick: sim.tick, players,
       solidOffsets: platformOffsets(map, sim.tick, alpha), projectiles,
-      strokes: strokePoses(this.prev, sim.state, alpha, this.config), names: this.link.names,
+      strokes: strokePoses(this.prev, sim.state, alpha, this.config), windUps: windUpPoses(sim.state, alpha, this.config), fields: fieldPoses(this.prev, sim.state, alpha, this.config), names: this.link.names,
       shrine: shrineView(map, this.config, this.snaps.at(-1)),
     };
   }
@@ -299,7 +302,10 @@ export class OnlineSession implements Session {
       this.behind = m.state;
       return;
     }
-    if (before) this.showMissedBlasts(before, state);
+    if (before) {
+      this.showParries(before, state);
+      this.showMissedBlasts(before, state);
+    }
 
     if (m.inputAck < this.slackFrom || m.inputSlack >= 0) this.late.length = 0;
     else this.late.push({ tick: m.tick, slack: m.inputSlack });
@@ -447,10 +453,12 @@ export class OnlineSession implements Session {
     // players; see showMissedBlasts for when it was wrong. Damage, deaths, respawns and shrines come from snapshots.
     this.events.push(events.filter((e) => {
       if (e.type === 'explode') return (e.player === this.playerId || shotTick(e.value) <= this.lastAuthTick) && this.isNewBlast(e);
+      if (e.type === 'parry') return e.player === this.playerId && this.isNewParry(e); // the others': showParries
       return e.player === this.playerId && e.type !== 'hit' && e.type !== 'blocked' && e.type !== 'death' && e.type !== 'respawn' && e.type !== 'shrineHelp';
     }));
     this.events.prune(sim.tick);
     for (const [k, b] of this.blasts) if (b.tick < sim.tick - HISTORY) this.blasts.delete(k);
+    for (const [k, tick] of this.parries) if (tick < sim.tick - HISTORY) this.parries.delete(k);
     const me = sim.getPlayer(this.playerId);
     if (me) {
       const copy = {} as PlayerState;
@@ -471,6 +479,32 @@ export class OnlineSession implements Session {
     return true;
   }
 
+  private isNewParry(e: SimEvent): boolean {
+    const key = `${e.other}:${e.value}`, isNew = !this.parries.has(key);
+    this.parries.set(key, e.tick);
+    return isNew;
+  }
+
+  /**
+   * Parries that happened on the server between two snapshots, unless we
+   * predicted them. Told at once, not when their caster is drawn doing it: we
+   * may be showing the explosion that never was, and this is what ends it.
+   */
+  private showParries(a: SimState, b: SimState): void {
+    const { width, height } = this.config.player;
+    for (const p of b.players) {
+      const old = a.players.find((q) => q.id === p.id)?.parried ?? [];
+      const known = new Set(old.map((owner, i) => `${owner}:${old[i + 1]}`));
+      for (let i = 0; i < p.parried.length; i += 2) {
+        const owner = p.parried[i]!, shot = p.parried[i + 1]!;
+        if (known.has(`${owner}:${shot}`)) continue;
+        const q = a.projectiles.find((x) => x.owner === owner && shotId(x) === shot), at = q ?? { x: p.x + (width >> 1), y: p.y + (height >> 1) };
+        const e: SimEvent = { tick: b.tick, type: 'parry', player: p.id, other: owner, value: shot, x: at.x, y: at.y };
+        if (this.isNewParry(e)) this.events.push([e]);
+      }
+    }
+  }
+
   /** Explosions that happened on the server between two snapshots without us predicting them there. */
   private showMissedBlasts(a: SimState, b: SimState): void {
     const gap = b.tick - a.tick;
@@ -480,7 +514,10 @@ export class OnlineSession implements Session {
       const e: SimEvent = { tick: b.tick, type: 'explode', player: q.owner, other: q.spell, value: shotId(q), x: Math.round(x), y: Math.round(y) };
       if (this.isNewBlast(e)) this.events.push([e]);
     };
-    const inFlight = new Set(b.projectiles.map(projectileKey)), flying = (q: Shot): boolean => inFlight.has(projectileKey(q));
+    const inFlight = new Set(b.projectiles.map(projectileKey));
+    // Destroyed by a spell that parries: gone without exploding.
+    const cut = new Set(b.players.flatMap(({ parried }) => parried.flatMap((owner, i) => (i % 2 === 0 ? `${owner}:${parried[i + 1]}` : []))));
+    const flying = (q: Shot): boolean => inFlight.has(projectileKey(q)) || cut.has(`${q.owner}:${shotId(q)}`);
 
     for (const q of a.projectiles) {
       const def = defOf(q.owner, q.spell);

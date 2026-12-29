@@ -170,7 +170,7 @@ describe('late deaths', () => {
       const sim = new Simulation(flatMap(), { config: { player: { respawnTicks: 240 }, rules: { lateRespawnTicks: 360, lateAfterTicks: 1000 } } });
       sim.addPlayer(0);
       while (sim.tick < tick) sim.step();
-      sim.state.projectiles.push({ owner: 9, spawnTick: 0, slot: 0, shot: 0, spell: 0, x: sim.getPlayer(0)!.x, y: sim.getPlayer(0)!.y, vx: 0, vy: 0, age: 0, rewind: 0 });
+      sim.state.projectiles.push({ owner: 9, spawnTick: 0, slot: 0, shot: 0, spell: 0, x: sim.getPlayer(0)!.x, y: sim.getPlayer(0)!.y, vx: 0, vy: 0, age: 0, rewind: 0, hits: [] });
       Object.assign(sim.getPlayer(0)!, { hp: 1 });
       sim.step();
       return sim.getPlayer(0)!.respawnTicks;

@@ -1,5 +1,5 @@
-import { assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
-import { Button } from './input.js';
+import { assertInt, idiv, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
+import { AIM_STEPS, Button } from './input.js';
 
 /*
  * What spells exist and which button casts which slot. Buttons trigger
@@ -15,10 +15,23 @@ export const SpellKind = {
   Drawn: 1,
   /** The caster shoots straight down until they land (motions/slam.ts). Only in the air. */
   Slam: 2,
+  /** Hold to keep a cone going at the pointer, standing still (fields.ts). Each pulse costs manaCost; the cooldown begins when it ends. */
+  Channel: 3,
+  /** The same, but a beam from the caster to the next wall, which follows the pointer as fast as it can turn. */
+  Beam: 4,
 } as const;
 export type SpellKind = (typeof SpellKind)[keyof typeof SpellKind];
 
 export const isSpellKind = (n: number): n is SpellKind => (Object.values(SpellKind) as number[]).includes(n);
+
+/** Kinds that go on while their button is held (fields.ts). */
+export type ChannelKind = typeof SpellKind.Channel | typeof SpellKind.Beam;
+export const isChannel = (kind: number): kind is ChannelKind => kind === SpellKind.Channel || kind === SpellKind.Beam;
+
+/** Beams turn in steps this much finer than AIM_STEPS. */
+export const TURN_STEPS = 256;
+/** Authoring helper: TURN_STEPS per tick. */
+const degPerSec = (deg: number): number => idiv(deg * AIM_STEPS * TURN_STEPS, 360 * 60);
 
 /** Most projectiles that one cast can release. */
 export const MAX_SHOTS = 32;
@@ -69,8 +82,16 @@ export interface SpellDef {
   /** A directly hit player is frozen for this long: freezePct percent slower. Another hit starts the time again. */
   readonly freezeTicks: number;
   readonly freezePct: number;
+  /** A directly hit player stops dead, and can't move by themself for this long. 0: it doesn't stop them. */
+  readonly staggerTicks: number;
   /** Direct hits deal this much more damage (%) to a frozen player, and end the freeze. 0: they leave it alone. */
   readonly shatterPct: number;
+  /** 1: it flies on through players, hitting each of them once, and never explodes. */
+  readonly pierce: number;
+  /** 1: it destroys opponents' projectiles that it touches, without them exploding. Two of these destroy each other. */
+  readonly parries: number;
+  /** Destroying something with it takes this much (%) off its whole cooldown, once per cast. */
+  readonly parryRefundPct: number;
   /** TerrainHit value. */
   readonly onTerrain: number;
   /** Splash reaches this far (units) from the impact, falling off linearly to 0. */
@@ -89,102 +110,113 @@ export interface SpellDef {
   /** Slams only: the caster is immune on the way down and for this long after landing. 0: never. */
   readonly immuneTicks: number;
 
+  /** Drawn and channeled spells: furthest from the caster they can be placed, in units. */
+  readonly range: number;
+
   // Drawn spells only, 0 for the rest. castTicks is the wait between letting go and the first projectile.
 
   /** Shortest hold that casts. Letting go earlier calls it off. */
   readonly drawMinTicks: number;
   /** The path stops growing after this, and waits for the button to be let go. */
   readonly drawMaxTicks: number;
-  /** Furthest from the caster the path can go, in units. */
-  readonly drawRange: number;
   /** How far apart the two ends of the path have to be, in units. Anything less isn't cast, and costs nothing. */
   readonly drawMinSpan: number;
   /** Projectiles, evenly spaced along the path from its first point to its last. */
   readonly drawCount: number;
   /** Ticks over which they appear: one every drawSpreadTicks / drawCount. 0: all at once. */
   readonly drawSpreadTicks: number;
+
+  // Channeled spells only, 0 for the rest. A cone has its tip where the pointer was and opens away from the caster.
+
+  /** The longest it can go on. */
+  readonly channelTicks: number;
+  /** It hurts whoever is in it (directDamage) once in this many ticks. */
+  readonly pulseTicks: number;
+  /** Every pulse in a row that hits the same player deals this much more than the one before, so many times over. */
+  readonly rampDamage: number;
+  readonly rampSteps: number;
+  /**
+   * Kept up for at least this long, it ends in a blast when the button is let
+   * go or its time is up (splashDamage and splashKnockback, the same all over
+   * it). Called off by moving or casting, it doesn't. 0: it never does.
+   */
+  readonly burstAfterTicks: number;
+  /** From then until it goes off: the warning. Long enough for the news to get to everybody. */
+  readonly burstDelayTicks: number;
+  /** It fills from where it begins outwards over this long. */
+  readonly growTicks: number;
+  /** From where it begins to the far end, and across that, in units. */
+  readonly fieldLength: number;
+  readonly fieldWidth: number;
+  /** Beams: how fast it can turn (TURN_STEPS per tick), and how much of that it gains or loses in a tick. Its weight. */
+  readonly turnSpeed: number;
+  readonly turnAccel: number;
 }
 
 export const SPELL_KEYS = [
   'kind', 'manaCost', 'cooldownTicks', 'castTicks', 'speed', 'gravity', 'size', 'lifetimeTicks',
   'directDamage', 'directKnockback', 'onTerrain', 'splashRadius', 'splashDamage', 'splashKnockback',
   'inheritVelocityPct', 'minSpeedPct', 'maxSpeedPct', 'terrainSize',
-  'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'drawRange', 'drawMinSpan', 'drawCount', 'drawSpreadTicks',
+  'terrainGraceTicks', 'drawMinTicks', 'drawMaxTicks', 'range', 'drawMinSpan', 'drawCount', 'drawSpreadTicks',
   'tail', 'freezeTicks', 'freezePct', 'count', 'fanAngle', 'shatterPct', 'splashHeight', 'immuneTicks',
+  'channelTicks', 'pulseTicks', 'growTicks', 'fieldLength', 'fieldWidth',
+  'rampDamage', 'rampSteps', 'burstAfterTicks', 'burstDelayTicks', 'turnSpeed', 'turnAccel',
+  'staggerTicks', 'pierce', 'parries', 'parryRefundPct',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
 const _allSpellKeys: MissingSpellKey extends never ? true : MissingSpellKey = true;
 void _allSpellKeys;
 
+/** What a spell doesn't mention: it has no such thing. */
+const PLAIN = {
+  castTicks: 0, count: 1, fanAngle: 0, speed: 0, inheritVelocityPct: 0, minSpeedPct: 100, maxSpeedPct: 100, gravity: 0,
+  tail: 0, directDamage: 0, directKnockback: 0, freezeTicks: 0, freezePct: 0, shatterPct: 0, staggerTicks: 0, pierce: 0, parries: 0, parryRefundPct: 0, onTerrain: TerrainHit.Vanish,
+  splashRadius: 0, splashHeight: 0, splashDamage: 0, splashKnockback: 0, terrainGraceTicks: 0, immuneTicks: 0,
+  range: 0, drawMinTicks: 0, drawMaxTicks: 0, drawMinSpan: 0, drawCount: 0, drawSpreadTicks: 0,
+  channelTicks: 0, pulseTicks: 0, growTicks: 0, fieldLength: 0, fieldWidth: 0,
+  rampDamage: 0, rampSteps: 0, burstAfterTicks: 0, burstDelayTicks: 0, turnSpeed: 0, turnAccel: 0,
+} as const;
+
 export const FIREBALL: SpellDef = {
+  ...PLAIN,
   kind: SpellKind.Projectile,
   manaCost: 1500,
   cooldownTicks: seconds(0.4),
-  castTicks: 0,
-  count: 1,
-  fanAngle: 0,
   speed: pxPerSec(574),
   inheritVelocityPct: 90,
   minSpeedPct: 80,
   maxSpeedPct: 180,
   gravity: pxPerSec2(140),
-  size: px(24), // a little bigger than it looks (render/spellLooks.ts), so near misses hit
-  tail: 0,
-  terrainSize: px(16),
+  size: px(21), // a little bigger than it looks (render/spellLooks.ts), so near misses hit
+  terrainSize: px(14),
   lifetimeTicks: seconds(3.5),
-  directDamage: 25,
+  directDamage: 20,
   directKnockback: pxPerSec(158),
-  freezeTicks: 0,
-  freezePct: 0,
-  shatterPct: 0,
   onTerrain: TerrainHit.Explode,
   splashRadius: px(144),
-  splashHeight: 0,
   splashDamage: 15,
   splashKnockback: pxPerSec(442),
-  terrainGraceTicks: 0,
-  immuneTicks: 0,
-  drawMinTicks: 0,
-  drawMaxTicks: 0,
-  drawRange: 0,
-  drawMinSpan: 0,
-  drawCount: 0,
-  drawSpreadTicks: 0,
 };
 
 /** Draw a line; icicles fall from ten points along it, in the order it was drawn. */
 export const ICICLES: SpellDef = {
+  ...PLAIN,
   kind: SpellKind.Drawn,
   manaCost: 1500,
   cooldownTicks: seconds(4),
-  castTicks: 0,
-  count: 1,
-  fanAngle: 0,
-  speed: 0, // they just drop
-  inheritVelocityPct: 0,
-  minSpeedPct: 100,
-  maxSpeedPct: 100,
   gravity: pxPerSec2(2107),
   size: px(34), // the drawn spike touching the drawn player counts, head included
   tail: px(21), // with size, the length it is drawn at
   terrainSize: px(12),
   lifetimeTicks: seconds(3),
   directDamage: 10,
-  directKnockback: 0,
   freezeTicks: seconds(2.5),
   freezePct: 30,
-  shatterPct: 0,
-  onTerrain: TerrainHit.Vanish,
-  splashRadius: 0,
-  splashHeight: 0,
-  splashDamage: 0,
-  splashKnockback: 0,
   terrainGraceTicks: seconds(0.35),
-  immuneTicks: 0,
   drawMinTicks: 8, // 0.13 s: short enough for a hasty flick in a fight
   drawMaxTicks: seconds(2), // plenty; every point drawn is sent to everybody 60 times a second
-  drawRange: px(1000), // about the corner of a full HD screen
+  range: px(1000), // about the corner of a full HD screen
   drawMinSpan: px(120), // between the ends, or a small circle would drop ten spikes on one player
   drawCount: 10,
   drawSpreadTicks: seconds(0.75),
@@ -192,52 +224,105 @@ export const ICICLES: SpellDef = {
 
 /** Straight down, hitting whoever is in the way, with a shockwave on landing. */
 export const SLAM: SpellDef = {
+  ...PLAIN,
   kind: SpellKind.Slam,
   manaCost: 2000,
   cooldownTicks: seconds(6),
-  castTicks: 0,
-  count: 1,
-  fanAngle: 0,
   speed: pxPerSec(600), // a little faster than a dash
-  inheritVelocityPct: 0,
-  minSpeedPct: 100,
-  maxSpeedPct: 100,
-  gravity: 0,
   size: px(80), // as wide as the V around the caster is drawn
   tail: px(54), // the V is 2.5 players tall
   terrainSize: px(16),
   lifetimeTicks: seconds(5),
   directDamage: 30,
   directKnockback: pxPerSec(380),
-  freezeTicks: 0,
-  freezePct: 0,
-  shatterPct: 0,
   onTerrain: TerrainHit.Explode,
   splashRadius: px(125),
   splashHeight: px(72), // two players tall
   splashDamage: 20,
   splashKnockback: pxPerSec(260),
-  terrainGraceTicks: 0,
   immuneTicks: seconds(0.3),
-  drawMinTicks: 0,
-  drawMaxTicks: 0,
-  drawRange: 0,
-  drawMinSpan: 0,
-  drawCount: 0,
-  drawSpreadTicks: 0,
+};
+
+/** Not in the game at the moment: nobody starts with it and nothing gives it. Hold it to pour arcane energy out of a point: weak at first, but it wears down whoever stays in it, and ends with a blast. */
+export const ARCANE_TORRENT: SpellDef = {
+  ...PLAIN,
+  kind: SpellKind.Channel,
+  manaCost: 300, // a pulse
+  cooldownTicks: seconds(1),
+  size: px(8), // nothing flies
+  terrainSize: px(6), // how close to a wall its tip gets
+  lifetimeTicks: seconds(3),
+  directDamage: 4, // the first pulse, then 5, 6, 7 and 8
+  rampDamage: 1,
+  rampSteps: 4,
+  splashDamage: 15,
+  splashKnockback: pxPerSec(420),
+  burstAfterTicks: seconds(1),
+  burstDelayTicks: seconds(0.2),
+  range: px(500),
+  channelTicks: seconds(3),
+  pulseTicks: seconds(0.2),
+  growTicks: seconds(0.33),
+  fieldLength: px(180),
+  fieldWidth: px(180),
+};
+
+/** Not in the game at the moment either. Hold it for a thick beam that follows the pointer, not faster than it can turn. Wears down whoever it is kept on. */
+export const ARCANE_LASER: SpellDef = {
+  ...PLAIN,
+  kind: SpellKind.Beam,
+  manaCost: 300, // a pulse
+  cooldownTicks: seconds(1),
+  size: px(8), // nothing flies
+  terrainSize: px(8), // only its middle is stopped by walls, or it couldn't be fired along the ground
+  lifetimeTicks: seconds(3),
+  directDamage: 4, // the first pulse, then 5, 6 and 7: 99 if somebody stays in it for all of it
+  rampDamage: 1,
+  rampSteps: 3,
+  channelTicks: seconds(3),
+  pulseTicks: seconds(0.2),
+  growTicks: seconds(0.2),
+  fieldLength: px(1000), // past the corner of the screen
+  fieldWidth: px(30),
+  turnSpeed: degPerSec(75), // at 400 px, two and a half times as fast as people run; a dash still gets out
+  turnAccel: degPerSec(12.5), // a tenth of a second to get there: some weight, and others can tell where it is going
+};
+
+/** A swing that sends a crescent a short way ahead. Stops people in their tracks, and cuts projectiles out of the air. */
+export const SLASH: SpellDef = {
+  ...PLAIN,
+  kind: SpellKind.Projectile,
+  manaCost: 1500,
+  cooldownTicks: seconds(6),
+  castTicks: 5, // the swing, 83 ms: the news is with the others before the slash is
+  speed: pxPerSec(700), // a fireball: 574
+  inheritVelocityPct: 100, // reaches as far from its caster when they run
+  minSpeedPct: 25,
+  maxSpeedPct: 200,
+  size: px(80), // more than two players; drawn at its front
+  terrainSize: px(10),
+  lifetimeTicks: 11, // with half its size, 165 px
+  directDamage: 20,
+  staggerTicks: seconds(0.5),
+  pierce: 1,
+  parries: 1,
+  parryRefundPct: 50,
 };
 
 /**
  * Every spell in the game. A spell's id is its index in SPELLS and in
  * SimConfig.spells: it goes over the wire, so append only.
  */
-export const SpellId = { Fireball: 0, Icicles: 1, Slam: 2 } as const;
+export const SpellId = { Fireball: 0, Icicles: 1, Slam: 2, ArcaneTorrent: 3, ArcaneLaser: 4, Slash: 5 } as const;
 export type SpellId = (typeof SpellId)[keyof typeof SpellId];
 
 const BY_ID: Readonly<Record<SpellId, SpellDef>> = {
   [SpellId.Fireball]: FIREBALL,
   [SpellId.Icicles]: ICICLES,
   [SpellId.Slam]: SLAM,
+  [SpellId.ArcaneTorrent]: ARCANE_TORRENT,
+  [SpellId.ArcaneLaser]: ARCANE_LASER,
+  [SpellId.Slash]: SLASH,
 };
 export const SPELLS: readonly SpellDef[] = Object.values(BY_ID); // integer keys come out in ascending order
 
@@ -264,7 +349,7 @@ export const slotOf = (p: Readonly<Record<SpellSlot['spell'], number>>, spell: S
 /** Spell ids by slot. Missing slots are empty. */
 export type Loadout = readonly number[];
 
-export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.Icicles];
+export const DEFAULT_LOADOUT: Loadout = [SpellId.Fireball, SpellId.Slash];
 
 /** One entry per slot, checked against the number of spells there are. */
 export function normalizeLoadout(loadout: Loadout, spellCount: number): Loadout {

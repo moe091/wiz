@@ -11,6 +11,9 @@ const SPACING = { flame: 5, ember: 4 };
 /** Per spell and kind. Far more than a normal fight needs; stops a pile-up from costing frames. */
 const MAX_ALIVE = 1500;
 
+/** What is swept away: px per second, and how long it still lives. */
+const SWEEP = { speed: 700, ms: 90 };
+
 /** Shortest and longest life of a particle, in ms. */
 interface Life {
   readonly trail: readonly [number, number];
@@ -65,6 +68,22 @@ export class Fire {
     this.reach = radius;
     flames.emitParticleAt(x, y, flameCount);
     embers.emitParticleAt(x, y, emberCount);
+  }
+
+  /** Everything of a spell's within `radius` px of a point flies off, away from (fromX, fromY), and is gone at once. */
+  sweep(spell: number, x: number, y: number, radius: number, fromX: number, fromY: number): void {
+    for (const [key, { flames, embers }] of this.known) {
+      if (!key.startsWith(`${spell}:`)) continue;
+      for (const emitter of [flames, embers]) {
+        emitter.forEachAlive((p) => {
+          if (Math.hypot(p.x - x, p.y - y) > radius) return;
+          const dx = p.x - fromX, dy = p.y - fromY, d = Math.hypot(dx, dy) || 1;
+          p.velocityX = (dx / d) * SWEEP.speed;
+          p.velocityY = (dy / d) * SWEEP.speed;
+          p.lifeCurrent = Math.min(p.lifeCurrent, SWEEP.ms);
+        }, this);
+      }
+    }
   }
 
   private emitters(spell: number, cast = PLAIN): Emitters {

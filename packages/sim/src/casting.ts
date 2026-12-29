@@ -1,8 +1,10 @@
 import { isAlive, rewindFor } from './combat.js';
 import { ONE, clamp, idiv } from './fixed.js';
 import { emit, spendMana, type StepContext } from './context.js';
-import { SPELL_SLOTS, SpellKind, type SpellDef } from './spells.js';
+import { SPELL_SLOTS, SpellKind, isChannel, type SpellDef } from './spells.js';
 import type { PlayerState } from './state.js';
+import { StatusId, statusOf } from './statuses.js';
+import { beginChannel, channelOf, endChannel } from './fields.js';
 import { beginSlam } from './motions/slam.js';
 import { beginStroke } from './strokes.js';
 import { cosA, sinA } from './trig.js';
@@ -22,15 +24,21 @@ type PressedKind = Exclude<SpellKind, typeof SpellKind.Drawn>;
 const BEHAVIOURS: Readonly<Record<PressedKind, CastBehaviour>> = {
   [SpellKind.Projectile]: launchProjectile,
   [SpellKind.Slam]: beginSlam,
+  [SpellKind.Channel]: beginChannel,
+  [SpellKind.Beam]: beginChannel,
 };
 
 /** Whether a player is where they can cast a spell of this kind. */
-const canCastHere = (p: Readonly<PlayerState>, def: SpellDef): boolean => def.kind !== SpellKind.Slam || p.grounded === 0;
+const canCastHere = (p: Readonly<PlayerState>, def: SpellDef): boolean => def.kind !== SpellKind.Slam || (p.grounded === 0 && !statusOf(p, StatusId.Staggered));
 
 /** Cooldowns, wind-ups and starting new casts. */
 export function updateCasting(ctx: StepContext, p: PlayerState): void {
   if (!isAlive(p)) return;
-  for (const s of SPELL_SLOTS) if (p[s.cooldown] > 0) p[s.cooldown]--;
+  const channel = channelOf(ctx, p);
+  // The cooldown of a channeled spell begins when it ends.
+  SPELL_SLOTS.forEach((s, slot) => {
+    if (p[s.cooldown] > 0 && slot !== channel?.slot) p[s.cooldown]--;
+  });
   if (p.slamSlot >= 0) return; // busy
   if (p.castSlot >= 0) {
     if (--p.castTicks <= 0) {
@@ -43,10 +51,12 @@ export function updateCasting(ctx: StepContext, p: PlayerState): void {
     const s = SPELL_SLOTS[slot]!;
     const def = ctx.spellOf(p, p[s.spell]); // undefined: nothing equipped
     if (!def || !(p.buttons & s.button) || p[s.cooldown] > 0 || p.mana < def.manaCost || !canCastHere(p, def)) continue;
+    if (p.castLock & (1 << slot) && (channel || isChannel(def.kind))) continue; // held since before
     if (def.kind === SpellKind.Drawn) {
       beginStroke(ctx, p, slot);
       continue; // paid for once it is drawn; meanwhile the other slots work as usual
     }
+    endChannel(ctx, p);
     spendMana(ctx.statsOf(p), p, def.manaCost);
     p[s.cooldown] = def.cooldownTicks;
     p.castAim = p.aim;
@@ -86,6 +96,7 @@ export const shotAngle = (aim: number, def: SpellDef, shot: number): number => a
 function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell: number, def: SpellDef): void {
   const { width, height } = ctx.cfg;
   const speed = launchSpeed(def, p);
+  if (def.parries) p.parried = [];
   for (let shot = 0; shot < def.count; shot++) {
     const angle = shotAngle(p.castAim, def, shot);
     ctx.state.projectiles.push({
@@ -101,6 +112,7 @@ function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell:
       vy: idiv(speed * sinA(angle), ONE),
       age: 0,
       rewind: rewindFor(ctx, p.castView),
+      hits: [],
     });
   }
 }

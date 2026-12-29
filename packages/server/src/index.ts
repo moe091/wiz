@@ -1,4 +1,4 @@
-export * from './bots.js';
+export * from './bots/index.js';
 export * from './ClientLink.js';
 export * from './Drafts.js';
 export * from './DropInLobby.js';

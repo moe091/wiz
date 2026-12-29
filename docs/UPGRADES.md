@@ -44,7 +44,7 @@ Some upgrades come in ranks, such as Revenge 1 to 3. Each rank is an upgrade of 
 |---|---|---|---|
 | Hail | Icicles | All icicles fall at once instead of one at a time | Rare |
 | Shatter | Fireball | 40% more damage to frozen players, but ends the freeze | Epic |
-| Split Fire | Fireball | Three fireballs at slightly different angles, like a shotgun. Each is half the size and deals 15 damage instead of 25 | Legendary |
+| Split Fire | Fireball | Three fireballs at slightly different angles, like a shotgun. Each is half the size and deals 12 damage instead of 20 | Legendary |
 
 - **Split Fire,** the parts not decided *(default)*: 8° between them; one mana cost and cooldown for all three; splash damage 9 instead of 15; each pushes a third as hard, so that a fireball jump is as strong as before. All three hitting is 45 damage, for being that close.
 - **Split Fire's explosions** reach as far as a normal fireball's, or the jump would get weaker. *(default)*
@@ -88,17 +88,56 @@ Some upgrades come in ranks, such as Revenge 1 to 3. Each rank is an upgrade of 
 - Then it explodes: 15 damage to somebody touching the orb, falling off quickly with distance. Its reach is slightly bigger than a fireball's explosion: 170 px against 144. *(default)*
 - *(default)* 10 s cooldown, 25 mana; up to 700 px away; the pull reaches 260 px, never affects you or your side, and can be escaped by dashing.
 
+**Arcane Lance**
+- 0.5 s cast time, during which you can't move. A thin purple line shows where you are aiming; you can still adjust it, and it is final only when the cast completes.
+- Then a solid purple laser, 12 to 15 px thick, that hits at once.
+- 16 to 32 damage, more the further away the target is. The most at the edge of the screen at the default zoom: 800 px. *(default: the same distance in every direction)*
+- *(default)* Rare, 5 s cooldown, 20 mana. Goes through players, stops at walls. You fall while casting in the air.
+- The others see the aim about 0.1 to 0.2 s late, so a flick at the last moment can't be dodged. That is fine: it is a skill of its own. Look at it again if it feels too strong.
+
+**Arcane machine gun** (no name yet), a spell to pick, not a starting one
+- Hold the button to shoot small arcane bolts, starting at once: first one every 400 ms, quickly speeding up to one every 125 ms.
+- The bolts are faster than fireballs but can be dodged; that is the point of it, after the laser.
+- Aimed like the laser: it turns after the pointer with a top speed and some weight, but slower than the laser does. A thin, faint purple line shows where it points.
+- *(default)* Bolts at 750 px/s (a fireball: 574), 4 damage each, full speed after 1.5 s, 45° a second. At full speed that is 32 damage a second if everything hits, against 50 for fireballs.
+- The turning is already there (`BEAM` in `fieldShapes.ts`); the line can be seen by everybody, so it is a warning too.
+
+**Slash (built, the second starting spell)**
+- A short swing, 83 ms, then a blue crescent flies off towards the pointer: 80 px tall (a player: 36), 700 px/s, 165 px far. It began at 52 and 120, which made it too hard to land. The caster's own speed is added, so it reaches as far while running.
+- 20 damage to everybody in its way, each of them once. It stops at walls. 15 mana, 6 s cooldown.
+- Whoever it hits stops dead and is staggered for 0.5 s: they can't run, jump, levitate, dash or slam, but can still cast and be pushed. Stopping them alone would cost a runner only about 15 px. Not somebody under the shield of a slam.
+- It destroys every enemy projectile it touches, without an explosion, so a well-timed one parries a fireball. Destroying something halves the cooldown of that slash, to 3 s (`parryRefundPct`), however much it destroys. Two slashes destroy each other, which doesn't count. Which spells it can't destroy may be decided later, per spell.
+- For: getting away from somebody close behind, and parrying.
+- **Later:** upgrades that reward a parry, for example 10 health back.
+
+**Arcane Laser (built, not in the game at the moment)**
+- Didn't work out: too strong, above all with bots, and it felt impossible to dodge. Its code is kept, as with the torrent below.
+- Channeled like the cone: hold the button, for up to 3 s, standing still. Pressing any movement key or casting anything else ends it. 3 mana per hit, and the 1 s cooldown begins when it ends. No blast at the end.
+- A beam from the caster towards the pointer, 1000 px long (past the corner of the screen) and 30 px thick. It hits everybody along it, stops at walls and goes through ledges. Only its middle, 8 px, is stopped by walls, so it can be fired along the ground.
+- It hurts everybody in it every 0.2 s: 4, 5, 6, then 7 for every hit in a row on the same player. All 3 s on one player are 99, just short of all their health. Being out of it for one hit starts them over.
+- It follows the pointer at up to 75° a second, and takes a tenth of a second to get to that speed or to stop. Light enough not to feel clumsy, but it can't be flicked onto somebody. At 400 px that is two and a half times as fast as people run; a dash still gets out, and close up they can run around it.
+
+**Arcane Torrent (built, not in the game at the moment)**
+- It was the starting spell before the laser. Its code, look, bot tactic and tests are all kept and share most of the laser's: to have it back, put it in `DEFAULT_LOADOUT` or let an upgrade give it.
+- Channeled: hold the button, for up to 3 s. Pressing any movement key or casting anything else ends it. The 1 s cooldown begins when it ends.
+- A cone of purple arcane energy with its tip at the cursor, opening away from the player: 180 px long, and 180 px wide at its far end (100 was too hard to hit with, 150 still a bit). It can't be moved once started.
+- It fills from the tip outwards over the first third of a second. It is drawn as spiralling particles that surge with every hit and fill just what hurts, fading out right past its edge. Energy gathers at the tip first, sparks fly off whoever is hurt (more each time), and it falls apart when called off.
+- It hurts everybody in it every 0.2 s, more with every hit in a row on the same player: 4, 5, 6, 7, then 8 each time. Being out of it for one hit starts them over. 3 mana each time.
+- Kept up for 1 s or more, it ends in a blast: 0.2 s after letting go (or when its time or the mana is up) everybody in the cone takes 15 and is thrown away from its tip *(default: the numbers, and the same all over the cone)*. Moving or casting while still holding calls it off without a blast; running in the moment of letting go doesn't. The caster is free during the 0.2 s; if they die, there is no blast.
+- *(default)* Up to 500 px away; with a wall in between it starts at the wall, but the cone itself reaches through walls, like a fireball's blast. You fall while channeling in the air. Keys already held when it starts don't end it: you stop, and run on afterwards.
+- Icicles are now a spell to pick (Rare). Hail, Deep Freeze and Shatter are only offered to somebody who has them.
+
 ### The plain upgrades we have
 Swiftness, Clarity, Vitality and the others stay as commons for now. *(default)* A match has 10 picks, and the new set has only 10 or so different things to take once ranks and slots replace each other: without them the options would run out.
 
 ## Spell slots and keys
-Everybody starts with fireball and icicles, for now: Hail and Deep Freeze are useless without icicles. `GAME_MODE.md` calls them probably too strong for a starting spell, so look at this again once there are more spells.
+Everybody starts with fireball and Slash.
 
 | Slot | Key | At the start |
 |---|---|---|
 | Movement ability | Shift | Dash |
 | 1 | Left click | Fireball |
-| 2 | Right click | Icicles |
+| 2 | Right click | Slash |
 | 3 | 1 | Empty |
 | 4 | 2 | Empty |
 | 5 | 3 | Empty |
@@ -165,7 +204,7 @@ Rule for all of it: **an upgrade is an entry in a table, never an `if` with its 
 
 6. **Special movement** (`sim/motions/`, built): dash and Slam, a file each. This is also where teleport and other movement abilities will go.
 
-7. **Fields** (`sim/fields.ts`): things that stay in a place for a time. Gravity Well is the first; walls, pools and shrine powers can follow.
+7. **Fields** (`sim/fields.ts`, built): things that stay in a place for a time. Arcane Torrent was the first, then Arcane Laser, next Gravity Well; walls, pools and shrine powers can follow.
 
 8. **What is on offer** (`server/Drafts.ts`, built): what this build can take, then a draw of the rarity and of an upgrade that has it. The chances are `rarityWeights` in the match rules; per round comes later.
 
@@ -175,11 +214,14 @@ Rule for all of it: **an upgrade is an entry in a table, never an `if` with its 
 - **Gravity Well** goes against the advice in `ARCHITECTURE.md` section 6 to avoid continuous pulling, since the one being pulled can't predict it. Here they can: the well is part of the state and takes 0.75 s to grow, longer than the news takes to arrive. So their own game already pulls them at the right moment. It must act on present positions, with no rewind, as people react to it where it is drawn.
 - **Slam** is predicted by its caster like a dash. The others see its shockwave when they see the caster land, a moment late like everything other players do: it is drawn from the player's state, not from an event. Its hits check where opponents were on the caster's screen, with the same rewind as projectiles.
 - **Statuses from being hit** arrive with the server's word, like damage. Your own speed changes a moment late: once, by less than 12 px with a 120 ms ping. After that it is predicted exactly, the end included, since the state holds the tick a status ends.
+- **Arcane Torrent** is a field, too: only where, which way and since when are state, its size follows from the tick. Everybody simulates it, so your own game shows the same cone, at the same moment and against your own position, as the server uses. It acts on present positions, with no rewind. The news takes a trip to arrive, during which the cone is still small. When it is called off, others see it for a trip longer, but damage only ever comes from the server.
+- **Slash** is announced by its swing: the others usually know of it before it leaves, and their games stagger them at the right moment. Fireballs are drawn where the server has them, so a parry works when it looks like it should. With 100 ms ping the thrower can still see their fireball explode for a moment, since their game shows the hit before it can know of the slash. Only the look is wrong: damage comes from the server. As soon as their game hears of the parry, it blows that explosion away, and rings of light burst out of the one who parried (everybody sees those). Waiting for certainty would make all hits feel late.
+- **Arcane Lance** hits at once, so it uses the rewind that projectiles use, with the view delay at the moment it fires. The wind-up is its warning. The aim while winding up is already in the state.
 - **Shatter and Split Fire** change nothing about who decides hits.
 - Every step gets its tests over the simulated network, as usual.
 
 ### Bots
-They pick at random already, and slam when they are over somebody. They need to learn to use other new spells: a well on a shrine or a crowd. Until then an unused spell is a wasted pick for them.
+They pick at random. How they use a spell is its tactic, a file each in `server/src/bots/tactics/`; the bot itself only knows movement and asks the tactics of the spells it has ready. A new spell needs one (compile error otherwise).
 
 ## Building it
 Each step ends in something to play, and is finished and tested before the next.
@@ -189,6 +231,8 @@ Each step ends in something to play, and is finished and tested before the next.
 3. **Statuses. Built.** Freezing moved over, then *Revenge, Deep Freeze, Escapist Boots*.
 4. **Spell upgrades. Built.** Numbers per player's spell, several projectiles at once, bonuses against statuses: *Hail, Split Fire, Shatter*.
 5. **Slam. Built,** with dash moved out into its own file first, and picked spells going into the next free slot. Bots use it.
-6. **Gravity Well,** the first field. Bots use it.
+6. **Arcane Torrent,** the first field, and then **Arcane Laser** as the starting spell. **Built,** but neither stayed: the starting spell is now **Slash (built)**. Bots can use all three, and have a tactic per spell.
+7. **Gravity Well,** the second field. Bots use it.
+8. **Arcane Lance.** Bots use it.
 
 Then play it, tune the numbers, and make rarity depend on the round.

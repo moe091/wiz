@@ -1,5 +1,5 @@
 import {
-  SUBPX, dropStart, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, spellOf, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
+  AIM_STEPS, SPELL_SLOTS, SUBPX, SpellKind, TICK_RATE, dropStart, fieldKey, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, spellOf, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
   type ShrineState, type SimConfig, type SimState, type SpellDef,
 } from '@wiz/sim';
 
@@ -28,6 +28,10 @@ export interface RenderView {
   readonly projectiles: readonly ProjectilePose[];
   /** Spells being drawn, or drawn and still going off. */
   readonly strokes: readonly StrokePose[];
+  /** Spells that stay in one place, at the same moment as the projectiles. */
+  readonly fields: readonly FieldPose[];
+  /** Casts being wound up right now, also those of players who are drawn a little in the past. */
+  readonly windUps: readonly WindUpPose[];
   /** Every spell without upgrades, indexed by SpellId. */
   readonly spells: readonly SpellDef[];
   /** Names to show over players, by id. Players without one show none. */
@@ -83,6 +87,45 @@ export interface StrokePose {
   readonly drops: readonly Vec[];
   /** (Fractional) ticks since it was cast, or -1 while drawing. */
   readonly sinceCast: number;
+}
+
+/** A cone of energy, in pixels: what it covers right now. */
+/** A spell about to leave its caster. Where: at the caster, as drawn. */
+export interface WindUpPose {
+  readonly owner: number;
+  /** SpellId. */
+  readonly spell: number;
+  /** Radians. */
+  readonly aim: number;
+  /** 0..1 */
+  readonly progress: number;
+}
+
+export interface FieldPose extends Vec {
+  /** Stable across frames and corrections (fieldKey). */
+  readonly key: string;
+  readonly owner: number;
+  /** SpellId. */
+  readonly spell: number;
+  /** A cone opens from its tip (x, y); a beam is equally wide all along. */
+  readonly shape: 'cone' | 'beam';
+  /** Which way it goes from (x, y): a unit vector. */
+  readonly dirX: number;
+  readonly dirY: number;
+  /** From there to the far end, and across that. */
+  readonly reach: number;
+  readonly width: number;
+  /** How far it will reach once it has filled (a beam: up to the wall in its way, if `blocked`), and how fast it is getting there (px/s, 0 once it has). */
+  readonly length: number;
+  readonly blocked: boolean;
+  readonly growth: number;
+  /** Which pulse was the last one (0: none yet), and (fractional) ticks since then, or since it began. */
+  readonly pulse: number;
+  readonly sincePulse: number;
+  /** Who that pulse hit, and how many in a row have by now. */
+  readonly hurt: readonly { readonly id: number; readonly inARow: number }[];
+  /** (Fractional) ticks until it goes off in a blast, below 0 once it has; null while its caster keeps it up. */
+  readonly burstIn: number | null;
 }
 
 export interface Vec {
@@ -183,6 +226,31 @@ export function strokePoses(prev: Readonly<SimState>, curr: Readonly<SimState>, 
   });
 }
 
+/** Fields of `curr`. Those that move, and how far they have grown, are smooth between ticks. */
+export function fieldPoses(prev: Readonly<SimState>, curr: Readonly<SimState>, alpha: number, config: SimConfig): FieldPose[] {
+  return curr.fields.flatMap((f) => {
+    const def = spellOf(config, curr.players.find((p) => p.id === f.owner), f.spell);
+    if (!def) return [];
+    const key = fieldKey(f), before = prev.fields.find((q) => fieldKey(q) === key) ?? f, at = (k: 'x' | 'y' | 'dirX' | 'dirY' | 'length'): number => before[k] + (f[k] - before[k]) * alpha;
+    const age = Math.max(0, curr.tick - f.startTick - 1 + alpha), grown = Math.min(1, age / def.growTicks), full = def.fieldLength / SUBPX, beam = def.kind === SpellKind.Beam;
+    const length = at('length') / SUBPX, dirX = at('dirX'), dirY = at('dirY'), d = Math.hypot(dirX, dirY) || 1;
+    return {
+      key, owner: f.owner, spell: f.spell, shape: beam ? 'beam' : 'cone', x: at('x') / SUBPX, y: at('y') / SUBPX, dirX: dirX / d, dirY: dirY / d,
+      reach: Math.min(length, full * grown), width: (def.fieldWidth / SUBPX) * (beam ? 1 : grown), pulse: Math.floor(age / def.pulseTicks), sincePulse: age % def.pulseTicks,
+      hurt: f.streaks.flatMap((id, i) => (i % 2 === 0 ? { id, inARow: f.streaks[i + 1]! } : [])), burstIn: f.burstTick < 0 ? null : f.burstTick - f.startTick - age,
+      length, blocked: f.length < def.fieldLength, growth: grown < 1 ? (full / def.growTicks) * TICK_RATE : 0,
+    };
+  });
+}
+
+export function windUpPoses(curr: Readonly<SimState>, alpha: number, config: SimConfig): WindUpPose[] {
+  return curr.players.flatMap((p) => {
+    const slot = SPELL_SLOTS[p.castSlot], def = slot && spellOf(config, p, p[slot.spell]);
+    if (!slot || !def || def.castTicks === 0) return [];
+    return { owner: p.id, spell: p[slot.spell], aim: (p.castAim / AIM_STEPS) * Math.PI * 2, progress: Math.min(1, Math.max(0, (def.castTicks - p.castTicks + alpha) / def.castTicks)) };
+  });
+}
+
 const NO_NAMES: ReadonlyMap<number, string> = new Map();
 
 /** View of a single simulation stepping from `previous` to `current`. */
@@ -202,6 +270,8 @@ export function buildRenderView(
     solidOffsets: platformOffsets(map, current.tick, alpha),
     projectiles: interpolateProjectiles(previous, current, alpha, config),
     strokes: strokePoses(previous, current, alpha, config),
+    windUps: windUpPoses(current, alpha, config),
+    fields: fieldPoses(previous, current, alpha, config),
     names: NO_NAMES, shrine: shrineView(map, config, current),
   };
 }

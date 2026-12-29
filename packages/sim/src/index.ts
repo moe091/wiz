@@ -1,5 +1,7 @@
 export * from './config.js';
 export * from './events.js';
+export { fieldKey } from './fields.js';
+export { fieldReach } from './fieldShapes.js';
 export * from './fixed.js';
 export * from './geometry.js';
 export * from './hash.js';
