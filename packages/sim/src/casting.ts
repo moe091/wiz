@@ -1,9 +1,9 @@
 import { isAlive, rewindFor } from './combat.js';
 import { ONE, clamp, idiv } from './fixed.js';
 import { emit, spendMana, type StepContext } from './context.js';
-import { SPELL_SLOTS, SpellKind, isChannel, type SpellDef } from './spells.js';
+import { SPELL_SLOTS, SpellKind, asReleased, isChannel, takesCharge, type SpellDef } from './spells.js';
 import type { PlayerState } from './state.js';
-import { StatusId, statusOf } from './statuses.js';
+import { StatusId, endStatus, statusOf } from './statuses.js';
 import { beginChannel, channelOf, endChannel } from './fields.js';
 import { beginSlam } from './motions/slam.js';
 import { beginStroke } from './strokes.js';
@@ -93,8 +93,13 @@ function launchSpeed(def: SpellDef, p: Readonly<PlayerState>): number {
 /** The direction of one of the projectiles launched together: a fan around the aim. */
 export const shotAngle = (aim: number, def: SpellDef, shot: number): number => aim + idiv((2 * shot - (def.count - 1)) * def.fanAngle, 2);
 
-function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell: number, def: SpellDef): void {
+/** Whether a player would release this spell charged now. */
+export const isCharged = (p: Readonly<PlayerState>, def: SpellDef): boolean => takesCharge(def) && statusOf(p, StatusId.Charged) !== undefined;
+
+function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell: number, plain: SpellDef): void {
   const { width, height } = ctx.cfg;
+  const charged = isCharged(p, plain) ? 1 : 0, def = asReleased(plain, { charged })!;
+  if (charged) endStatus(p, StatusId.Charged);
   const speed = launchSpeed(def, p);
   if (def.parries) p.parried = [];
   for (let shot = 0; shot < def.count; shot++) {
@@ -112,6 +117,7 @@ function launchProjectile(ctx: StepContext, p: PlayerState, slot: number, spell:
       vy: idiv(speed * sinA(angle), ONE),
       age: 0,
       rewind: rewindFor(ctx, p.castView),
+      charged,
       hits: [],
     });
   }

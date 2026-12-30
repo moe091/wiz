@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, ARCANE_TORRENT, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SLAM, FIREBALL, SpellId, NO_SPELL, SPELLS,
+  AIM_STEPS, ARCANE_TORRENT, Button, shotTick, type Build, NEUTRAL_INPUT, SUBPX, hashConfig, makeConfig, writeConfig, UpgradeId, StatusId, UNTIL_USED, giveStatus, spellOf, statusOf, type PlayerState, type ProjectileState, type ConfigOverrides, type InputFrame, type SimEvent, SLAM, FIREBALL, SpellId, NO_SPELL, SPELLS,
 } from '@wiz/sim';
 import { ConditionedConnection, LoopbackNetwork, PROTOCOL_VERSION, TEST_LOBBY_ID, encodeServer, type Connection, type LinkConditions, type LoopbackLink } from '@wiz/protocol';
 import { level1 } from '@wiz/maps';
@@ -145,7 +145,7 @@ describe('OnlineSession over a simulated network', () => {
     expect(worst(500)).toBe(0);
     const before = me.stats.mispredictions;
     (sim.state.projectiles as ProjectileState[]).push({
-      owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0, hits: [],
+      owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Icicles, x: victim.x + 10 * SUBPX, y: victim.y + 18 * SUBPX, vx: 0, vy: 0, age: 0, rewind: 0, charged: 0, hits: [],
     });
     const shift = worst(500);
     expect(shift).toBeGreaterThan(0); // nobody can know of the hit before the server says so
@@ -372,6 +372,39 @@ describe('OnlineSession over a simulated network', () => {
     }
   });
 
+  it('a charged fireball looks charged to everybody, and is predicted exactly by its caster', () => {
+    let casting = false;
+    const w = world({ latencyMs: 50, jitterMs: 3, loss: 0 }, 2, 4, [() => ({ ...NEUTRAL_INPUT, buttons: casting ? Button.Cast1 : 0, aim: 0 }), () => NEUTRAL_INPUT], undefined, undefined, { player: { spawnProtectTicks: 0 } });
+    w.run(2000);
+    const { sim } = w.match.round!, [a, b] = w.clients, me = a!.session.localPlayerIds[0]!, them = b!.session.localPlayerIds[0]!;
+    (sim.getPlayer(me) as PlayerState).x = 2260 * SUBPX;
+    (sim.getPlayer(them) as PlayerState).x = 2600 * SUBPX;
+    giveStatus(sim.getPlayer(me) as PlayerState, { status: StatusId.Charged, ticks: UNTIL_USED, power: 1 }, sim.tick);
+    w.run(1000);
+    for (const c of [a!, b!]) {
+      expect(statusOf(c.session.view(1).players.get(me)!.state, StatusId.Charged)).toBeDefined();
+      c.events.length = 0;
+    }
+    const before = a!.session.stats.mispredictions, seen = [0, 0];
+    casting = true;
+    for (let i = 0; i < 300; i++) {
+      w.run(4);
+      if (i === 10) casting = false;
+      [a!, b!].forEach((c, k) => c.session.view(1).projectiles.forEach((q) => {
+        expect(q.state.charged).toBe(1);
+        expect(q.def!.directDamage).toBe(25);
+        seen[k]!++;
+      }));
+    }
+    expect(Math.min(...seen)).toBeGreaterThan(10);
+    expect(a!.session.stats.mispredictions).toBe(before);
+    for (const c of [a!, b!]) {
+      expect(c.events.filter((e) => e.type === 'explode').map((e) => e.charged)).toEqual([true]);
+      expect(statusOf(c.session.view(1).players.get(me)!.state, StatusId.Charged)).toBeUndefined();
+    }
+    expect(sim.getPlayer(them)!.hp).toBe(75);
+  });
+
   it('slash: its victim is stopped with little to correct', () => {
     let n = 0;
     const caster = (): InputFrame => ({ ...NEUTRAL_INPUT, buttons: n++ % 80 === 0 ? Button.Cast2 : 0, aim: 0 });
@@ -447,7 +480,7 @@ describe('OnlineSession over a simulated network', () => {
     w.run(1500);
     const { sim } = w.match.round!, victim = sim.getPlayer(0)! as PlayerState, { hp } = victim;
     victim.statuses = [{ id: StatusId.Immune, until: sim.tick + 60, power: 1 }];
-    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: victim.x, y: victim.y, vx: 0, vy: 0, age: 0, rewind: 0, hits: [] });
+    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: victim.x, y: victim.y, vx: 0, vy: 0, age: 0, rewind: 0, charged: 0, hits: [] });
     w.run(1500);
     for (const c of w.clients) {
       expect(c.events.filter((e) => e.type === 'blocked').map((e) => [e.player, e.other])).toEqual([[0, 1]]);

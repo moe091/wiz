@@ -99,16 +99,17 @@ Some upgrades come in ranks, such as Revenge 1 to 3. Each rank is an upgrade of 
 - Hold the button to shoot small arcane bolts, starting at once: first one every 400 ms, quickly speeding up to one every 125 ms.
 - The bolts are faster than fireballs but can be dodged; that is the point of it, after the laser.
 - Aimed like the laser: it turns after the pointer with a top speed and some weight, but slower than the laser does. A thin, faint purple line shows where it points.
-- *(default)* Bolts at 750 px/s (a fireball: 574), 4 damage each, full speed after 1.5 s, 45° a second. At full speed that is 32 damage a second if everything hits, against 50 for fireballs.
+- *(default)* Bolts at 750 px/s (a fireball: 528), 4 damage each, full speed after 1.5 s, 45° a second. At full speed that is 32 damage a second if everything hits, against 38 for fireballs.
 - The turning is already there (`BEAM` in `fieldShapes.ts`); the line can be seen by everybody, so it is a warning too.
 
 **Slash (built, the second starting spell)**
-- A short swing, 83 ms, then a blue crescent flies off towards the pointer: 80 px tall (a player: 36), 700 px/s, 165 px far. It began at 52 and 120, which made it too hard to land. The caster's own speed is added, so it reaches as far while running.
+- A short swing, 83 ms, then a blue crescent flies off towards the pointer: 80 px tall (a player: 36), 644 px/s, 165 px far. It began at 52 and 120, which made it too hard to land. The caster's own speed is added, so it reaches as far while running.
 - 20 damage to everybody in its way, each of them once. It stops at walls. 15 mana, 6 s cooldown.
 - Whoever it hits stops dead and is staggered for 0.5 s: they can't run, jump, levitate, dash or slam, but can still cast and be pushed. Stopping them alone would cost a runner only about 15 px. Not somebody under the shield of a slam.
 - It destroys every enemy projectile it touches, without an explosion, so a well-timed one parries a fireball. Destroying something halves the cooldown of that slash, to 3 s (`parryRefundPct`), however much it destroys. Two slashes destroy each other, which doesn't count. Which spells it can't destroy may be decided later, per spell.
+- A parry also charges the one who did it: they glow purple until they cast a fireball. That one is purple, 30% faster, 15% bigger and deals 25% more damage, direct and splash (`parryCharges`, `charged…Pct`). It lasts until used or until they die, and doesn't add up. Its blast reaches as far as any.
 - For: getting away from somebody close behind, and parrying.
-- **Later:** upgrades that reward a parry, for example 10 health back.
+- **Later:** more upgrades that reward a parry, for example 10 health back.
 
 **Arcane Laser (built, not in the game at the moment)**
 - Didn't work out: too strong, above all with bots, and it felt impossible to dodge. Its code is kept, as with the torrent below.
@@ -138,17 +139,17 @@ Everybody starts with fireball and Slash.
 | Movement ability | Shift | Dash |
 | 1 | Left click | Fireball |
 | 2 | Right click | Slash |
-| 3 | 1 | Empty |
-| 4 | 2 | Empty |
-| 5 | 3 | Empty |
+| 3 | Q, or the back button of the mouse | Empty |
+| 4 | E, or the forward button | Empty |
+| 5 | R | Empty |
 
 - A spell you pick goes in the next free slot. With all five full, no more spells are offered. *(default)*
 - **Later:** choosing and rearranging slots. So which spell is in which slot is kept as its own piece of data, never worked out from the order of picks.
-- **Spells on 1, 2 and 3 aim with the mouse.** Fireball on F still aims with the direction keys, as do all casts of two players on one keyboard.
+- **Spells on Q, E and R aim with the mouse.** Fireball on F still aims with the direction keys, as do all casts of two players on one keyboard.
 
 ## The bar at the bottom
 - All icons larger, and the movement ability clearly the largest, on the left.
-- Under each icon the key it is bound to: "Shift", a mouse with the left or right button lit up, "1". It comes from the actual key bindings, not from fixed text, so it stays right when keys can be changed.
+- Under each icon the key it is bound to: "Shift", a mouse with the left or right button lit up, "Q" with the side button of a mouse below it. It comes from the actual key bindings, not from fixed text, so it stays right when keys can be changed.
 - Fireball has an icon too. What comes back within a second always shows as ready, or it would flicker.
 - Empty slots show as faint frames. *(default)*
 
@@ -227,7 +228,7 @@ They pick at random. How they use a spell is its tactic, a file each in `server/
 Each step ends in something to play, and is finished and tested before the next.
 
 1. **Upgrades as a system, with items. Built.** The catalogue, rarity, ranks, equipment slots and what is on offer; the upgrade screen shows rarity and kind; `DEVGOD`. *To play with:* the plain boots and amulets, the Wizard's Amulet and the Vampiric Cloak. They only change numbers, so they test the system and not themselves.
-2. **Five spell slots and the new bar. Built.** Keys 1, 2 and 3 with mouse aim, larger icons with their keys. Rename ice spikes to icicles.
+2. **Five spell slots and the new bar. Built.** Keys 1, 2 and 3 (now Q, E and R) with mouse aim, larger icons with their keys. Rename ice spikes to icicles.
 3. **Statuses. Built.** Freezing moved over, then *Revenge, Deep Freeze, Escapist Boots*.
 4. **Spell upgrades. Built.** Numbers per player's spell, several projectiles at once, bonuses against statuses: *Hail, Split Fire, Shatter*.
 5. **Slam. Built,** with dash moved out into its own file first, and picked spells going into the next free slot. Bots use it.

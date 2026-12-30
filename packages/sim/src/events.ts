@@ -26,6 +26,8 @@ export interface SimEvent {
   /** World position for 'explode', 'parry', 'hit' and 'blocked' (units), else 0. */
   readonly x: number;
   readonly y: number;
+  /** 'explode': the projectile was charged. Left out otherwise. */
+  readonly charged?: true;
 }
 
 export function eventKey(e: SimEvent): string {

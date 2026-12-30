@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIM_STEPS, Button, DEFAULT_LOADOUT, NEUTRAL_INPUT, SLASH as DEF, SLAM, SUBPX, Simulation, SpellId, StatusId, giveStatus, px, readState, rect, statusOf, writeState,
+  AIM_STEPS, Button, DEFAULT_LOADOUT, FIREBALL, NEUTRAL_INPUT, chargedSpell, SLASH as DEF, SLAM, SUBPX, Simulation, SpellId, StatusId, UpgradeId, giveStatus, px, readState, rect, statusOf, writeState,
   type MapDef, type PlayerState, type ProjectileState, type SimEvent,
 } from '../src/index.js';
 import { FLOOR_Y, flatMap, standing } from './fixtures.js';
@@ -26,7 +26,7 @@ const slash = (sim: Simulation, aim = 0): SimEvent[] => [...run(sim, 1, Button.C
 const hits = (events: SimEvent[]) => events.filter((e) => e.type === 'hit').map((e) => [e.player, e.value]);
 const player = (sim: Simulation, id: number): PlayerState => sim.getPlayer(id)! as PlayerState;
 function shoot(sim: Simulation, q: Partial<ProjectileState>): void {
-  (sim.state.projectiles as ProjectileState[]).push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: 0, y: 0, vx: 0, vy: 0, age: 0, rewind: 0, hits: [], ...q });
+  (sim.state.projectiles as ProjectileState[]).push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: 0, y: 0, vx: 0, vy: 0, age: 0, rewind: 0, charged: 0, hits: [], ...q });
 }
 /** A fireball from player 1 on its way to player 0, `gap` px in front of them. */
 const incoming = (sim: Simulation, gap: number, more: Partial<ProjectileState> = {}): void =>
@@ -149,6 +149,55 @@ describe('Slash', () => {
     const full = cooldown(0);
     expect(Math.abs(full - 360)).toBeLessThanOrEqual(1);
     expect([cooldown(1), cooldown(3)]).toEqual([full - 180, full - 180]);
+  });
+
+  describe('a parry charges', () => {
+    /** Player 0 has just parried, and is ready to cast. */
+    const charged = (others: number[] = []): Simulation => {
+      const sim = setup([1200, ...others]);
+      run(sim, 1, Button.Cast2);
+      run(sim, DEF.castTicks);
+      incoming(sim, 60);
+      run(sim, 20);
+      expect(statusOf(player(sim, 0), StatusId.Charged)).toBeDefined();
+      return sim;
+    };
+
+    it('the next fireball: 30% faster, 15% bigger, 25% more damage, and only that one', () => {
+      const c = chargedSpell(FIREBALL);
+      expect([c.speed / FIREBALL.speed, c.size / FIREBALL.size, c.directDamage / FIREBALL.directDamage].map((x) => x.toFixed(2))).toEqual(['1.30', '1.15', '1.25']);
+      expect([c.directDamage, c.splashDamage]).toEqual([25, 18]);
+      const sim = charged([700]);
+      const events = run(sim, 1, Button.Cast1);
+      expect(sim.state.projectiles[0]).toMatchObject({ charged: 1 });
+      expect(statusOf(player(sim, 0), StatusId.Charged)).toBeUndefined();
+      expect(readState(writeState(sim.state))).toEqual(sim.state);
+      events.push(...run(sim, 60));
+      expect(hits(events)).toEqual([[2, 25]]);
+      expect(events.find((e) => e.type === 'explode')).toMatchObject({ charged: true });
+      events.length = 0;
+      for (let i = 0; i < 90; i++) events.push(...run(sim, 1, i === 0 ? Button.Cast1 : 0));
+      expect(events.filter((e) => e.type === 'explode').map((e) => e.charged)).toEqual([undefined]);
+    });
+
+    it('for as long as it takes, whatever else is cast, but not past death', () => {
+      const sim = charged();
+      run(sim, 60 * 30);
+      slash(sim);
+      expect(statusOf(player(sim, 0), StatusId.Charged)).toBeDefined();
+      shoot(sim, { x: player(sim, 0).x, y: player(sim, 0).y });
+      player(sim, 0).hp = 1;
+      run(sim, 2);
+      expect(player(sim, 0).respawnTicks).toBeGreaterThan(0);
+      expect(statusOf(player(sim, 0), StatusId.Charged)).toBeUndefined();
+    });
+
+    it('all balls of a Split Fire', () => {
+      const sim = charged();
+      player(sim, 0).upgrades = [UpgradeId.SplitFire];
+      run(sim, 1, Button.Cast1);
+      expect(sim.state.projectiles.map((q) => q.charged)).toEqual([1, 1, 1]);
+    });
   });
 
   it('has to be timed: too early or too late and the fireball hits', () => {

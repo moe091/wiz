@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { MapEntry } from '@wiz/maps';
-import { Button, SPELL_SLOTS, TICK_RATE } from '@wiz/sim';
+import { Button, SPELL_SLOTS, TICK_RATE, isCharged } from '@wiz/sim';
 import type { FrameResult, GameLoop } from '../core/GameLoop.js';
 import type { RenderView } from '../core/RenderView.js';
 import type { Session } from '../core/Session.js';
@@ -134,7 +134,7 @@ export class GameScene extends Phaser.Scene {
       return [
         { local, button: Button.Dash, icon: 'dash', color: css(vivid(playerColor(p))), ...cooling(p.dashCooldown, v!.statsOf(p).dashCooldownTicks) },
         ...SPELL_SLOTS.map((s): AbilityState => {
-          const def = v!.spellOf(p, p[s.spell]), look = spellLook(p[s.spell]);
+          const def = v!.spellOf(p, p[s.spell]), look = spellLook(p[s.spell], def !== undefined && isCharged(p, def));
           return { local, button: s.button, icon: def ? look.icon : null, color: css(look.glow), ...cooling(p[s.cooldown], def?.cooldownTicks ?? 0) };
         }),
       ];

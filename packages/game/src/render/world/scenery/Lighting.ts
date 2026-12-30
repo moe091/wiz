@@ -160,7 +160,7 @@ export class Lighting implements Switchable {
     for (const q of view.projectiles) {
       let f = this.spells.get(q.key);
       if (!f) {
-        const { color, size, alpha } = spellLook(q.state.spell).light, { glow } = castLook(q.def, view.spells[q.state.spell]);
+        const charged = q.state.charged === 1, { color, size, alpha } = spellLook(q.state.spell, charged).light, { glow } = castLook(q.def, view.spells[q.state.spell], charged);
         this.spells.set(q.key, (f = { image: this.glow(color, size), alpha: alpha * glow, left: 0 }));
       }
       f.left = SPELL_FADE_MS;

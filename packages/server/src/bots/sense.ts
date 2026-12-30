@@ -1,4 +1,4 @@
-import { SPELL_SLOTS, SUBPX, isAlly, seconds, type PlayerConfig, type PlayerState, type ShrineState, type SpellDef } from '@wiz/sim';
+import { SPELL_SLOTS, SUBPX, asReleased, isAlly, isCharged, seconds, type PlayerConfig, type PlayerState, type ShrineState, type SpellDef } from '@wiz/sim';
 import type { Heading, Navigator } from '../navigation.js';
 
 /** A spell it could cast now: equipped, not on cooldown and affordable. */
@@ -6,7 +6,7 @@ export interface ReadySpell {
   /** SpellId. */
   readonly id: number;
   readonly button: number;
-  /** As this bot casts it, upgrades included. */
+  /** As this bot would cast it now, upgrades included, and charged if it is. */
   readonly def: SpellDef;
 }
 
@@ -58,7 +58,7 @@ export function senseFor(
     ({ x: (p.x + cfg.width / 2) / SUBPX, y: (p.y + cfg.height / 2) / SUBPX, vx: p.vx / SUBPX, vy: p.vy / SUBPX });
   const spells = SPELL_SLOTS.flatMap((s): ReadySpell[] => {
     const def = spellOf(me, me[s.spell]);
-    return def && me[s.cooldown] === 0 && me.mana >= def.manaCost ? [{ id: me[s.spell], button: s.button, def }] : [];
+    return def && me[s.cooldown] === 0 && me.mana >= def.manaCost ? [{ id: me[s.spell], button: s.button, def: asReleased(def, { charged: isCharged(me, def) ? 1 : 0 })! }] : [];
   });
   const ground = me.grounded ? (nav?.map.solids[me.groundId]?.oneWay ? 'ledge' : 'solid') : null;
   const my = (me.y + cfg.height / 2) / SUBPX;

@@ -467,15 +467,15 @@ describe('dash', () => {
     expect(coastTicks(standing(100), Right)).toBe(Math.ceil(extra / C.groundDecel));
   });
 
-  it('eases a downward dash back to the fall limit', () => {
-    const sim = makeSim(flatMap([], [{ x: px(100), y: px(-3000) }]));
+  it('eases a downward dash that is faster than the fall limit back to it', () => {
+    const maxFallSpeed = C.dashSpeed - 5 * C.airDecel, sim = makeSim(flatMap([], [{ x: px(100), y: px(-3000) }]), { config: { player: { maxFallSpeed } } });
     sim.addPlayer(0);
     hold(sim, 0, Down | Dash, C.dashTicks);
     expect(sim.getPlayer(0)!.vy).toBe(C.dashSpeed);
     hold(sim, 0, 0, 1);
     expect(sim.getPlayer(0)!.vy).toBe(C.dashSpeed - C.airDecel);
     hold(sim, 0, 0, 30);
-    expect(sim.getPlayer(0)!.vy).toBe(C.maxFallSpeed);
+    expect(sim.getPlayer(0)!.vy).toBe(maxFallSpeed);
   });
 
   it('keeps its direction when nothing is held mid-dash', () => {

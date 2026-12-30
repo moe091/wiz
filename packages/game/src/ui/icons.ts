@@ -4,6 +4,11 @@ const icon = (paths: string): string =>
 const mouse = (button: string): string =>
   icon(`<path fill="var(--gold-light)" stroke-width="0" d="${button}"/><path stroke-width="3" d="M22 6h4a10 10 0 0 1 10 10v14a12 12 0 0 1-24 0V16A10 10 0 0 1 22 6zM12 20h24M24 6v14"/>`);
 
+/** The same with a button on its left side lit up: the one further back, or further forward. */
+const mouseSide = (y: number): string =>
+  icon(`<path stroke-width="3" d="M24 6h4a10 10 0 0 1 10 10v14a12 12 0 0 1-24 0V16A10 10 0 0 1 24 6zM14 17h24M26 6v11"/>
+    ${[21, 30].map((at) => `<path fill="${at === y ? 'var(--gold-light)' : 'none'}" stroke-width="2" d="M9 ${at}h6v7h-6z"/>`).join('')}`);
+
 /** Icons as SVG, drawn in the text colour. */
 export const ICONS = {
   /** A chevron with speed lines. */
@@ -31,4 +36,6 @@ export const ICONS = {
   mouseLeft: mouse('M24 6v14H12v-4a10 10 0 0 1 10-10z'),
   mouseRight: mouse('M24 6v14h12v-4a10 10 0 0 0-10-10z'),
   mouseMiddle: mouse('M21 9h6v11h-6z'),
+  mouseForward: mouseSide(21),
+  mouseBack: mouseSide(30),
 } as const;

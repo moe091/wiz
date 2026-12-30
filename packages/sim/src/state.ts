@@ -140,12 +140,14 @@ export interface ProjectileState {
   age: number;
   /** Ticks targets are rewound for this projectile's hit tests (lag compensation). */
   rewind: number;
+  /** 1: released charged (asReleased). */
+  charged: number;
   /** Players it has gone through. Lists are replaced, never changed in place. */
   hits: readonly number[];
 }
 
 export const PROJECTILE_FIELDS = [
-  'owner', 'spawnTick', 'slot', 'shot', 'spell', 'x', 'y', 'vx', 'vy', 'age', 'rewind',
+  'owner', 'spawnTick', 'slot', 'shot', 'spell', 'x', 'y', 'vx', 'vy', 'age', 'rewind', 'charged',
 ] as const satisfies readonly (keyof ProjectileState)[];
 
 type MissingProjectileField = Exclude<keyof ProjectileState, (typeof PROJECTILE_FIELDS)[number] | 'hits'>;
@@ -260,7 +262,7 @@ export interface SimState {
 
 export const emptyState = (rng = 0): SimState => ({ tick: 0, rng, players: [], projectiles: [], strokes: [], fields: [], shrine: null });
 
-export const STATE_VERSION = 19;
+export const STATE_VERSION = 20;
 const HEADER = 8;
 /** Without the upgrades, statuses and slam hits themselves, but with how many there are. */
 const PLAYER_INTS = PLAYER_FIELDS.length + HISTORY_TICKS * 2 + 4;

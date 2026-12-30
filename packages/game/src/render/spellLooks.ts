@@ -1,5 +1,8 @@
 import { SpellId, type SpellDef } from '@wiz/sim';
 
+/** Everything about a parry, and what it charges: rings, glow and the spell itself. */
+export const CHARGE = { core: 0xe2a8ff, glow: 0x9a2bff, fire: [0xffffff, 0xe7b8ff, 0xb04dff, 0x7a1fe0, 0x33107a] } as const;
+
 /** How a spell is drawn. Pure data: the renderers never ask which spell it is. */
 export interface SpellLook {
   /** No projectiles: 'slam', the caster themself (players/Slams.ts), and 'field' (world/ConeRenderer.ts, world/BeamRenderer.ts). 'slash': world/SlashRenderer.ts. */
@@ -60,19 +63,30 @@ const LOOKS: Readonly<Record<SpellId, SpellLook>> = {
 export interface CastLook {
   readonly scale: number;
   readonly glow: number;
+  /** In the colours of a charged spell. */
+  readonly charged: boolean;
 }
 
 /**
  * Upgrades can change how big projectiles are and how many there are at once.
  * Those of a fan share the light of one, or together they would outshine
  * everything around them.
+ * @param def as it was released (asReleased)
  * @param base the spell without upgrades
  */
-export function castLook(def: SpellDef | undefined, base: SpellDef | undefined): CastLook {
-  if (!def || !base) return { scale: 1, glow: 1 };
+export function castLook(def: SpellDef | undefined, base: SpellDef | undefined, charged: boolean): CastLook {
+  if (!def || !base) return { scale: 1, glow: 1, charged };
   const fan = def.count > 1;
-  return { scale: (def.size / base.size) * (fan ? 0.88 : 1), glow: fan ? 1 / Math.pow(def.count, 0.75) : 1 };
+  return { scale: (def.size / base.size) * (fan ? 0.88 : 1), glow: fan ? 1 / Math.pow(def.count, 0.75) : 1, charged };
 }
 
+const chargedLooks = new Map<SpellLook, SpellLook>();
+
 /** The look of a spell by id, as found in projectiles and events. */
-export const spellLook = (id: number): SpellLook => (LOOKS as Readonly<Record<number, SpellLook>>)[id] ?? LOOKS[SpellId.Fireball];
+export function spellLook(id: number, charged = false): SpellLook {
+  const look = (LOOKS as Readonly<Record<number, SpellLook>>)[id] ?? LOOKS[SpellId.Fireball];
+  if (!charged) return look;
+  let purple = chargedLooks.get(look);
+  if (!purple) chargedLooks.set(look, (purple = { ...look, ...CHARGE, light: { ...look.light, color: CHARGE.glow, alpha: Math.min(1, look.light.alpha * 1.3) } }));
+  return purple;
+}

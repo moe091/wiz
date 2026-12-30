@@ -23,6 +23,8 @@ export const StatusId = {
   Immune: 4,
   /** Can't move by themself: the movement keys do nothing (player.ts), nor can they slam. */
   Staggered: 5,
+  /** Has parried: the next projectile they release that can take it is faster, bigger and hurts more (chargedSpell), and uses it up. */
+  Charged: 6,
 } as const;
 export type StatusId = (typeof StatusId)[keyof typeof StatusId];
 
@@ -55,7 +57,11 @@ const CHANGES: Readonly<Record<StatusId, readonly PowerChange[]>> = {
   [StatusId.Shattered]: [],
   [StatusId.Immune]: [],
   [StatusId.Staggered]: [],
+  [StatusId.Charged]: [],
 };
+
+/** As the ticks of a status: it lasts until something ends it. */
+export const UNTIL_USED = 0x7fffffff;
 
 /** Even the strongest: a stat that is lowered never gets to nothing. */
 export const MAX_STATUS_POWER = 90;
@@ -71,7 +77,7 @@ export const statusOf = (p: Pick<PlayerState, 'statuses'>, id: StatusId): Status
 
 /** Puts a player under a status from `tick` on. One that is under way gives way to a stronger one, or an equal one that lasts longer. */
 export function giveStatus(p: PlayerState, { status, ticks, power }: StatusGrant, tick: number): void {
-  const old = statusOf(p, status), until = tick + ticks;
+  const old = statusOf(p, status), until = Math.min(UNTIL_USED, tick + ticks);
   if (old && (old.power > power || (old.power === power && old.until >= until))) return;
   p.statuses = [...p.statuses.filter((s) => s !== old), { id: status, until, power }];
 }

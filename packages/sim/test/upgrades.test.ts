@@ -20,7 +20,7 @@ function duel(first: number[], second: number[]): Simulation {
 function hit(sim: Simulation, spell: SpellId = SpellId.Fireball): void {
   const { x, y, vx, vy } = sim.getPlayer(1)!; // it moves before the ball does
   const ball: ProjectileState = {
-    owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, hits: [],
+    owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, charged: 0, hits: [],
   };
   (sim.state.projectiles as ProjectileState[]).push(ball);
   sim.step();
@@ -87,7 +87,7 @@ describe('upgrades', () => {
     const sim = duel([U.Quickstep], []);
     for (const id of [0, 1]) sim.setInput(id, { ...NEUTRAL_INPUT, buttons: Button.Dash });
     sim.step();
-    expect(sim.state.players.map((p) => p.dashCooldown)).toEqual([135, 150]);
+    expect(sim.state.players.map((p) => p.dashCooldown)).toEqual([189, 210]);
   });
 
   it('count small reductions of damage in full over several hits', () => {

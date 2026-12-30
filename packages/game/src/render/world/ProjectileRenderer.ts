@@ -36,9 +36,9 @@ export class ProjectileRenderer {
     const g = this.g.clear();
     for (const b of this.balls.values()) b.seen = false;
     for (const q of view.projectiles) {
-      const { shape, core, glow, radius } = spellLook(q.state.spell);
+      const charged = q.state.charged === 1, { shape, core, glow, radius } = spellLook(q.state.spell, charged);
       if (shape !== 'ball') continue;
-      const cast = castLook(q.def, view.spells[q.state.spell]), r = radius * cast.scale;
+      const cast = castLook(q.def, view.spells[q.state.spell], charged), r = radius * cast.scale;
       const flicker = 1 + 0.08 * Math.sin(timeMs / 40 + q.state.spawnTick) + 0.05 * Math.sin(timeMs / 17);
       const ball = this.track(q.key, q.state.spell, cast, q.x, q.y);
       ball.halo.setPosition(q.x, q.y).setDisplaySize(r * 7 * flicker, r * 7 * flicker).setAlpha(cast.glow);
@@ -47,7 +47,7 @@ export class ProjectileRenderer {
       const speed = Math.hypot(q.state.vx, q.state.vy) || 1, fx = q.state.vx / speed, fy = q.state.vy / speed;
       g.fillStyle(glow, 1).fillCircle(q.x, q.y, r);
       g.fillStyle(core, 1).fillCircle(q.x + fx * r * 0.12, q.y + fy * r * 0.12, r * 0.78);
-      g.fillStyle(0xfffbe8, 1).fillCircle(q.x + fx * r * 0.25, q.y + fy * r * 0.25, r * 0.5 * flicker);
+      g.fillStyle(charged ? 0xffffff : 0xfffbe8, 1).fillCircle(q.x + fx * r * 0.25, q.y + fy * r * 0.25, r * 0.5 * flicker);
     }
     for (const [key, b] of this.balls) {
       if (b.seen) continue;
@@ -60,7 +60,7 @@ export class ProjectileRenderer {
   private track(key: string, spell: number, cast: CastLook, x: number, y: number): Ball {
     let b = this.balls.get(key);
     if (!b) {
-      const halo = this.scene.add.image(x, y, glowTexture(this.scene)).setTint(spellLook(spell).glow)
+      const halo = this.scene.add.image(x, y, glowTexture(this.scene)).setTint(spellLook(spell, cast.charged).glow)
         .setBlendMode(Phaser.BlendModes.ADD).setDepth(12);
       this.balls.set(key, (b = { spell, cast, halo, x, y, flown: 0, seen: true }));
     }

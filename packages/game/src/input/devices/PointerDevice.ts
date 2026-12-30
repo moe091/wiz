@@ -1,5 +1,8 @@
 import type { InputDevice } from '../InputSource.js';
 
+/** The buttons on the side (back and forward), with which the browser would leave the page. */
+const leavesPage = (e: Event): boolean => (e as MouseEvent).button === 3 || (e as MouseEvent).button === 4;
+
 /**
  * Mouse position (client pixels) and buttons from DOM pointer events.
  * Clicks are latched like keys, so a click shorter than a tick still casts.
@@ -27,6 +30,7 @@ export class PointerDevice implements InputDevice {
       // Mouse events for buttons: pointerdown/up only report the first one down and the last one up.
       this.listen(target, 'mouseup', (e) => this.release((e as MouseEvent).button));
       this.listen(target, 'mousedown', () => (this.pressedHere = false), true); // before the surface hears of it
+      for (const type of ['mousedown', 'mouseup', 'auxclick']) this.listen(target, type, (e) => leavesPage(e) && e.preventDefault(), true); // wherever they are pressed
       this.listen(target, 'contextmenu', (e) => {
         if (this.pressedHere) e.preventDefault();
       });

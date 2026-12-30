@@ -92,6 +92,12 @@ export interface SpellDef {
   readonly parries: number;
   /** Destroying something with it takes this much (%) off its whole cooldown, once per cast. */
   readonly parryRefundPct: number;
+  /** 1: destroying something with it charges its caster (StatusId.Charged). */
+  readonly parryCharges: number;
+  /** Released by somebody charged, which uses that up: this much faster and bigger, and more damage, direct and splash (%). All 0: it leaves the charge alone. */
+  readonly chargedSpeedPct: number;
+  readonly chargedSizePct: number;
+  readonly chargedDamagePct: number;
   /** TerrainHit value. */
   readonly onTerrain: number;
   /** Splash reaches this far (units) from the impact, falling off linearly to 0. */
@@ -161,7 +167,7 @@ export const SPELL_KEYS = [
   'tail', 'freezeTicks', 'freezePct', 'count', 'fanAngle', 'shatterPct', 'splashHeight', 'immuneTicks',
   'channelTicks', 'pulseTicks', 'growTicks', 'fieldLength', 'fieldWidth',
   'rampDamage', 'rampSteps', 'burstAfterTicks', 'burstDelayTicks', 'turnSpeed', 'turnAccel',
-  'staggerTicks', 'pierce', 'parries', 'parryRefundPct',
+  'staggerTicks', 'pierce', 'parries', 'parryRefundPct', 'parryCharges', 'chargedSpeedPct', 'chargedSizePct', 'chargedDamagePct',
 ] as const satisfies readonly (keyof SpellDef)[];
 
 type MissingSpellKey = Exclude<keyof SpellDef, (typeof SPELL_KEYS)[number]>;
@@ -171,7 +177,7 @@ void _allSpellKeys;
 /** What a spell doesn't mention: it has no such thing. */
 const PLAIN = {
   castTicks: 0, count: 1, fanAngle: 0, speed: 0, inheritVelocityPct: 0, minSpeedPct: 100, maxSpeedPct: 100, gravity: 0,
-  tail: 0, directDamage: 0, directKnockback: 0, freezeTicks: 0, freezePct: 0, shatterPct: 0, staggerTicks: 0, pierce: 0, parries: 0, parryRefundPct: 0, onTerrain: TerrainHit.Vanish,
+  tail: 0, directDamage: 0, directKnockback: 0, freezeTicks: 0, freezePct: 0, shatterPct: 0, staggerTicks: 0, pierce: 0, parries: 0, parryRefundPct: 0, parryCharges: 0, chargedSpeedPct: 0, chargedSizePct: 0, chargedDamagePct: 0, onTerrain: TerrainHit.Vanish,
   splashRadius: 0, splashHeight: 0, splashDamage: 0, splashKnockback: 0, terrainGraceTicks: 0, immuneTicks: 0,
   range: 0, drawMinTicks: 0, drawMaxTicks: 0, drawMinSpan: 0, drawCount: 0, drawSpreadTicks: 0,
   channelTicks: 0, pulseTicks: 0, growTicks: 0, fieldLength: 0, fieldWidth: 0,
@@ -181,22 +187,25 @@ const PLAIN = {
 export const FIREBALL: SpellDef = {
   ...PLAIN,
   kind: SpellKind.Projectile,
-  manaCost: 1500,
-  cooldownTicks: seconds(0.4),
-  speed: pxPerSec(574),
+  manaCost: 1725,
+  cooldownTicks: seconds(0.52),
+  speed: pxPerSec(528),
   inheritVelocityPct: 90,
   minSpeedPct: 80,
   maxSpeedPct: 180,
-  gravity: pxPerSec2(140),
+  gravity: pxPerSec2(118),
   size: px(21), // a little bigger than it looks (render/spellLooks.ts), so near misses hit
   terrainSize: px(14),
-  lifetimeTicks: seconds(3.5),
+  lifetimeTicks: seconds(3.8),
   directDamage: 20,
-  directKnockback: pxPerSec(158),
+  directKnockback: pxPerSec(145),
   onTerrain: TerrainHit.Explode,
   splashRadius: px(144),
   splashDamage: 15,
-  splashKnockback: pxPerSec(442),
+  splashKnockback: pxPerSec(407),
+  chargedSpeedPct: 30,
+  chargedSizePct: 15,
+  chargedDamagePct: 25,
 };
 
 /** Draw a line; icicles fall from ten points along it, in the order it was drawn. */
@@ -205,7 +214,7 @@ export const ICICLES: SpellDef = {
   kind: SpellKind.Drawn,
   manaCost: 1500,
   cooldownTicks: seconds(4),
-  gravity: pxPerSec2(2107),
+  gravity: pxPerSec2(1783),
   size: px(34), // the drawn spike touching the drawn player counts, head included
   tail: px(21), // with size, the length it is drawn at
   terrainSize: px(12),
@@ -213,7 +222,7 @@ export const ICICLES: SpellDef = {
   directDamage: 10,
   freezeTicks: seconds(2.5),
   freezePct: 30,
-  terrainGraceTicks: seconds(0.35),
+  terrainGraceTicks: seconds(0.38),
   drawMinTicks: 8, // 0.13 s: short enough for a hasty flick in a fight
   drawMaxTicks: seconds(2), // plenty; every point drawn is sent to everybody 60 times a second
   range: px(1000), // about the corner of a full HD screen
@@ -228,18 +237,18 @@ export const SLAM: SpellDef = {
   kind: SpellKind.Slam,
   manaCost: 2000,
   cooldownTicks: seconds(6),
-  speed: pxPerSec(600), // a little faster than a dash
+  speed: pxPerSec(552), // faster than a dash
   size: px(80), // as wide as the V around the caster is drawn
   tail: px(54), // the V is 2.5 players tall
   terrainSize: px(16),
   lifetimeTicks: seconds(5),
   directDamage: 30,
-  directKnockback: pxPerSec(380),
+  directKnockback: pxPerSec(350),
   onTerrain: TerrainHit.Explode,
   splashRadius: px(125),
   splashHeight: px(72), // two players tall
   splashDamage: 20,
-  splashKnockback: pxPerSec(260),
+  splashKnockback: pxPerSec(239),
   immuneTicks: seconds(0.3),
 };
 
@@ -295,18 +304,19 @@ export const SLASH: SpellDef = {
   manaCost: 1500,
   cooldownTicks: seconds(6),
   castTicks: 5, // the swing, 83 ms: the news is with the others before the slash is
-  speed: pxPerSec(700), // a fireball: 574
+  speed: pxPerSec(644), // a fireball: 528
   inheritVelocityPct: 100, // reaches as far from its caster when they run
   minSpeedPct: 25,
   maxSpeedPct: 200,
   size: px(80), // more than two players; drawn at its front
   terrainSize: px(10),
-  lifetimeTicks: 11, // with half its size, 165 px
+  lifetimeTicks: 12, // with half its size, 165 px
   directDamage: 20,
   staggerTicks: seconds(0.5),
   pierce: 1,
   parries: 1,
   parryRefundPct: 50,
+  parryCharges: 1,
 };
 
 /**
@@ -325,6 +335,28 @@ const BY_ID: Readonly<Record<SpellId, SpellDef>> = {
   [SpellId.Slash]: SLASH,
 };
 export const SPELLS: readonly SpellDef[] = Object.values(BY_ID); // integer keys come out in ascending order
+
+/** Whether somebody charged uses that up by releasing this. Only launched projectiles do. */
+export const takesCharge = (def: SpellDef): boolean => def.kind === SpellKind.Projectile && (def.chargedSpeedPct > 0 || def.chargedSizePct > 0 || def.chargedDamagePct > 0);
+
+const chargedSpells = new WeakMap<SpellDef, SpellDef>();
+
+/** A spell as it is when released charged. */
+export function chargedSpell(def: SpellDef): SpellDef {
+  let c = chargedSpells.get(def);
+  if (!c) {
+    const more = (value: number, pct: number): number => idiv(value * (100 + pct), 100);
+    c = {
+      ...def, speed: more(def.speed, def.chargedSpeedPct), size: more(def.size, def.chargedSizePct),
+      directDamage: more(def.directDamage, def.chargedDamagePct), splashDamage: more(def.splashDamage, def.chargedDamagePct),
+    };
+    chargedSpells.set(def, c);
+  }
+  return c;
+}
+
+/** The spell a projectile flies and hits with: its caster's (spellOf), charged if it was released so. */
+export const asReleased = (def: SpellDef | undefined, { charged }: { readonly charged: number }): SpellDef | undefined => (def && charged ? chargedSpell(def) : def);
 
 /** Nothing equipped in a slot. */
 export const NO_SPELL = -1;

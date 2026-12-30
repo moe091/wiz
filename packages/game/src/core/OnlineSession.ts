@@ -1,5 +1,5 @@
 import {
-  MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, SpellKind, TICK_RATE, copyState, cosA, emptyState, pathOffset,
+  MAX_VIEW_DELAY, NEUTRAL_INPUT, ONE, PLAYER_FIELDS, SPELL_SLOTS, SUBPX, Simulation, SpellKind, TICK_RATE, copyState, cosA, emptyState, isCharged, pathOffset,
   projectileKey, readState, shotAngle, shotId, shotTick, sinA, spellOf, statsOf, strokeDrops, dropDelay, type CompiledMap, type InputFrame, type PlayerConfig, type PlayerState, type ProjectileState, type SimConfig,
   type SimEvent, type SimState, type SpellDef,
 } from '@wiz/sim';
@@ -508,10 +508,10 @@ export class OnlineSession implements Session {
   /** Explosions that happened on the server between two snapshots without us predicting them there. */
   private showMissedBlasts(a: SimState, b: SimState): void {
     const gap = b.tick - a.tick;
-    type Shot = Pick<ProjectileState, 'owner' | 'spawnTick' | 'slot' | 'shot' | 'spell'>;
+    type Shot = Pick<ProjectileState, 'owner' | 'spawnTick' | 'slot' | 'shot' | 'spell' | 'charged'>;
     const defOf = (owner: number, spell: number): SpellDef | undefined => spellOf(this.config, b.players.find((p) => p.id === owner), spell);
     const show = (q: Shot, x: number, y: number): void => {
-      const e: SimEvent = { tick: b.tick, type: 'explode', player: q.owner, other: q.spell, value: shotId(q), x: Math.round(x), y: Math.round(y) };
+      const e: SimEvent = { tick: b.tick, type: 'explode', player: q.owner, other: q.spell, value: shotId(q), x: Math.round(x), y: Math.round(y), ...(q.charged ? { charged: true } : {}) };
       if (this.isNewBlast(e)) this.events.push([e]);
     };
     const inFlight = new Set(b.projectiles.map(projectileKey));
@@ -534,7 +534,7 @@ export class OnlineSession implements Session {
       const def = defOf(k.owner, k.spell);
       if (!def || k.castTick < 0) continue;
       strokeDrops(k.points, def.drawCount).forEach(([x, y], i) => {
-        const q = { owner: k.owner, spawnTick: k.castTick + dropDelay(def, i), slot: k.slot, shot: i, spell: k.spell };
+        const q = { owner: k.owner, spawnTick: k.castTick + dropDelay(def, i), slot: k.slot, shot: i, spell: k.spell, charged: 0 };
         if (q.spawnTick > a.tick && q.spawnTick <= b.tick && !flying(q)) show(q, x, y);
       });
     }
@@ -549,8 +549,9 @@ export class OnlineSession implements Session {
         const spawnTick = b.tick - (def.cooldownTicks - p[s.cooldown]);
         if (spawnTick <= a.tick) return;
         const { width, height } = this.config.player, reach = def.speed / ONE;
+        const charged = isCharged(old, def) && !isCharged(p, def) ? 1 : 0;
         for (let shot = 0; shot < def.count; shot++) {
-          const q = { owner: p.id, spawnTick, slot, shot, spell }, angle = shotAngle(p.castAim, def, shot);
+          const q = { owner: p.id, spawnTick, slot, shot, spell, charged }, angle = shotAngle(p.castAim, def, shot);
           if (!flying(q)) show(q, p.x + width / 2 + cosA(angle) * reach, p.y + height / 3 + sinA(angle) * reach);
         }
       });

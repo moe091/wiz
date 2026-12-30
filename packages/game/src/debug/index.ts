@@ -13,11 +13,11 @@ export { createTuningPanel } from './tuning.js';
 
 export const HELP_HTML = `
 <b>Move</b> A/D or ←/→ · <b>Aim</b> W/S or ↑/↓ (dash direction, ↓+jump drops through one-ways)<br>
-<b>Jump</b> Space (hold for height; keep holding to flow into levitation) · <b>Dash</b> Shift / J (0.65 s, steer with the direction keys) · <b>Levitate</b> E / L<br>
+<b>Jump</b> Space (hold for height; keep holding to flow into levitation) · <b>Dash</b> Shift / J (steer with the direction keys) · <b>Levitate</b> L<br>
 <b>Fireball</b> left click (aims at the mouse) or F (aims with the direction keys) · aim at your feet to fireball-jump<br>
-<b>Icicles</b> hold right click, draw a line, let go · <b>Other spells</b> 1, 2, 3 (aim at the mouse)<br>
+<b>Icicles</b> hold right click, draw a line, let go · <b>Other spells</b> Q, E, R or the side buttons of the mouse (aim at the mouse)<br>
 <b>U</b> hide or show all debug UI (for recording)<br>
-<b>Debug</b> P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
+<b>Debug</b> P pause · N step · M slow-mo · Backspace reset · T trail · X clear trail · V velocity · C contacts ·
 G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel zoom · 5–9 level look<br>
 <b>URL</b> ?offline=1 sandbox with tuning · ?players=2 local 2P · ?net=sim&amp;rtt=120&amp;jitter=20&amp;loss=5&amp;bots=2 simulated server (+ &amp;round=20&amp;break=5) · ?server=ws://localhost:8787 (+ &amp;rtt=120&amp;jitter=20&amp;loss=5 to add lag) · &amp;auto=1 autopilot (auto=move: no shooting) · &amp;gfx=debug hitbox graphics
 `;
@@ -25,7 +25,7 @@ G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel 
 export const HELP_HTML_2P = `
 <b>P1</b> WASD move · Space jump · Left Shift dash · E levitate · F fireball &nbsp;&nbsp;
 <b>P2</b> arrows move · Enter / Num0 jump · Right Shift / Num1 dash · / / Num2 levitate · . / Num3 fireball<br>
-<b>Debug</b> U hide or show all this · P pause · N step · M slow-mo · R reset · T trail · X clear trail · V velocity · C contacts ·
+<b>Debug</b> U hide or show all this · P pause · N step · M slow-mo · Backspace reset · T trail · X clear trail · V velocity · C contacts ·
 G grid · B labels · H hitboxes · I interpolation · O camera follow · wheel zoom · 5–9 level look
 `;
 
@@ -59,7 +59,7 @@ export class DebugTools implements SceneLayer {
         stepper.requestStep();
       },
       KeyM: () => (stepper.timeScale = scales[(scales.indexOf(stepper.timeScale) + 1) % scales.length]!),
-      KeyR: () => {
+      Backspace: () => {
         if (!(loop.session instanceof LocalSession)) return; // online, the server owns the game
         loop.session.reset();
         stepper.reset();

@@ -5,8 +5,8 @@ import { emit, type StepContext } from './context.js';
 import { placePlayer } from './player.js';
 import { nextInt } from './rng.js';
 import { inArea } from './shrines.js';
-import { SPELL_SLOTS, TerrainHit, type SpellDef } from './spells.js';
-import { MAX_STATUS_POWER, StatusId, endStatus, giveStatus, statusOf } from './statuses.js';
+import { SPELL_SLOTS, TerrainHit, asReleased, type SpellDef } from './spells.js';
+import { MAX_STATUS_POWER, StatusId, UNTIL_USED, endStatus, giveStatus, statusOf } from './statuses.js';
 import { HP_FRACTIONS } from './upgrades.js';
 import { NO_SIDE, isAlly, shotId, type PlayerState, type ProjectileState } from './state.js';
 import { NO_ONE_WAY } from './world.js';
@@ -150,9 +150,10 @@ function knockback(p: PlayerState, dx: number, dy: number, strength: number): vo
   }
 }
 
-/** What the first parry of a cast earns. */
-function refund(p: PlayerState, slot: number, def: SpellDef): void {
+/** What the first parry of a cast earns: some of its cooldown back, and a charge. */
+function rewardParry(ctx: StepContext, p: PlayerState, slot: number, def: SpellDef): void {
   const { cooldown } = SPELL_SLOTS[slot]!;
+  if (def.parryCharges && isAlive(p)) giveStatus(p, { status: StatusId.Charged, ticks: UNTIL_USED, power: 1 }, ctx.tick);
   p[cooldown] = Math.max(0, p[cooldown] - idiv(def.cooldownTicks * def.parryRefundPct, 100));
 }
 
@@ -164,7 +165,7 @@ function refund(p: PlayerState, slot: number, def: SpellDef): void {
 function parry(ctx: StepContext): void {
   const { players, projectiles } = ctx.state;
   const all = projectiles.map((q) => {
-    const owner = players.find((p) => p.id === q.owner), def = ctx.spellOf(owner, q.spell), half = (def?.size ?? 0) >> 1;
+    const owner = players.find((p) => p.id === q.owner), def = asReleased(ctx.spellOf(owner, q.spell), q), half = (def?.size ?? 0) >> 1;
     return { q, owner, def, parries: def?.parries === 1, x0: q.x - half, y0: q.y - half - (def ? hitTail(def, dropStart(q, def), q.y) : 0), x1: q.x + half, y1: q.y + half, gone: false };
   });
   if (!all.some((a) => a.parries)) return;
@@ -176,7 +177,7 @@ function parry(ctx: StepContext): void {
       o.gone = true;
       if (o.parries) s.gone = true;
       else if (s.owner) {
-        if (s.owner.parried.length === 0) refund(s.owner, s.q.slot, s.def!);
+        if (s.owner.parried.length === 0) rewardParry(ctx, s.owner, s.q.slot, s.def!);
         s.owner.parried = [...s.owner.parried, o.q.owner, shotId(o.q)];
         emit(ctx, 'parry', s.q.owner, o.q.owner, shotId(o.q), o.q.x, o.q.y);
       }
@@ -224,7 +225,7 @@ export function hitTail(def: SpellDef, top: number, y: number): number {
 }
 
 function stepProjectile(ctx: StepContext, q: ProjectileState): boolean {
-  const def = ctx.spellOf(ctx.state.players.find((p) => p.id === q.owner), q.spell);
+  const def = asReleased(ctx.spellOf(ctx.state.players.find((p) => p.id === q.owner), q.spell), q);
   const top = def ? dropStart(q, def) : 0;
   if (!def || ++q.age > def.lifetimeTicks) return false;
   q.vy += def.gravity;
@@ -361,7 +362,7 @@ function directHit(ctx: StepContext, q: ProjectileState, def: SpellDef, victim: 
 }
 
 function explode(ctx: StepContext, q: ProjectileState, def: SpellDef, hitDirectly: PlayerState | null): void {
-  emit(ctx, 'explode', q.owner, q.spell, shotId(q), q.x, q.y);
+  ctx.events.push({ tick: ctx.tick, type: 'explode', player: q.owner, other: q.spell, value: shotId(q), x: q.x, y: q.y, ...(q.charged ? { charged: true } : {}) });
   splash(ctx, def, q, hitDirectly ? [hitDirectly.id] : [], true);
 }
 

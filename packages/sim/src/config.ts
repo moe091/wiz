@@ -1,7 +1,7 @@
 import { ONE, assertInt, px, pxPerSec, pxPerSec2, seconds } from './fixed.js';
 import { hashInt32 } from './hash.js';
 import { AIM_STEPS } from './input.js';
-import { DEFAULT_LOADOUT, MAX_SHOTS, SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellKind, isChannel, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
+import { DEFAULT_LOADOUT, MAX_SHOTS, SPELLS, SPELL_KEYS, SPELL_SLOTS, SpellKind, chargedSpell, isChannel, isSpellKind, normalizeLoadout, type Loadout, type SpellDef } from './spells.js';
 import { DEFAULT_RULES, RULES_KEYS, checkRules, type RulesConfig } from './rules.js';
 import { UPGRADES } from './catalogue.js';
 import { MAX_STATUS_POWER, type StatusGrant, type StatusId } from './statuses.js';
@@ -117,24 +117,25 @@ export interface SimConfig {
 
 // The pace of the game is one factor over all of these and the spells: to change
 // it, scale speeds (and knockback) by it, accelerations by its square, dash time
-// by its inverse, and dash turning and the mana levitation drains by it. Heights and distances then stay what the levels are built for.
+// by its inverse, and dash turning by it. Heights and distances then stay what the levels are built for.
+// Levitating upwards (its speed, push and drain) has a pace of its own and was left out the last time.
 export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   width: px(20),
   height: px(36),
 
-  maxRunSpeed: pxPerSec(209),
-  groundAccel: pxPerSec2(1449),
-  groundDecel: pxPerSec2(1738),
-  airAccel: pxPerSec2(869),
-  airDecel: pxPerSec2(435),
+  maxRunSpeed: pxPerSec(192),
+  groundAccel: pxPerSec2(1226),
+  groundDecel: pxPerSec2(1471),
+  airAccel: pxPerSec2(736),
+  airDecel: pxPerSec2(368),
 
-  gravity: pxPerSec2(765),
-  maxFallSpeed: pxPerSec(505),
-  jumpSpeed: pxPerSec(395),
+  gravity: pxPerSec2(647),
+  maxFallSpeed: pxPerSec(465),
+  jumpSpeed: pxPerSec(363),
   jumpReleaseGravityMul: 2,
   coyoteTicks: 6,
   jumpBufferTicks: 6,
-  dropThroughTicks: 12,
+  dropThroughTicks: 13,
 
   maxSlopePct: 120,
   walkableNormalY: Math.round(ONE * 0.638), // cos(atan(1.2)) ≈ 0.640, slightly lenient
@@ -146,18 +147,18 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   levitateDrainPerTick: 46,
   levitateTargetVy: pxPerSec(-151),
   levitateAccel: pxPerSec2(1159),
-  levitateRiseDrag: pxPerSec2(361),
-  levitateDrag: pxPerSec2(110),
+  levitateRiseDrag: pxPerSec2(306),
+  levitateDrag: pxPerSec2(93),
   jumpHoldLevitates: 1,
-  jumpHoldFromVy: pxPerSec(-298),
+  jumpHoldFromVy: pxPerSec(-274),
 
-  dashSpeed: pxPerSec(523),
-  dashTurn: 46, // about 4° per tick: a right angle takes over half the dash (0.4 s)
+  dashSpeed: pxPerSec(423),
+  dashTurn: 42, // under 4° per tick: a right angle takes most of the dash (0.4 s)
   // Reverses a full-speed dash in about 8 ticks on the ground, 0.4 s in the air.
-  dashAccel: pxPerSec2(7374),
-  dashAirAccel: pxPerSec2(2414),
-  dashTicks: seconds(0.65),
-  dashCooldownTicks: seconds(2.5), // from the start of the dash
+  dashAccel: pxPerSec2(6241),
+  dashAirAccel: pxPerSec2(2043),
+  dashTicks: seconds(0.55),
+  dashCooldownTicks: seconds(3.5), // from the start of the dash
   dashManaCost: 0,
   dashCarryPct: 50,
 
@@ -188,9 +189,10 @@ export const MAX_DRAW_TICKS = 120;
 
 function checkSpell(what: string, s: SpellDef, player: PlayerConfig): void {
   for (const k of SPELL_KEYS) assertInt(`${what}.${k}`, s[k]);
+  if (s.chargedSpeedPct < 0 || s.chargedSizePct < 0 || s.chargedDamagePct < 0) throw new RangeError(`${what} can't get worse when charged`);
   if (!isSpellKind(s.kind)) throw new RangeError(`${what} has unknown kind ${s.kind}`);
   // Projectiles move in steps shorter than their size and terrainSize; what goes through players can be bigger than one.
-  if (s.size <= 0 || (s.size > player.height && s.kind !== SpellKind.Slam && !s.pierce)) throw new RangeError(`${what}.size must be 1..player height`);
+  if (s.size <= 0 || (chargedSpell(s).size > player.height && s.kind !== SpellKind.Slam && !s.pierce)) throw new RangeError(`${what}.size must be 1..player height`);
   if (s.terrainSize <= 0 || s.terrainSize > player.height) throw new RangeError(`${what}.terrainSize must be 1..player height`);
   if (s.splashRadius < 0 || s.splashHeight < 0 || s.immuneTicks < 0 || s.lifetimeTicks <= 0) throw new RangeError(`${what} has invalid radius or lifetime`);
   if (s.minSpeedPct < 1 || s.maxSpeedPct < s.minSpeedPct) {
@@ -260,7 +262,7 @@ type MissingConfigKey = Exclude<keyof PlayerConfig, (typeof PLAYER_CONFIG_KEYS)[
 const _allConfigKeys: MissingConfigKey extends never ? true : MissingConfigKey = true;
 void _allConfigKeys;
 
-export const CONFIG_VERSION = 31;
+export const CONFIG_VERSION = 32;
 
 /**
  * Layout: version, player keys, rules, loadout (one per slot), spell count, spells

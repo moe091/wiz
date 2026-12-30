@@ -110,6 +110,15 @@ body:not(.in-game) :is(#left, #help) { display: none; }
 .menu :is(input, button):focus-visible { outline: 2px solid var(--gold-light); outline-offset: 2px; }
 .menu-message { min-height: 1.4em; margin: 6px 0 0; text-align: center; color: var(--gold-light); }
 
+/* The volume: a slider in the menu, and a note at the top when keys change it. */
+.volume { display: grid; grid-template-columns: auto 1fr 4ch; align-items: center; gap: 12px; padding: 6px 2px; color: var(--dim); font-size: 14px; }
+.volume input { width: 100%; margin: 0; accent-color: var(--gold-light); }
+.volume span { text-align: right; color: var(--ivory); }
+.volume-note {
+  position: absolute; top: 16px; right: 16px; z-index: 5; padding: 8px 14px; border-radius: 3px;
+  color: var(--ivory); background: var(--green-void); border: 1px solid var(--green-bright);
+}
+
 /* Side by side, or below each other where it is narrow. */
 .menu-columns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 56px; }
 .menu-controls { width: min(320px, calc(100vw - 48px)); padding: 24px 0; }
@@ -331,9 +340,12 @@ body:not(.clean-view) .connection-warning { top: 80px; left: 50%; translate: -50
 .main .ability svg { inset: 11px; }
 .main .ability-seconds { font-size: 38px; }
 .ability.empty { opacity: 0.45; background: rgba(2, 8, 6, 0.5); border-style: dashed; }
-.ability.empty + .ability-key { opacity: 0.5; }
+.ability.empty + .ability-keys { opacity: 0.5; }
+/* Room for two, so that the icons line up whatever is below them. */
+.ability-keys { height: 62px; }
 .ability-key { display: grid; place-items: center; height: 34px; color: var(--ivory); filter: drop-shadow(0 1px 2px #000); }
 .ability-key svg { height: 36px; }
+.ability-key:has(kbd) { height: 26px; }
 .ability-key kbd {
   min-width: 14px; padding: 2px 7px; font: inherit; font-size: 14px; font-weight: 600; text-align: center;
   background: rgba(2, 8, 6, 0.75); border: 1px solid #5d7a6d; border-radius: 4px;

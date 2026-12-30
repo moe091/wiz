@@ -55,10 +55,11 @@ export default tseslint.config(
     },
   },
   // Client layering (packages/game): core <- input <- render <- debug, plus net and ui; wired only in startGame.ts and main.ts.
-  layer('core', 'Core runs anywhere (server, tests): no engine, devices or UI.', ['phaser', '**/input/**', '**/net/**', '**/render/**', '**/debug/**']),
+  layer('core', 'Core runs anywhere (server, tests): no engine, devices or UI.', ['phaser', '**/audio/**', '**/input/**', '**/net/**', '**/render/**', '**/debug/**']),
   layer('input', 'Input reads devices only: no rendering, network or debug UI.', ['phaser', '**/render/**', '**/net/**', '**/debug/**']),
-  layer('render', 'Rendering draws views: it must not read devices, the network or debug tools.', ['**/input/**', '**/net/**', '**/debug/**']),
+  layer('render', 'Rendering draws views: it must not read devices, the network or debug tools, nor play sounds.', ['**/audio/**', '**/input/**', '**/net/**', '**/debug/**']),
   layer('render/anim', 'Animation choice is pure data and functions, testable without the engine.', ['phaser', '**/input/**', '**/net/**', '**/debug/**']),
+  layer('audio', 'Sounds follow from views and events: no engine, devices, network or UI.', ['phaser', '**/input/**', '**/net/**', '**/render/**', '**/ui/**', '**/debug/**']),
   layer('net', 'Transports and hosts only: no engine, devices or UI.', ['phaser', '**/input/**', '**/render/**', '**/debug/**']),
   layer('ui', 'Menus and match UI are plain DOM fed with data: no engine, devices or network.', ['phaser', '**/input/**', '**/net/**', '**/render/**', '**/debug/**']),
   {

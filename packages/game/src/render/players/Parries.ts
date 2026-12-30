@@ -2,15 +2,16 @@ import Phaser from 'phaser';
 import type { SimEvent } from '@wiz/sim';
 import type { RenderView } from '../../core/RenderView.js';
 import { toPx } from '../draw.js';
+import { CHARGE } from '../spellLooks.js';
 import { glowTexture, sparkTexture, waveTexture } from '../textures.js';
 
 /** In front of the players, who are drawn at 10, and of explosions. */
 const DEPTH = 13;
-const BLUE = 0x4a9cff, WHITE = 0xffffff;
+const PURPLE = CHARGE.glow, WHITE = 0xffffff;
 /** Rings of light: when they set off (ms), how far across they get (px), how long that takes (ms). */
 const RINGS = [
   { delay: 0, size: 230, ms: 300, color: WHITE, alpha: 0.95 },
-  { delay: 50, size: 290, ms: 360, color: BLUE, alpha: 0.9 },
+  { delay: 50, size: 290, ms: 360, color: PURPLE, alpha: 1 },
 ];
 const START = 36, FLASH = { size: 130, ms: 160 }, SPARKS = 14;
 const LONGEST = Math.max(...RINGS.map((r) => r.delay + r.ms));
@@ -34,7 +35,7 @@ export class Parries {
   constructor(private readonly scene: Phaser.Scene) {
     const key = sparkTexture(scene), px = scene.textures.getFrame(key).width;
     this.sparks = scene.add.particles(0, 0, key, {
-      emitting: false, maxAliveParticles: 200, blendMode: Phaser.BlendModes.ADD, color: [WHITE, 0xa8d4ff, BLUE],
+      emitting: false, maxAliveParticles: 200, blendMode: Phaser.BlendModes.ADD, color: [WHITE, CHARGE.core, PURPLE],
       lifespan: { min: 220, max: 420 }, speed: { min: 180, max: 420 }, scale: { start: 14 / px, end: 0 }, alpha: { start: 1, end: 0 },
     }).setDepth(DEPTH);
   }
@@ -46,7 +47,7 @@ export class Parries {
       if (!pose) continue;
       this.sparks.emitParticleAt(pose.x + w / 2, pose.y + h / 2, SPARKS);
       const image = (key: string, tint: number): Phaser.GameObjects.Image => this.scene.add.image(0, 0, key).setTint(tint).setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH).setVisible(false);
-      this.bursts.push({ player: e.player, rings: RINGS.map((r) => image(waveTexture(this.scene), r.color)), flash: image(glowTexture(this.scene), BLUE), age: 0 });
+      this.bursts.push({ player: e.player, rings: RINGS.map((r) => image(waveTexture(this.scene), r.color)), flash: image(glowTexture(this.scene), PURPLE), age: 0 });
     }
     this.bursts = this.bursts.filter((b) => {
       const pose = view.players.get(b.player);

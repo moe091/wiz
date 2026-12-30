@@ -121,15 +121,30 @@ describe('KeyboardSource with a mouse', () => {
     pointAt(100, 0); // straight up
     inputs.sample();
     kb.press('KeyA');
-    kb.press('Digit2');
+    kb.press('KeyE');
     expect(inputs.sample()[0]).toMatchObject({ buttons: Button.Left | Button.Cast4, aim: (AIM_STEPS * 3) / 4 });
+  });
+
+  it('the side buttons cast the first two of them, aim with the mouse and never leave the page', () => {
+    const { mouse, inputs, pointAt } = setup();
+    pointAt(100, 0); // straight up
+    inputs.sample();
+    mouse.press(3);
+    mouse.press(4);
+    expect(inputs.sample()[0]).toMatchObject({ buttons: Button.Cast3 | Button.Cast4, aim: (AIM_STEPS * 3) / 4 });
+
+    const target = new EventTarget();
+    new PointerDevice(new EventTarget(), target);
+    const goesOn = (type: string, button: number): boolean => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button }));
+    expect(['mousedown', 'mouseup', 'auxclick'].flatMap((type) => [goesOn(type, 3), goesOn(type, 4)])).toEqual(Array(6).fill(false));
+    expect([goesOn('mousedown', 0), goesOn('mouseup', 0)]).toEqual([true, true]);
   });
 
   it('names what to press, from the bindings', () => {
     const solo = keyHints(KEYS_SOLO, MOUSE_SOLO), right = keyHints(KEYS_SHARED_RIGHT);
     expect([Button.Dash, Button.Cast1, Button.Cast2, Button.Cast3, Button.Cast5].map((b) => solo.get(b)))
-      .toEqual([{ key: 'Shift' }, { mouse: 'left' }, { mouse: 'right' }, { key: '1' }, { key: '3' }]);
-    expect([Button.Dash, Button.Cast1, Button.Cast2].map((b) => right.get(b))).toEqual([{ key: 'Shift' }, { key: '.' }, undefined]);
+      .toEqual([[{ key: 'Shift' }], [{ mouse: 'left' }], [{ mouse: 'right' }], [{ key: 'Q' }, { mouse: 'back' }], [{ key: 'R' }]]);
+    expect([Button.Dash, Button.Cast1, Button.Cast2].map((b) => right.get(b))).toEqual([[{ key: 'Shift' }], [{ key: '.' }], undefined]);
     expect(['Space', 'KeyF', 'ArrowLeft', 'Numpad3', 'F5', 'ControlLeft'].map(keyName)).toEqual(['Space', 'F', 'Left', 'Num 3', 'F5', 'Ctrl']);
   });
 

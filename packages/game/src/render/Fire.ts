@@ -25,7 +25,7 @@ interface Emitters {
   readonly embers: Emitter;
 }
 
-const PLAIN: CastLook = { scale: 1, glow: 1 };
+const PLAIN: CastLook = { scale: 1, glow: 1, charged: false };
 
 /**
  * Particles in a spell's colours: soft flames that die quickly and
@@ -87,7 +87,7 @@ export class Fire {
   }
 
   private emitters(spell: number, cast = PLAIN): Emitters {
-    const key = `${spell}:${cast.scale}:${cast.glow}`;
+    const key = `${spell}:${cast.scale}:${cast.glow}:${cast.charged}`;
     let e = this.known.get(key);
     if (!e) this.known.set(key, (e = this.create(spell, cast)));
     return e;
@@ -95,7 +95,7 @@ export class Fire {
 
   private create(spell: number, cast: CastLook): Emitters {
     const size = Math.sqrt(cast.scale); // particles are small already
-    const colors = [...spellLook(spell).fire];
+    const colors = [...spellLook(spell, cast.charged).fire];
     const make = (texture: string, maxSize: number, life: Life, drift: number, rise: number): Emitter => {
       const px = this.scene.textures.getFrame(texture).width;
       return this.scene.add.particles(0, 0, texture, {

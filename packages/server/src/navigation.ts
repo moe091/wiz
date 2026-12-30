@@ -202,10 +202,12 @@ export function navGrid(map: CompiledMap, player: PlayerConfig): NavGrid {
 export interface Heading {
   readonly dx: number;
   readonly dy: number;
-  /** How far up the next place to stand is. */
+  /** How far up it goes from here, without counting on stops before ENOUGH: there is mostly no stopping on the way. */
   readonly climb: number;
 }
 
+/** A climb that nearly takes a full mana bar (px). */
+const ENOUGH = 400;
 /** Ticks between looking for a new way, and how many cells ahead to aim for. */
 const REPLAN = 20, AHEAD = 10;
 /** Somebody in sight is chosen over somebody this much closer by foot (in cost). */
@@ -328,7 +330,7 @@ export class Navigator {
     for (let i = near + 1; i < path.length; i++) {
       const c = grid.center(path[i]!);
       climb = Math.max(climb, at.y - c.y);
-      if (climb > CELL && grid.standable(path[i]!)) break;
+      if (climb > ENOUGH && grid.standable(path[i]!)) break;
     }
     return { dx: p.x - at.x, dy: p.y - at.y, climb };
   }

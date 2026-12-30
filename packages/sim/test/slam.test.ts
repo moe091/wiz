@@ -107,7 +107,7 @@ describe('Slam', () => {
   /** Player 1's projectile, right on player 0. */
   const shoot = (sim: Simulation, spell: number): void => {
     const p = sim.getPlayer(0)!;
-    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: p.x + px(10), y: p.y + (p.slamSlot >= 0 ? SLAM.speed : 0) + px(18), vx: 0, vy: 0, age: 0, rewind: 0, hits: [] });
+    sim.state.projectiles.push({ owner: 1, spawnTick: sim.tick, slot: 0, shot: 0, spell, x: p.x + px(10), y: p.y + (p.slamSlot >= 0 ? SLAM.speed : 0) + px(18), vx: 0, vy: 0, age: 0, rewind: 0, charged: 0, hits: [] });
   };
 
   it.each([SpellId.Fireball, SpellId.Icicles])('makes the caster immune until 0.3 s after landing: neither hurt nor frozen (spell %i)', (spell) => {

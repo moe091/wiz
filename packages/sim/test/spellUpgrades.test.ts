@@ -24,7 +24,7 @@ const throwAt = (sim: Simulation, aim: number): void => {
 /** Player 0 hits player 1 directly. */
 function hit(sim: Simulation, spell: number, shot = 0): void {
   const { x, y, vx, vy } = sim.getPlayer(1)!;
-  const q: ProjectileState = { owner: 0, spawnTick: sim.tick, slot: 0, shot, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, hits: [] };
+  const q: ProjectileState = { owner: 0, spawnTick: sim.tick, slot: 0, shot, spell, x: x + vx + px(10), y: y + vy + px(18), vx: 0, vy: 0, age: 0, rewind: 0, charged: 0, hits: [] };
   (sim.state.projectiles as ProjectileState[]).push(q);
 }
 
@@ -175,7 +175,7 @@ describe('Shatter', () => {
     sim.step();
     const { x, y } = sim.getPlayer(1)!, before = sim.getPlayer(1)!.hp;
     // Into the floor beside them.
-    (sim.state.projectiles as ProjectileState[]).push({ owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: x - px(40), y: y + px(20), vx: 0, vy: px(12), age: 0, rewind: 0, hits: [] });
+    (sim.state.projectiles as ProjectileState[]).push({ owner: 0, spawnTick: sim.tick, slot: 0, shot: 0, spell: SpellId.Fireball, x: x - px(40), y: y + px(20), vx: 0, vy: px(12), age: 0, rewind: 0, charged: 0, hits: [] });
     for (let i = 0; i < 4; i++) sim.step();
     expect(before - sim.getPlayer(1)!.hp).toBeGreaterThan(0);
     expect(before - sim.getPlayer(1)!.hp).toBeLessThanOrEqual(FIREBALL.splashDamage);

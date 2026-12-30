@@ -32,13 +32,13 @@ export const KEYS_SOLO: KeyBindings = {
   up: ['KeyW', 'ArrowUp'],
   down: ['KeyS', 'ArrowDown'],
   jump: ['Space'],
-  levitate: ['KeyE', 'KeyL'],
+  levitate: ['KeyL'], // holding Jump does it too
   dash: ['ShiftLeft', 'ShiftRight', 'KeyJ'],
   cast1: ['KeyF'],
   cast2: [],
-  cast3: ['Digit1'],
-  cast4: ['Digit2'],
-  cast5: ['Digit3'],
+  cast3: ['KeyQ'],
+  cast4: ['KeyE'],
+  cast5: ['KeyR'],
 };
 
 /** Two players sharing a keyboard: left hand... */
@@ -83,6 +83,8 @@ export type MouseBindings = Readonly<Partial<Record<Action, readonly number[]>>>
 export const MOUSE_SOLO: MouseBindings = {
   cast1: [0],
   cast2: [2],
+  cast3: [3], // the side buttons: back...
+  cast4: [4], // ...and forward
 };
 
 /** Casts that go where the mouse points even though a key is pressed for them. Other cast keys aim with the direction keys. */

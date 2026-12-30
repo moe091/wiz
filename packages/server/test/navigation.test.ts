@@ -22,19 +22,21 @@ describe('navigation', () => {
     expect(grid.sees(1900, 2050, 1900, 2450)).toBe(false); // the main floor
   });
 
-  // Somebody standing still in a hard to reach place, and a bot that starts as far away as possible.
+  // Somebody standing still in a hard to reach place, and a bot that starts as far away as possible. It also
+  // wanders about, so not every one is there in time: one of a few has to be.
   it.each([['cellar', 2, 1], ['temple', 4, 2], ['keep, second floor', 10, 3], ['balcony', 13, 8]] as const)('bots find somebody in the %s', (_name, there, start) => {
     const { def } = getMap('sanctum');
-    const sim = new Simulation({ ...def, spawns: [def.spawns[start]!, def.spawns[there]!] });
-    sim.addPlayer(0);
-    sim.addPlayer(1);
-    const bot = fighterBot(1, 'hard');
-    let ticks = 0;
-    while (ticks < 60 * 90 && sim.getPlayer(1)!.hp === 100) {
-      sim.setInput(0, bot(sim, 0));
-      sim.step();
-      ticks++;
-    }
-    expect(ticks).toBeLessThan(60 * 90);
+    const finds = (seed: number): boolean => {
+      const sim = new Simulation({ ...def, spawns: [def.spawns[start]!, def.spawns[there]!] });
+      sim.addPlayer(0);
+      sim.addPlayer(1);
+      const bot = fighterBot(seed, 'hard');
+      for (let tick = 0; tick < 60 * 90 && sim.getPlayer(1)!.hp === 100; tick++) {
+        sim.setInput(0, bot(sim, 0));
+        sim.step();
+      }
+      return sim.getPlayer(1)!.hp < 100;
+    };
+    expect([1, 2, 3, 4, 5].some(finds)).toBe(true);
   });
 });

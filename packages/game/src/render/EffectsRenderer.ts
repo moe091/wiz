@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { SimEvent } from '@wiz/sim';
+import { asReleased, type SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import { toPx } from './draw.js';
 import type { Fire } from './Fire.js';
@@ -94,8 +94,8 @@ export class EffectsRenderer {
 
   /** Fills most of the area the splash reaches, quickly, then burns out slowly enough to be read. */
   private explosion(view: RenderView, e: SimEvent): void {
-    const spell = e.other, def = view.spellOf(view.players.get(e.player)?.state, spell), cast = castLook(def, view.spells[spell]);
-    const { core, glow, fire } = spellLook(spell), x = toPx(e.x), y = toPx(e.y), r = Math.max(12, toPx(def?.splashRadius ?? 0) * BLAST_SCALE);
+    const spell = e.other, charged = e.charged === true, def = asReleased(view.spellOf(view.players.get(e.player)?.state, spell), { charged: charged ? 1 : 0 });
+    const cast = castLook(def, view.spells[spell], charged), { core, glow, fire } = spellLook(spell, charged), x = toPx(e.x), y = toPx(e.y), r = Math.max(12, toPx(def?.splashRadius ?? 0) * BLAST_SCALE);
     const parts: Blast['parts'][number][] = [];
     /** One additive layer: grows from `from` to `to` px across, then fades. */
     const layer = (key: string, color: number, from: number, to: number, alpha: number, fadeMs: number, depth = DEPTH.blaze): void => {

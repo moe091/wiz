@@ -1,4 +1,5 @@
 import { el } from './dom.js';
+import { volumeSlider, type VolumeSetting } from './VolumeControl.js';
 import { FULLSCREEN_HOTKEY, canFullscreen, isFullscreen, toggleFullscreen } from './fullscreen.js';
 
 export interface MenuOptions {
@@ -6,6 +7,7 @@ export interface MenuOptions {
   readonly maxNameLength: number;
   /** Shown under the buttons: why the last game ended, say. */
   readonly message?: string;
+  readonly volume: VolumeSetting;
   /** What the buttons do. If it fails, the menu stays and shows why. */
   readonly onJoinTest: (name: string) => Promise<void>;
   readonly onCreateMatch: (name: string) => Promise<void>;
@@ -19,12 +21,12 @@ const COMING_LATER = ['Character Customization', 'Queue 1v1', 'Queue 2v2', 'Queu
 /** What a new player needs to know: keys (one box each), then what they do. Matches KEYS_SOLO and MOUSE_SOLO. */
 const CONTROLS: readonly (readonly [keys: readonly string[], action: string, hint?: string])[] = [
   [['A', 'D'], 'Move'],
-  [['Space'], 'Jump', 'Hold to go higher, then levitate'],
-  [['E'], 'Levitate', 'Uses mana'],
+  [['Space'], 'Jump', 'Hold to go higher, then levitate, which uses mana'],
   [['Shift'], 'Dash', 'Steer with W A S D'],
   [['Left click'], 'Fireball', 'Aim at your feet to blast yourself up'],
-  [['Right click'], 'Slash', 'Short range: stops people in their tracks and destroys fireballs, which halves its cooldown'],
-  [['1', '2', '3'], 'More spells', 'Once you have picked some. Aim with the mouse'],
+  [['Right click'], 'Slash', 'Short range: stops people in their tracks and destroys fireballs, which halves its cooldown and makes your next fireball stronger'],
+  [['Q', 'E', 'R'], 'More spells', 'Once you have picked some. Aim with the mouse. Its side buttons work for Q and E too'],
+  [['-', '+'], 'Volume'],
   [['Tab'], 'Scores'],
   [['Esc'], 'Leave the match', 'In full screen, press it twice'],
   [FULLSCREEN_HOTKEY.split('+'), 'Full screen'],
@@ -85,6 +87,8 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
   labelFull();
   document.addEventListener('fullscreenchange', labelFull);
 
+  const volume = volumeSlider(o.volume);
+
   const message = el('p', 'menu-message', o.message ?? '');
   message.setAttribute('role', 'status');
 
@@ -92,7 +96,7 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
     el('h1', '', 'WIZ'),
     el('p', 'menu-version', 'DEVELOPMENT VERSION'),
     el('label', 'menu-field', 'Name', name),
-    ...starts, full, ...later, message,
+    ...starts, full, volume.element, ...later, message,
   );
   form.addEventListener('submit', (e) => e.preventDefault()); // Enter clicks the submit button
 
@@ -101,6 +105,7 @@ export function showMenu(root: HTMLElement, o: MenuOptions): () => void {
   name.focus();
   return () => {
     document.removeEventListener('fullscreenchange', labelFull);
+    volume.dispose();
     menu.remove();
   };
 }

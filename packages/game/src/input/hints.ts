@@ -1,9 +1,13 @@
 import { ACTIONS, ACTION_BUTTON, type KeyBindings, type MouseBindings } from './bindings.js';
 
 /** How to show what to press for something: a mouse button, or the name on a key. */
-export type KeyHint = { readonly mouse: 'left' | 'middle' | 'right' } | { readonly key: string };
+export type KeyHint = { readonly mouse: MouseButton } | { readonly key: string };
 
-const MOUSE_BUTTONS = ['left', 'middle', 'right'] as const;
+/** By PointerEvent.button. */
+const MOUSE_BUTTONS = ['left', 'middle', 'right', 'back', 'forward'] as const;
+export type MouseButton = (typeof MOUSE_BUTTONS)[number];
+/** Not every mouse has these. */
+const ON_THE_SIDE: readonly MouseButton[] = ['back', 'forward'];
 
 const NAMES: Readonly<Record<string, string>> = {
   Period: '.', Comma: ',', Slash: '/', Semicolon: ';', Quote: "'", Backquote: '`', Minus: '-', Equal: '=',
@@ -15,13 +19,18 @@ export function keyName(code: string): string {
   return NAMES[code] ?? code.replace(/^(Key|Digit|Arrow)|^(Shift|Alt|Meta)(Left|Right)$/, '$2').replace(/^Numpad(?=.)/, 'Num ');
 }
 
-/** What to press for each sim button, by the first binding it has. The mouse comes first. */
-export function keyHints(keys: KeyBindings, mouse: MouseBindings = {}): ReadonlyMap<number, KeyHint> {
-  const hints = new Map<number, KeyHint>();
+/**
+ * What to press for each sim button, by the first binding of each device. A
+ * main mouse button says it all; one on the side comes after the key.
+ */
+export function keyHints(keys: KeyBindings, mouse: MouseBindings = {}): ReadonlyMap<number, readonly KeyHint[]> {
+  const hints = new Map<number, readonly KeyHint[]>();
   for (const action of ACTIONS) {
     const button = MOUSE_BUTTONS[mouse[action]?.[0] ?? -1], code = keys[action][0];
-    if (button) hints.set(ACTION_BUTTON[action], { mouse: button });
-    else if (code) hints.set(ACTION_BUTTON[action], { key: keyName(code) });
+    const list: KeyHint[] = [];
+    if (code && (!button || ON_THE_SIDE.includes(button))) list.push({ key: keyName(code) });
+    if (button) list.push({ mouse: button });
+    if (list.length > 0) hints.set(ACTION_BUTTON[action], list);
   }
   return hints;
 }

@@ -21,7 +21,8 @@
     "deploy:setup": "node scripts/deploy.mjs setup",
     "deploy:rollback": "node scripts/deploy.mjs rollback",
     "deploy:logs": "node scripts/deploy.mjs logs",
-    "art": "node packages/game/scripts/pack-art.mjs"
+    "art": "node packages/game/scripts/pack-art.mjs",
+    "sounds": "node packages/game/scripts/make-sounds.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

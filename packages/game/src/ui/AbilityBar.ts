@@ -3,7 +3,9 @@ import { coolingPct } from './format.js';
 import { ICONS } from './icons.js';
 
 /** What to press: a mouse button, or what is written on a key. */
-export type AbilityKey = { readonly mouse: 'left' | 'middle' | 'right' } | { readonly key: string };
+export type AbilityKey = { readonly mouse: keyof typeof MOUSE_ICONS } | { readonly key: string };
+
+const MOUSE_ICONS = { left: 'mouseLeft', middle: 'mouseMiddle', right: 'mouseRight', back: 'mouseBack', forward: 'mouseForward' } as const;
 
 /** One place in the bar. */
 export interface Ability {
@@ -18,8 +20,8 @@ export interface Ability {
   readonly seconds: number;
   /** CSS colour it glows in when ready. */
   readonly color: string;
-  /** What to press for it. */
-  readonly hint: AbilityKey | null;
+  /** What to press for it, any of these. Shown below each other. */
+  readonly hints: readonly AbilityKey[];
 }
 
 interface Place {
@@ -31,7 +33,7 @@ interface Place {
   shown: string;
 }
 
-const keyOf = ({ icon, main, hint }: Ability): string => JSON.stringify([icon, main, hint]);
+const keyOf = ({ icon, main, hints }: Ability): string => JSON.stringify([icon, main, hints]);
 
 /**
  * The movement ability and the spell slots at the bottom of the screen, with
@@ -72,17 +74,16 @@ export class AbilityBar {
     const disc = el('div', a.icon ? 'ability' : 'ability empty'), seconds = el('div', 'ability-seconds');
     if (a.icon) disc.innerHTML = ICONS[a.icon];
     disc.append(el('div', 'ability-shade'), seconds);
-    const root = el('div', a.main ? 'ability-place main' : 'ability-place', disc, keyLabel(a.hint));
+    const root = el('div', a.main ? 'ability-place main' : 'ability-place', disc, el('div', 'ability-keys', ...a.hints.map(keyLabel)));
     this.root.append(root);
     return { root, disc, seconds, key: keyOf(a), shown: '' };
   }
 }
 
-function keyLabel(hint: AbilityKey | null): HTMLElement {
-  if (!hint) return el('div', 'ability-key');
+function keyLabel(hint: AbilityKey): HTMLElement {
   if ('key' in hint) return el('div', 'ability-key', el('kbd', '', hint.key));
   const mouse = el('div', 'ability-key');
-  mouse.innerHTML = ICONS[hint.mouse === 'left' ? 'mouseLeft' : hint.mouse === 'right' ? 'mouseRight' : 'mouseMiddle'];
+  mouse.innerHTML = ICONS[MOUSE_ICONS[hint.mouse]];
   mouse.title = `${hint.mouse} mouse button`;
   return mouse;
 }

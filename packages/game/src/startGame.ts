@@ -3,6 +3,7 @@ import { getMap, type MapEntry } from '@wiz/maps';
 import { ConditionedConnection, TEST_LOBBY_ID, type Connection } from '@wiz/protocol';
 import { Button, TICK_RATE } from '@wiz/sim';
 import { pathfinder, senseFor, type BotDifficulty, type BotSense } from '@wiz/server';
+import { GameSounds, MatchSounds, type SoundOut } from './audio/index.js';
 import { sideCss, sideLook } from './core/modes.js';
 import { GameLoop, LobbyClient, LocalSession, type Session } from './core/index.js';
 import { DebugTools, HELP_HTML, HELP_HTML_2P, createLookPanel, createTuningPanel, setCleanView } from './debug/index.js';
@@ -30,9 +31,10 @@ type Cleanup = (() => void)[];
 
 /**
  * Starts a game. Resolves, once it is running, to a function that ends it.
+ * @param sound plays its sounds
  * @param onExit the game is over for the player: they left (no reason), or lost the connection. Already cleaned up.
  */
-export async function startGame(options: GameOptions, onExit: (reason: string | null) => void): Promise<() => void> {
+export async function startGame(options: GameOptions, sound: SoundOut, onExit: (reason: string | null) => void): Promise<() => void> {
   const cleanup: Cleanup = [];
   let running = false;
   const stop = (): void => {
@@ -45,10 +47,10 @@ export async function startGame(options: GameOptions, onExit: (reason: string | 
     onExit(reason);
   };
   try {
-    const stage = new Stage(options, cleanup);
+    const stage = new Stage(options, sound, cleanup);
     if (options.mode.kind === 'offline') startOffline(options.mode, stage, cleanup);
     // From a timer: never tear the game down in the middle of one of its own frames.
-    else await playOnline(options.mode, options.botDifficulty, options.playerName, stage, cleanup, (reason) => setTimeout(() => exit(reason), 0));
+    else await playOnline(options.mode, options.botDifficulty, options.playerName, stage, sound, cleanup, (reason) => setTimeout(() => exit(reason), 0));
     document.body.classList.add('in-game');
     cleanup.push(() => document.body.classList.remove('in-game'));
     running = true;
@@ -70,11 +72,14 @@ class Stage {
   private readonly hurt: HurtPulse;
   private readonly banner: KillBanner;
   private readonly shrine: ShrineUi;
+  private readonly sounds: GameSounds;
   private aimPlayer = 0;
   /** The autopilot's way around the level. */
   private readonly finds = pathfinder(Date.now() | 0);
 
-  constructor(private readonly options: GameOptions, cleanup: Cleanup) {
+  constructor(private readonly options: GameOptions, sound: SoundOut, cleanup: Cleanup) {
+    this.sounds = new GameSounds(sound);
+    cleanup.push(() => this.sounds.reset());
     const { mode, autopilot, botDifficulty, cleanView } = options;
     if (cleanView) setCleanView(true);
     const twoPlayers = mode.kind === 'offline' && mode.players === 2;
@@ -96,8 +101,8 @@ class Stage {
     this.shrine = new ShrineUi($('ui'));
     cleanup.push(() => this.hurt.dispose(), () => this.banner.dispose(), () => this.shrine.dispose());
     cleanup.push(everyFrame(() => abilities.update((this.scene?.abilities() ?? [])
-      .map((a) => ({ ...a, main: a.button === Button.Dash, hint: hints[a.local]?.get(a.button) ?? null }))
-      .filter((a) => a.icon || a.hint))), () => abilities.dispose());
+      .map((a) => ({ ...a, main: a.button === Button.Dash, hints: hints[a.local]?.get(a.button) ?? [] }))
+      .filter((a) => a.icon || a.hints.length > 0))), () => abilities.dispose());
     cleanup.push(() => {
       this.lookPanel?.dispose();
       this.game?.destroy(true);
@@ -130,6 +135,15 @@ class Stage {
     };
   }
 
+  /** What there is to hear, from the middle of the screen. After the camera, which moves first. */
+  private soundLayer(): SceneLayer {
+    let ear: { readonly x: number; readonly y: number } | null = null;
+    return {
+      create: (scene) => (ear = scene.cameras.main.midPoint),
+      update: ({ view, events }) => ear && this.sounds.update(view, events, now(), ear),
+    };
+  }
+
   /** What the autopilot goes by. */
   private sense(): BotSense | null {
     const view = this.scene?.view;
@@ -145,6 +159,7 @@ class Stage {
 
   show(session: Session, level: MapEntry): void {
     this.aimPlayer = session.localPlayerIds[0] ?? 0;
+    this.sounds.reset();
     if (this.scene && this.level === level) this.scene.setSession(session);
     else this.build(session, level);
     // Dev-only handle for poking at the running game from the console.
@@ -156,7 +171,7 @@ class Stage {
     const loop = new GameLoop(session, this.inputs, undefined, now);
     const scene = new GameScene({
       loop, level, graphics, character: PLAYER_CHARACTER, 
-      layers: [this.feedbackLayer(level), ...(debug ? [new DebugTools(level.labels, $('hud'))] : [])],
+      layers: [this.feedbackLayer(level), this.soundLayer(), ...(debug ? [new DebugTools(level.labels, $('hud'))] : [])],
     });
     this.lookPanel?.dispose();
     if (debug && graphics === 'sprites') {
@@ -200,7 +215,7 @@ function startOffline({ mapId, players }: Extract<GameMode, { kind: 'offline' }>
 
 /** Joins a lobby and plays its rounds until the player leaves or the connection ends. Resolves once there is something to show. */
 async function playOnline(
-  mode: Exclude<GameMode, { kind: 'offline' }>, botDifficulty: BotDifficulty, name: string, stage: Stage, cleanup: Cleanup, onExit: (reason: string | null) => void,
+  mode: Exclude<GameMode, { kind: 'offline' }>, botDifficulty: BotDifficulty, name: string, stage: Stage, sound: SoundOut, cleanup: Cleanup, onExit: (reason: string | null) => void,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let left = false;
@@ -235,12 +250,14 @@ async function playOnline(
     const leave = (): void => onExit(null), parent = $('ui');
     const match = new MatchUi(parent, lobby, leave), draft = new DraftUi(parent, lobby), end = new MatchEndUi(parent, lobby), warning = new ConnectionWarning(parent, lobby);
     const room = new RoomUi(parent, lobby, { invite: mode.kind === 'server' ? mode.invite : null, onLeave: leave });
+    const sounds = new MatchSounds(sound);
     cleanup.push(() => [match, draft, end, room, warning].forEach((ui) => ui.dispose()), everyFrame(() => {
       match.update(now());
       draft.update(now());
       end.update();
       room.update();
       warning.update();
+      sounds.update(lobby);
     }));
     if (import.meta.env.DEV) Object.assign(window, { wizLobby: lobby });
     // Also runs before the first frame and while the tab is hidden; see LobbyClient.pump.

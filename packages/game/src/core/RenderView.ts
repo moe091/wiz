@@ -1,5 +1,5 @@
 import {
-  AIM_STEPS, SPELL_SLOTS, SUBPX, SpellKind, TICK_RATE, dropStart, fieldKey, hitTail, isCastable, pathOffset, projectileKey, strokeDrops, strokeKey, spellOf, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
+  AIM_STEPS, SPELL_SLOTS, SUBPX, SpellKind, TICK_RATE, dropStart, fieldKey, hitTail, isCastable, asReleased, pathOffset, projectileKey, strokeDrops, strokeKey, spellOf, statsOf, playersInside, type AreaDef, type CompiledMap, type PlayerConfig, type PlayerState, type ProjectileState,
   type ShrineState, type SimConfig, type SimState, type SpellDef,
 } from '@wiz/sim';
 
@@ -68,7 +68,7 @@ export interface ProjectilePose extends Vec {
   /** Side of its square hitbox against players, in pixels, and how much further up that reaches. */
   readonly size: number;
   readonly tail: number;
-  /** The spell as its caster casts it. Undefined if there is no such spell. */
+  /** The spell as its caster cast it. Undefined if there is no such spell. */
   readonly def: SpellDef | undefined;
   /** Height it fell from, if it is one that just drops. */
   readonly top: number;
@@ -196,7 +196,7 @@ export function interpolateProjectiles(
     const key = projectileKey(q);
     const b = before.get(key);
     const x = b ? b.x + (q.x - b.x) * alpha : q.x, y = b ? b.y + (q.y - b.y) * alpha : q.y;
-    const def = spellOf(config, curr.players.find((p) => p.id === q.owner), q.spell), top = def ? dropStart(q, def) : y;
+    const def = asReleased(spellOf(config, curr.players.find((p) => p.id === q.owner), q.spell), q), top = def ? dropStart(q, def) : y;
     out.push({
       key, state: q, def, x: x / SUBPX, y: y / SUBPX, top: top / SUBPX,
       size: (def?.size ?? 0) / SUBPX, tail: (def ? hitTail(def, top, y) : 0) / SUBPX,

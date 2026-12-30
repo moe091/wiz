@@ -4,6 +4,7 @@ import type { CompiledMap, SimEvent } from '@wiz/sim';
 import type { RenderView } from '../core/RenderView.js';
 import type { CharacterDef } from './anim/characters.js';
 import type { Fire } from './Fire.js';
+import { ChargeAuras } from './players/ChargeAuras.js';
 import { Chills } from './players/Chills.js';
 import { DashTrails } from './players/DashTrails.js';
 import { DebugBodies } from './players/DebugBodies.js';
@@ -50,6 +51,7 @@ export class WorldRenderer {
   private readonly slashes: SlashRenderer;
   private readonly staggers: Staggers;
   private readonly parries: Parries;
+  private readonly charges: ChargeAuras;
   private readonly strokes: StrokeRenderer;
   private readonly cones: ConeRenderer;
   private readonly beams: BeamRenderer;
@@ -83,6 +85,7 @@ export class WorldRenderer {
     this.slashes = new SlashRenderer(scene, fire);
     this.staggers = new Staggers(scene);
     this.parries = new Parries(scene);
+    this.charges = new ChargeAuras(scene);
     this.strokes = new StrokeRenderer(scene, fire);
     this.cones = new ConeRenderer(scene, fire);
     this.beams = new BeamRenderer(scene, fire);
@@ -104,6 +107,7 @@ export class WorldRenderer {
     this.slashes.update(view);
     this.staggers.update(view, this.time);
     this.parries.update(view, frameMs, events);
+    this.charges.update(view, frameMs, this.time);
     this.strokes.update(view, frameMs, this.time);
     this.cones.update(view, frameMs, this.time);
     this.beams.update(view, frameMs, this.time);

@@ -11,6 +11,7 @@
 | `npm run dev:server` | Only the game server (port 8787) |
 | `npm run check` | Type checks, lint and all tests |
 | `npm run art` | Repack sprites after adding or changing art |
+| `npm run sounds` | Make the generated sounds again after changing a recipe. To use a recording instead, put it in `packages/game/sounds/recorded` (see the README there) |
 | `npm run deploy` | Puts the game on the server. `deploy:fast` skips the checks, `deploy:rollback` undoes it, `deploy:logs` shows its output. First time: `docs/DEPLOY.md` |
 
 Stop with Ctrl+C.
@@ -82,15 +83,17 @@ Keep it visible: browsers pause hidden and minimized windows.
 | Key | What it does |
 |---|---|
 | Left click | Fireball, at the mouse |
-| Right click | Slash, towards the mouse: short range, stops people in their tracks and destroys fireballs in its way. 6 s cooldown, 3 s if it destroys something |
-| 1, 2, 3 | Spells in slots 3 to 5, once you have any. Aimed with the mouse |
+| Right click | Slash, towards the mouse: short range, stops people in their tracks and destroys fireballs in its way. 6 s cooldown, 3 s if it destroys something, which also makes your next fireball stronger (you glow purple until then) |
+| Q, E, R | Spells in slots 3 to 5, once you have any. Aimed with the mouse. The side buttons of the mouse do the same as Q (back) and E (forward) |
+| Space (hold), or L | Levitate |
 | (once picked) hold + drag | Icicles: draw a line and let go (hold for at least 0.13 s), they fall from ten points along it |
+| - and + | Volume (also a slider in the menu) |
 | Tab (hold) | Scoreboard |
 | Esc | Leave to the menu. In full screen, the first press only leaves full screen |
 | Alt+Enter | Full screen on or off (also a button in the menu) |
 | U | Hide or show all debug UI. While hidden, the debug keys below are off, so you can't hit one by accident |
 | P / N / M | Pause / step one tick / slow motion (sandbox) |
-| R | Reset (sandbox) |
+| Backspace | Reset (sandbox) |
 | H / T / V | Hitboxes (players blue, spells red; a red box stays for a moment where a spell hit) / trails / velocity lines |
 | Mouse wheel | Zoom |
 | 5–9 | Level look switches |

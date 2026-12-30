@@ -104,7 +104,7 @@ function release(ctx: StepContext, k: StrokeState, def: SpellDef): boolean {
     const [x, y] = strokeDrops(k.points, def.drawCount)[i]!;
     const caster = ctx.state.players.find((p) => p.id === k.owner);
     ctx.state.projectiles.push({
-      owner: k.owner, spawnTick: ctx.tick, slot: k.slot, shot: i, spell: k.spell, x, y, vx: 0, vy: 0, age: 0,
+      owner: k.owner, spawnTick: ctx.tick, slot: k.slot, shot: i, spell: k.spell, x, y, vx: 0, vy: 0, age: 0, charged: 0,
       rewind: rewindFor(ctx, caster?.viewDelay ?? 0), hits: [],
     });
   }
